@@ -156,6 +156,8 @@
   "services.help": "Przełączaj włączone usługi na pasku bocznym. ChatPlus pozostaje głównym dostawcą.",
   "services.new": "Nowa usługa",
   "services.experimental": "Eksperymentalny",
+  "services.customWeb": "Własna aplikacja internetowa",
+  "services.customHttps": "Podaj adres HTTPS aplikacji internetowej.",
   "services.provider": "Dostawca",
   "services.name": "Nazwa wyświetlana",
   "services.enabled": "Włączona",

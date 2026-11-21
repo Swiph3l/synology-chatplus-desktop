@@ -156,6 +156,8 @@
   "services.help": "Passez d’un service activé à l’autre dans la barre latérale. ChatPlus reste le fournisseur principal.",
   "services.new": "Nouveau service",
   "services.experimental": "Expérimental",
+  "services.customWeb": "Application web personnalisée",
+  "services.customHttps": "Saisissez une adresse HTTPS pour l’application web.",
   "services.provider": "Fournisseur",
   "services.name": "Nom affiché",
   "services.enabled": "Activé",

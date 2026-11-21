@@ -658,6 +658,7 @@ mod permission_tests {
         }
     }
 
+        ProviderId::CustomWeb,
     #[test]
     fn permission_outcomes_are_closed_metadata_and_unknown_values_are_unavailable() {
         for (input, expected, reason) in [

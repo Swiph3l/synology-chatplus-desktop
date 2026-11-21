@@ -156,6 +156,8 @@
   "services.help": "Passa da un servizio abilitato all’altro tramite la barra laterale dell’applicazione. ChatPlus rimane il provider principale.",
   "services.new": "Nuovo servizio",
   "services.experimental": "Sperimentale",
+  "services.customWeb": "App web personalizzata",
+  "services.customHttps": "Inserisci un indirizzo HTTPS per l’app web.",
   "services.provider": "Provider",
   "services.name": "Nome visualizzato",
   "services.enabled": "Abilitato",

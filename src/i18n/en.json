@@ -156,6 +156,8 @@
   "services.help": "Switch enabled services using the desktop sidebar. ChatPlus remains the primary provider.",
   "services.new": "New service",
   "services.experimental": "Experimental",
+  "services.customWeb": "Custom web app",
+  "services.customHttps": "Use an HTTPS web app address.",
   "services.provider": "Provider",
   "services.name": "Display name",
   "services.enabled": "Enabled",

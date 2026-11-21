@@ -3,6 +3,7 @@ import type { ProviderId } from "../app/providers";
 const assets: Record<ProviderId, string> = {
   "synology-chatplus": "/providers/synology-chatplus.png",
   "synology-chat": "/providers/synology-chat.png",
+  "custom-web": "/chatplus.png",
   slack: "/providers/slack.svg",
   discord: "/providers/discord.svg",
   whatsapp: "/providers/whatsapp.svg",
