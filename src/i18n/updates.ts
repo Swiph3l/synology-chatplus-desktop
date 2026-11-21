@@ -81,8 +81,6 @@ export const en = {
   "updates.phase.ready": "Ready to install",
   "updates.phase.installing": "Installing",
   "updates.phase.error": "Error",
-  "updates.phase.noEligible": "No newer release",
-  "updates.footer.noEligible": "No newer eligible release",
   "updates.status.noEligible":
     "No newer published release matches your update preference. No downgrade will be offered.",
   "updates.status.releaseUnavailable":
@@ -143,7 +141,7 @@ export const pl: typeof en = {
   "updates.status.installFailed":
     "Instalacja nie powiodła się. Zamknij inne instancje i spróbuj ponownie.",
   "updates.footer.checking": "Sprawdzanie aktualizacji…",
-  "updates.footer.current": "Aktualna wersja",
+  "updates.footer.current": "Program jest aktualny",
   "updates.footer.available": "Dostępna aktualizacja: {version}",
   "updates.footer.updateTo": "Aktualizuj do {version}",
   "updates.footer.availableTooltip": "Dostępna jest wersja {version}.",
@@ -176,14 +174,12 @@ export const pl: typeof en = {
   "updates.phase.idle": "Nie sprawdzono",
   "updates.phase.unconfigured": "Niedostępne",
   "updates.phase.checking": "Sprawdzanie",
-  "updates.phase.current": "Aktualna wersja",
+  "updates.phase.current": "Program jest aktualny",
   "updates.phase.available": "Dostępna aktualizacja",
   "updates.phase.downloading": "Pobieranie",
   "updates.phase.ready": "Gotowa do instalacji",
   "updates.phase.installing": "Instalowanie",
   "updates.phase.error": "Błąd",
-  "updates.phase.noEligible": "Brak nowszego wydania",
-  "updates.footer.noEligible": "Brak nowszego pasującego wydania",
   "updates.status.noEligible":
     "Nie ma nowszego opublikowanego wydania zgodnego z preferencją aktualizacji. Starsza wersja nie zostanie zaproponowana.",
   "updates.status.releaseUnavailable":
@@ -282,8 +278,6 @@ export const es: typeof en = {
   "updates.phase.ready": "Lista para instalar",
   "updates.phase.installing": "Instalando",
   "updates.phase.error": "Error",
-  "updates.phase.noEligible": "Sin una versión más reciente",
-  "updates.footer.noEligible": "No hay una versión más reciente compatible",
   "updates.status.noEligible":
     "No hay una versión publicada más reciente que coincida con tu preferencia de actualización. No se ofrecerá una versión anterior.",
   "updates.status.releaseUnavailable":

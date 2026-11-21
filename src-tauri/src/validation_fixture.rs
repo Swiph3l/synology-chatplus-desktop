@@ -103,6 +103,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: Default::default(),
+            discord_indicator: Default::default(),
         };
         assert!(!mattermost(&service));
         assert!(service.supports_notifications());

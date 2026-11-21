@@ -20,6 +20,11 @@ receive events without first being selected. Preloading does not change selectio
 take focus or acknowledge unread. See [service startup](SERVICE_STARTUP.md) for the
 queue and shutdown rules.
 
+The bundled services page measures the margins around its grid cell. Native code
+uses the current host client size and scale to set child controller bounds in
+physical pixels. The same calculation applies when a saved maximized window is
+restored and when the rail or footer changes.
+
 Configuration and session transitions use the native lifecycle lock. Creation
 reserves a specific service identity and generation before dispatching WebView
 work; stale load callbacks cannot complete a replacement session. Do not wait for
@@ -48,6 +53,12 @@ to its view. The closed Rust and TypeScript registries accept seven provider typ
 Synology ChatPlus, Synology Chat, Discord, WhatsApp, Messenger, Slack and Mattermost.
 At most 12 service instances are accepted. Capabilities and support status are
 provider-specific; see [providers](PROVIDERS.md).
+
+Discord instances also store a sidebar indicator mode. The guild activity
+summary supplements the existing direct-message read model. Notification
+delivery uses the originating service, its browser event and foreground evidence.
+See the [Discord source comparison](DISCORD_UPSTREAM.md) and
+[platform acceptance notes](PROVIDER_COMPATIBILITY.md).
 
 ID validation rejects traversal, case-insensitive collisions and Windows reserved
 names. A service ID is its account/profile identity; renaming does not change it.

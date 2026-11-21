@@ -637,7 +637,11 @@ export function serviceEditor(
       providerChoices.append(label);
     }
     content.append(providerField);
-    const field = (key: string, text: string, control: HTMLInputElement) => {
+    const field = (
+      key: string,
+      text: string,
+      control: HTMLInputElement | HTMLSelectElement,
+    ) => {
       const wrapper = document.createElement("div");
       wrapper.className = "service-field";
       control.id = `service-dialog-${key}`;
@@ -675,6 +679,28 @@ export function serviceEditor(
       url.setCustomValidity("");
       updateNotifications();
     });
+    const indicator = document.createElement("select");
+    for (const [value, key] of [
+      ["direct-messages", "services.discordDirect"],
+      ["direct-messages-and-mentions", "services.discordDirectMentions"],
+      ["all", "services.discordAll"],
+      ["disabled", "services.discordDisabled"],
+    ] as const) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = t(key);
+      option.selected = value === (draft.discordIndicator ?? "direct-messages");
+      indicator.append(option);
+    }
+    indicator.addEventListener("change", () => {
+      draft.discordIndicator =
+        indicator.value as ServiceConfig["discordIndicator"];
+    });
+    const indicatorField = field(
+      "discord-indicator",
+      t("services.discordIndicator"),
+      indicator,
+    );
     const options = document.createElement("div");
     options.className = "service-dialog-options";
     const toggle = (key: "enabled" | "notifications", text: string) => {
@@ -895,6 +921,7 @@ export function serviceEditor(
         definition.defaultUrl ||
         (synology ? "https://nas.example.com:5001" : "https://example.com/");
       url.setCustomValidity("");
+      indicatorField.hidden = draft.provider !== "discord";
       updateNotifications();
       experimentalHelp.hidden = !definition.experimental;
       experimentalHelp.textContent = t(
@@ -975,6 +1002,10 @@ export function serviceEditor(
             draft.notifications === opening.notifications
               ? current.notifications
               : draft.notifications,
+          discordIndicator:
+            draft.discordIndicator === opening.discordIndicator
+              ? current.discordIndicator
+              : draft.discordIndicator,
           notificationColor:
             normalizeNotificationColor(draft.notificationColor) ===
             normalizeNotificationColor(opening.notificationColor)
@@ -993,6 +1024,11 @@ export function serviceEditor(
         error.textContent = (invalid as Error).message;
         return;
       }
+      if (
+        next.provider !== "discord" ||
+        next.discordIndicator === "direct-messages"
+      )
+        delete next.discordIndicator;
       next.notifications = next.notifications && supportsNotifications(next);
       // Missing legacy colors remain untouched when editing other fields.
       if (next.notificationColor !== undefined)
@@ -1138,8 +1174,8 @@ export function serviceEditor(
       if (!disabled && id && action) focusCard(id, action);
       if (activeDialog) {
         for (const control of activeDialog.querySelectorAll<
-          HTMLInputElement | HTMLButtonElement
-        >("input, button"))
+          HTMLInputElement | HTMLButtonElement | HTMLSelectElement
+        >("input, button, select"))
           control.disabled = disabled;
         updateDialogNotifications?.();
       }

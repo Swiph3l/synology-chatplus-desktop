@@ -62,6 +62,16 @@ pub struct ConversationObservation {
     pub has_unread: Option<bool>,
     pub count: Option<u32>,
 }
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DiscordActivity {
+    pub has_mentions: bool,
+    pub mention_count: Option<u32>,
+    pub server_unread: bool,
+    pub channel_unread: bool,
+    pub muted_unread: bool,
+}
+
 #[derive(Default)]
 pub struct ProviderEvidence {
     pub revision: Option<u64>,
@@ -69,6 +79,7 @@ pub struct ProviderEvidence {
     pub current_conversation: Option<String>,
     pub conversations: Vec<ConversationObservation>,
     pub unattributed_unread: Option<bool>,
+    pub discord_activity: Option<DiscordActivity>,
 }
 #[derive(Clone, Serialize, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -84,6 +95,8 @@ pub struct Unread {
     pub total_unread_count: Option<u32>,
     pub has_unread: bool,
     pub mention_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity_kind: Option<&'static str>,
     pub last_update: Option<u64>,
     pub generation: u64,
     pub source: Option<&'static str>,
@@ -98,6 +111,21 @@ pub struct Unread {
 }
 #[derive(Default)]
 pub struct Service(Mutex<Tracking>);
+pub(crate) fn last_observer_evidence(app: &AppHandle, id: &str) -> (Option<&'static str>, bool) {
+    let state = app.state::<Service>();
+    let tracking = state.0.lock().unwrap_or_else(|e| e.into_inner());
+    tracking
+        .observations
+        .get(id)
+        .map(|observation| {
+            (
+                observation.source,
+                observation.last_provider_revision.is_some()
+                    || observation.source.is_some_and(|s| s.ends_with("-dom")),
+            )
+        })
+        .unwrap_or_default()
+}
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -108,6 +136,8 @@ pub struct Snapshot {
 #[derive(Default)]
 struct Tracking {
     observations: HashMap<String, Unread>,
+    discord_activity: HashMap<String, DiscordActivity>,
+    dismissed_discord_activity: HashMap<String, DiscordActivity>,
     read_generations: HashMap<String, ReadProof>,
     incoming_generations: HashMap<String, u64>,
     pending_generations: HashMap<String, HashSet<u64>>,
@@ -153,6 +183,14 @@ impl ReadProof {
 pub fn remove(app: &AppHandle, id: &str) {
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+    forget_service_state(&mut tracking, id);
+    drop(tracking);
+    refresh(app);
+}
+
+fn forget_service_state(tracking: &mut Tracking, id: &str) {
+    tracking.discord_activity.remove(id);
+    tracking.dismissed_discord_activity.remove(id);
     tracking.observations.remove(id);
     tracking.read_generations.remove(id);
     tracking.incoming_generations.remove(id);
@@ -167,19 +205,79 @@ pub fn remove(app: &AppHandle, id: &str) {
     tracking.attention_queries.remove(id);
     tracking.attention_revisions.remove(id);
     tracking.revision += 1;
-    drop(tracking);
-    refresh(app);
 }
+
+// A login screen is an account boundary. Discard local observations from that
+// service without creating a read proof or interacting with the provider.
+pub fn forget_discord_login(app: &AppHandle, id: &str) {
+    let service = app.state::<Service>();
+    let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+    if tracking.observations.contains_key(id) {
+        forget_service_state(&mut tracking, id);
+        drop(tracking);
+        refresh(app);
+    }
+}
+fn project_discord(
+    state: &mut Unread,
+    mode: crate::providers::DiscordIndicator,
+    activity: Option<&DiscordActivity>,
+) {
+    use crate::providers::DiscordIndicator;
+    if mode == DiscordIndicator::Disabled {
+        state.has_unread = false;
+        state.total_unread_count = None;
+        state.certainty = Certainty::Unknown;
+        return;
+    }
+    let Some(activity) = activity.filter(|_| mode.extended()) else {
+        return;
+    };
+    let kind = if activity.has_mentions {
+        state.mention_count = activity.mention_count;
+        if state.has_unread {
+            "direct-mentions"
+        } else {
+            "mentions"
+        }
+    } else if state.has_unread || mode != DiscordIndicator::All {
+        return;
+    } else if activity.channel_unread {
+        "channel"
+    } else if activity.server_unread {
+        "server"
+    } else if activity.muted_unread {
+        "muted"
+    } else {
+        return;
+    };
+    state.has_unread = true;
+    state.activity_kind = Some(kind);
+    state.certainty = Certainty::KnownUnread;
+    state.locally_acknowledged = false;
+    // Mention counters are a separate quantity from message totals.
+    state.total_unread_count = None;
+}
+
 fn project(tracking: &Tracking, settings: &crate::state::Settings) -> Snapshot {
     let services: HashMap<_, _> = settings
         .services
         .iter()
         .filter(|service| service.enabled)
         .filter_map(|service| {
-            tracking
-                .observations
-                .get(&service.id)
-                .map(|state| (service.id.clone(), state.clone()))
+            tracking.observations.get(&service.id).map(|state| {
+                let mut visible = state.clone();
+                if service.provider == crate::providers::ProviderId::Discord {
+                    let activity = tracking
+                        .discord_activity
+                        .get(&service.id)
+                        .filter(|activity| {
+                            Some(*activity) != tracking.dismissed_discord_activity.get(&service.id)
+                        });
+                    project_discord(&mut visible, service.discord_indicator, activity);
+                }
+                (service.id.clone(), visible)
+            })
         })
         .collect();
     Snapshot {
@@ -200,11 +298,19 @@ pub fn invalidate_presentation(app: &AppHandle, id: &str) {
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
     invalidate_attention(&mut tracking, id);
+    let activity_changed = tracking.discord_activity.remove(id).is_some();
+    if activity_changed {
+        tracking.revision += 1;
+    }
     if tracking.foreground_service.as_deref() == Some(id) {
         // Swiph3l: Navigation can deliver queued messages from the old document; its interaction generation must not acknowledge the new page.
         tracking.foreground_service = None;
         tracking.presentation_generation += 1;
         tracking.visibility_generation += 1;
+    }
+    drop(tracking);
+    if activity_changed {
+        refresh(app);
     }
 }
 
@@ -234,7 +340,15 @@ pub fn sync_presentation(app: &AppHandle) {
             .map(|service| {
                 (
                     service.id.clone(),
-                    presentation_script(&tracking, &service.id),
+                    if service.provider == crate::providers::ProviderId::Discord {
+                        format!(
+                            "window.__chatplusExtendedActivity?.({});{}",
+                            service.discord_indicator.extended(),
+                            presentation_script(&tracking, &service.id)
+                        )
+                    } else {
+                        presentation_script(&tracking, &service.id)
+                    },
                 )
             })
             .collect::<Vec<_>>()
@@ -1066,6 +1180,21 @@ pub fn publish_for(
         at,
         suppressed,
     );
+    if source == Source::DiscordDom {
+        let previous = tracking.discord_activity.get(id).copied();
+        if previous != evidence.discord_activity {
+            if let Some(activity) = evidence.discord_activity {
+                tracking.discord_activity.insert(id.into(), activity);
+                if tracking.dismissed_discord_activity.get(id) != Some(&activity) {
+                    tracking.dismissed_discord_activity.remove(id);
+                }
+            } else {
+                tracking.discord_activity.remove(id);
+            }
+            tracking.revision += 1;
+            outcome.changed = true;
+        }
+    }
     if outcome.changed {
         let state = tracking.observations.get_mut(id).unwrap();
         state.source = Some(source.label());
@@ -1470,6 +1599,11 @@ pub fn acknowledge_all_local_for(
 
 fn acknowledge_all(tracking: &mut Tracking, id: &str, at: u64) -> (u64, Vec<u64>) {
     let through = tracking.incoming_generations.get(id).copied().unwrap_or(0);
+    if let Some(activity) = tracking.discord_activity.get(id).copied() {
+        tracking
+            .dismissed_discord_activity
+            .insert(id.into(), activity);
+    }
     let arrivals = tracking
         .observed_unread_arrivals
         .remove(id)
@@ -2146,6 +2280,79 @@ mod tests {
             unattributed_unread: Some(unattributed),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn discord_modes_separate_message_totals_mentions_activity_and_disabled() {
+        use crate::providers::DiscordIndicator::*;
+        let activity = DiscordActivity {
+            has_mentions: true,
+            mention_count: Some(5),
+            server_unread: true,
+            ..Default::default()
+        };
+        for (mode, visible, kind) in [
+            (DirectMessages, false, None),
+            (DirectMessagesAndMentions, true, Some("mentions")),
+            (All, true, Some("mentions")),
+            (Disabled, false, None),
+        ] {
+            let mut state = Unread::default();
+            project_discord(&mut state, mode, Some(&activity));
+            assert_eq!(state.has_unread, visible);
+            assert_eq!(state.activity_kind, kind);
+            assert_eq!(state.total_unread_count, None);
+            assert_eq!(state.mention_count, kind.map(|_| 5));
+        }
+        let mut state = Unread {
+            has_unread: true,
+            ..Default::default()
+        };
+        project_discord(&mut state, Disabled, None);
+        assert!(!state.has_unread);
+        state.has_unread = true;
+        project_discord(&mut state, DirectMessagesAndMentions, Some(&activity));
+        assert_eq!(state.activity_kind, Some("direct-mentions"));
+        assert_eq!(state.mention_count, Some(5));
+        let mut state = Unread::default();
+        let muted = DiscordActivity {
+            muted_unread: true,
+            ..Default::default()
+        };
+        project_discord(&mut state, All, Some(&muted));
+        assert_eq!(state.activity_kind, Some("muted"));
+        assert_eq!(state.mention_count, None);
+    }
+
+    #[test]
+    fn discord_login_forgets_only_one_profiles_activity_without_read_proof() {
+        let mut tracking = Tracking::default();
+        for id in ["work", "personal"] {
+            tracking.discord_activity.insert(
+                id.into(),
+                DiscordActivity {
+                    server_unread: true,
+                    ..Default::default()
+                },
+            );
+            tracking.provider_unread_latched.insert(id.into());
+            tracking.observations.insert(
+                id.into(),
+                Unread {
+                    has_unread: true,
+                    ..Default::default()
+                },
+            );
+        }
+        let revision = tracking.revision;
+        forget_service_state(&mut tracking, "work");
+        assert!(tracking.revision > revision);
+        assert!(tracking.discord_activity.contains_key("personal"));
+        assert!(tracking.observations["personal"].has_unread);
+        assert!(!tracking.observations.contains_key("work"));
+        assert!(!tracking.discord_activity.contains_key("work"));
+        assert!(!tracking.provider_unread_latched.contains("work"));
+        assert!(!tracking.read_generations.contains_key("work"));
     }
 
     fn discord_tracking() -> Tracking {
@@ -2872,6 +3079,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         };
         let baseline = InboxReadBaseline {
             service: service.clone(),
@@ -3018,6 +3226,7 @@ mod tests {
                 count: Some(2),
             }],
             unattributed_unread: None,
+            discord_activity: None,
         };
         observe(&mut tracking.observations, "discord", true, false, 1);
         record_provider_evidence(
@@ -3148,6 +3357,7 @@ mod tests {
                 count: Some(4),
             }],
             unattributed_unread: None,
+            discord_activity: None,
         };
         assert!(record_provider_evidence(
             &mut tracking,
@@ -3296,6 +3506,7 @@ mod tests {
                         enabled: true,
                         notifications: true,
                         notification_color: crate::providers::NotificationColor::Auto,
+                        discord_indicator: Default::default(),
                     })
                     .collect(),
                 ..Default::default()

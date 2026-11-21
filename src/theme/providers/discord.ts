@@ -1,4 +1,5 @@
 import type {
+  DiscordActivity,
   ProviderNotification,
   ProviderUnreadAdapter,
   ProviderUnreadSnapshot,
@@ -157,7 +158,14 @@ function completePrivateList(
   });
 }
 
-function guildState(item: Element, document: Document): boolean | null {
+function guildState(
+  item: Element,
+  document: Document,
+  folderChild = false,
+): boolean | null {
+  // Discord exposes one level of guild folders. A nested or cyclic aria-owns
+  // reference cannot establish a provider-wide zero.
+  if (folderChild && item.hasAttribute("aria-expanded")) return null;
   const id = item.getAttribute("data-list-item-id") ?? "";
   const favorite = id === "guildsnav___favorites";
   // Swiph3l: Discord Home's numeric badge also counts Nitro offers and other activity; only guild/folder/favorites and the dedicated unread-DM group represent messages.
@@ -174,7 +182,7 @@ function guildState(item: Element, document: Document): boolean | null {
       );
       const children = group && completeGroup(group);
       if (!children) return null;
-      const states = children.map((child) => guildState(child, document));
+      const states = children.map((child) => guildState(child, document, true));
       return states.includes(true)
         ? true
         : states.every((state) => state === false)
@@ -199,6 +207,137 @@ function guildState(item: Element, document: Document): boolean | null {
       : true;
   }
   return semanticClass(pill, "visible");
+}
+
+// Each concrete guild owns its own mention badge. Favorites, Home, DM shortcuts
+// and folder summaries can overlap those counters and never enter a numeric sum.
+function guildActivity(document: Document): DiscordActivity | undefined {
+  const rail = document.querySelector('[data-list-id="guildsnav"]');
+  if (!rail || rail.closest('[hidden], [aria-hidden="true"]')) return undefined;
+  const items = [
+    ...rail.querySelectorAll('[data-list-item-id^="guildsnav___"]'),
+  ].filter(
+    (item) =>
+      !item.closest('#guild-list-unread-dms, [hidden], [aria-hidden="true"]'),
+  );
+  const groups = [...rail.querySelectorAll('[role="group"]')].filter(
+    (group) =>
+      group.id !== "guild-list-unread-dms" &&
+      !group.parentElement?.closest('[role="group"]'),
+  );
+  const complete = groups.length === 1 ? completeGroup(groups[0]) : null;
+  let exact =
+    complete !== null &&
+    complete.every(
+      (row) =>
+        guildItem.test(row.getAttribute("data-list-item-id") ?? "") &&
+        !row.hasAttribute("aria-expanded"),
+    );
+  const covered = new Set(complete ?? []);
+  let ambiguousPill = false;
+  let total = 0;
+  let hasMentions = false;
+  let serverUnread = false;
+  let channelUnread = false;
+  let mutedUnread = false;
+  const seen = new Set<string>();
+  for (const item of items) {
+    const id = item.getAttribute("data-list-item-id")!;
+    const folder = item.hasAttribute("aria-expanded");
+    if (!guildItem.test(id) && !folder) continue;
+    const wrapper = semanticAncestor(item, "listItem");
+    if (!wrapper) {
+      exact = false;
+      continue;
+    }
+    if (!visible(item as HTMLElement, document)) {
+      exact = false;
+      continue;
+    }
+    const badges = [
+      ...wrapper.querySelectorAll('[class*="numberBadge_"]'),
+    ].filter(
+      (badge) =>
+        semanticClass(badge, "numberBadge") &&
+        semanticAncestor(badge, "listItem") === wrapper &&
+        visible(badge as HTMLElement, document) &&
+        !semanticDescendant(badge, "numberBadge"),
+    );
+    const badgeText = badges[0]?.textContent?.trim() ?? "";
+    const positive = /^[1-9][0-9]*\+?$/.test(badgeText);
+    const muted =
+      semanticClass(item, "muted") ||
+      semanticClass(wrapper, "muted") ||
+      !!semanticDescendant(wrapper, "mutedIcon");
+    const pill = guildPill(item);
+    const clearPill =
+      pill &&
+      !semanticClass(pill, "hovered") &&
+      !semanticClass(pill, "selected");
+    if (!clearPill) ambiguousPill = true;
+    const unread =
+      positive || (clearPill && semanticClass(pill, "visible")) === true;
+    if (muted) {
+      mutedUnread ||= unread;
+    } else {
+      hasMentions ||= positive;
+      serverUnread ||= unread;
+    }
+    if (
+      folder ||
+      !covered.has(item) ||
+      seen.has(id) ||
+      badges.length > 1 ||
+      (badges.length && !/^[1-9][0-9]*$/.test(badgeText))
+    )
+      exact = false;
+    if (!muted && !folder && positive && !seen.has(id))
+      total += Number(badgeText);
+    seen.add(id);
+  }
+  // Inspect only channel navigation links for the routed guild. A current row,
+  // voice icon or a generic badge elsewhere in the chat is insufficient.
+  const guild = /^\/channels\/([0-9]{17,20})(?:\/|$)/.exec(
+    document.defaultView?.location.pathname ?? "",
+  )?.[1];
+  if (guild) {
+    const channelPath = new RegExp(`^/channels/${guild}/${snowflake}/?$`);
+    const list = document.querySelector('[data-list-id="channels"]');
+    for (const link of list?.querySelectorAll('a[href^="/channels/"]') ?? []) {
+      if (
+        !channelPath.test(link.getAttribute("href") ?? "") ||
+        link.closest('[hidden], [aria-hidden="true"]')
+      )
+        continue;
+      const row =
+        link.closest('[data-list-item-id^="channels___"]') ??
+        semanticAncestor(link, "containerDefault");
+      if (!row || !semanticDescendant(row, "unread")) continue;
+      if (
+        semanticClass(row, "modeMuted") ||
+        semanticDescendant(row, "modeMuted")
+      )
+        mutedUnread = true;
+      else channelUnread = true;
+    }
+  }
+  if (
+    !serverUnread &&
+    !channelUnread &&
+    !mutedUnread &&
+    (!exact || ambiguousPill || seen.size !== covered.size)
+  )
+    return undefined;
+  return {
+    hasMentions,
+    mentionCount:
+      exact && seen.size === covered.size && total > 0 && total <= 0xffffffff
+        ? total
+        : null,
+    serverUnread,
+    channelUnread,
+    mutedUnread,
+  };
 }
 
 function conversationChannel(document: Document): string | null {
@@ -347,7 +486,31 @@ export function createDiscordAdapter(
   };
   view?.addEventListener("focus", preventBackgroundFocus, true);
 
+  let extendedActivity = false;
+  let rebindObservation: (() => void) | undefined;
+  let activityPath: string | undefined;
+  let cachedActivity: DiscordActivity | undefined;
+  let activityDirty = true;
   const snapshot = (): ProviderUnreadSnapshot => {
+    if (/^\/(?:login|register)\/?$/.test(view?.location.pathname ?? "")) {
+      cachedActivity = undefined;
+      activityDirty = true;
+      return {
+        hasUnread: null,
+        count: null,
+        unreadScope: "direct-messages",
+        signInScreen: true,
+        currentConversation: null,
+      };
+    }
+    if (
+      extendedActivity &&
+      (activityDirty || activityPath !== view?.location.pathname)
+    ) {
+      activityPath = view?.location.pathname;
+      cachedActivity = guildActivity(document);
+      activityDirty = false;
+    }
     const dms = document.getElementById("guild-list-unread-dms");
     const privateLists = [
       ...document.querySelectorAll('[data-list-id^="private-channels-"]'),
@@ -432,6 +595,9 @@ export function createDiscordAdapter(
             ? false
             : null,
       count: null,
+      ...(extendedActivity && cachedActivity
+        ? { discordActivity: cachedActivity }
+        : {}),
       unreadScope: "direct-messages",
       unattributedUnread,
       conversations,
@@ -490,6 +656,12 @@ export function createDiscordAdapter(
   };
 
   return {
+    enableExtendedActivity(enabled) {
+      if (extendedActivity === enabled) return;
+      extendedActivity = enabled;
+      activityDirty = true;
+      rebindObservation?.();
+    },
     readAllStep: createDiscordInboxRead(document),
     source: "discord-dom",
     // Swiph3l: Browser tags identify messages but not DM versus guild scope.
@@ -552,19 +724,35 @@ export function createDiscordAdapter(
     },
     observe(changed) {
       const Observer = view?.MutationObserver;
-      const scoped = Observer ? new Observer(() => changed()) : null;
+      const navigation =
+        '[data-list-id="guildsnav"], [data-list-id="channels"]';
+      const rootsSelector = () =>
+        (extendedActivity ? navigation : '[data-list-id="guildsnav"]') +
+        ', #guild-list-unread-dms, [data-list-id^="private-channels-"], [class*="messagesWrapper_"]';
+      const scoped = Observer
+        ? new Observer((records) => {
+            if (
+              extendedActivity &&
+              records.some((record) =>
+                (record.target.nodeType === 1
+                  ? (record.target as Element)
+                  : record.target.parentElement
+                )?.closest(navigation),
+              )
+            )
+              activityDirty = true;
+            changed();
+          })
+        : null;
       let roots: Element[] = [];
       const bind = () => {
-        const next = [
-          ...document.querySelectorAll(
-            '[data-list-id="guildsnav"], #guild-list-unread-dms, [data-list-id^="private-channels-"], [class*="messagesWrapper_"]',
-          ),
-        ];
+        const next = [...document.querySelectorAll(rootsSelector())];
         if (
           next.length === roots.length &&
           next.every((root, index) => root === roots[index])
         )
           return;
+        activityDirty = true;
         roots = next;
         scoped?.disconnect();
         for (const root of roots)
@@ -585,22 +773,46 @@ export function createDiscordAdapter(
               "aria-posinset",
               "data-dnd-name",
               "data-list-item-id",
+              "href",
             ],
           });
         changed();
       };
       const discovery = Observer
         ? new Observer((records) => {
+            const selector = rootsSelector();
             if (
-              records.some(
-                (record) => !roots.some((root) => root.contains(record.target)),
+              records.some((record) =>
+                record.type === "attributes"
+                  ? roots.includes(record.target as Element) ||
+                    (record.target as Element).matches(selector)
+                  : [...record.addedNodes, ...record.removedNodes].some(
+                      (node) => {
+                        if (node.nodeType !== 1) return false;
+                        const element = node as Element;
+                        return (
+                          element.matches(selector) ||
+                          roots.some((root) => element.contains(root)) ||
+                          (!roots.some((root) =>
+                            root.contains(record.target),
+                          ) &&
+                            element.querySelector(selector) !== null)
+                        );
+                      },
+                    ),
               )
             )
               bind();
           })
         : null;
       // Swiph3l: WebView2 initialization can run before <body>; watching Document keeps Discord's later SPA mount and reconnect discoverable.
-      discovery?.observe(document, { childList: true, subtree: true });
+      discovery?.observe(document, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-list-id"],
+      });
+      rebindObservation = bind;
       bind();
       const scroll = (event: Event) => {
         const target = event.target as Element | null;
@@ -613,13 +825,18 @@ export function createDiscordAdapter(
       };
       document.addEventListener("scroll", scroll, true);
       view?.addEventListener("resize", changed);
-      view?.addEventListener("popstate", changed);
+      const navigated = () => {
+        activityDirty = true;
+        changed();
+      };
+      view?.addEventListener("popstate", navigated);
       return () => {
+        rebindObservation = undefined;
         scoped?.disconnect();
         discovery?.disconnect();
         document.removeEventListener("scroll", scroll, true);
         view?.removeEventListener("resize", changed);
-        view?.removeEventListener("popstate", changed);
+        view?.removeEventListener("popstate", navigated);
         view?.removeEventListener("focus", preventBackgroundFocus, true);
         if (
           projected &&

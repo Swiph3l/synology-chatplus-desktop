@@ -68,6 +68,32 @@ struct IncomingNotification {
     silent: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum BrowserEventIdentity {
+    DiscordMessage(u64),
+    Notification { session: String, id: u64 },
+}
+
+impl IncomingNotification {
+    fn identity(&self, provider: crate::providers::ProviderId) -> BrowserEventIdentity {
+        // Discord's message tag is stable across multiple browser objects for
+        // that message. Other providers may reuse tags for whole conversations.
+        if provider == crate::providers::ProviderId::Discord
+            && (17..=20).contains(&self.tag.len())
+            && self.tag.bytes().all(|byte| byte.is_ascii_digit())
+            && !self.tag.starts_with('0')
+        {
+            if let Ok(message) = self.tag.parse::<u64>() {
+                return BrowserEventIdentity::DiscordMessage(message);
+            }
+        }
+        BrowserEventIdentity::Notification {
+            session: self.session.clone(),
+            id: self.id,
+        }
+    }
+}
+
 fn parse_notification(json: &str) -> Option<IncomingNotification> {
     if json.len() > MESSAGE_LIMIT {
         return None;
@@ -197,7 +223,7 @@ async fn run(
     service: &crate::providers::ServiceConfig,
     bridge: u64,
 ) {
-    let mut history = EventHistory::<(String, u64)>::default();
+    let mut history = EventHistory::<BrowserEventIdentity>::default();
     while live(app, service, bridge) {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         if !live(app, service, bridge) {
@@ -263,6 +289,12 @@ async fn run(
                 if !service.supports_unread() {
                     continue;
                 }
+                if service.provider == crate::providers::ProviderId::Discord
+                    && crate::providers::discord_login(&current)
+                {
+                    crate::unread::forget_discord_login(app, &service.id);
+                    continue;
+                }
                 if let Some(epoch) = observation.attention_epoch.as_deref() {
                     if batch.attention_epoch.as_deref() != Some(epoch) {
                         continue;
@@ -323,7 +355,7 @@ async fn run(
                 if !service.supports_notifications() {
                     continue;
                 }
-                let (token, first) = history.observe((incoming.session, incoming.id));
+                let (token, first) = history.observe(incoming.identity(service.provider));
                 let generation = crate::unread::begin_incoming_for(
                     app,
                     &service.id,
@@ -389,16 +421,18 @@ async fn run(
                 }
                 crate::desktop_notifications::deliver_for(
                     app,
-                    &service.id,
-                    &incoming.title,
-                    &incoming.body,
-                    &incoming.tag,
-                    &format!("{bridge}:{token}"),
-                    first,
-                    generation.visibility,
-                    viewed,
-                    generation.read,
-                    incoming.silent,
+                    crate::desktop_notifications::NotificationDelivery {
+                        service,
+                        bridge_id: bridge,
+                        title: &incoming.title,
+                        body: &incoming.body,
+                        identity: &format!("{bridge}:{token}"),
+                        first_observation: first,
+                        visibility_generation: generation.visibility,
+                        provider_viewed: viewed,
+                        arrival_generation: generation.read,
+                        provider_silent: incoming.silent,
+                    },
                 );
                 if verification.is_err() || !document_current {
                     return;
@@ -443,5 +477,44 @@ mod tests {
         value["id"] = 1.into();
         value["session"] = "".into();
         assert!(parse_notification(&value.to_string()).is_none());
+    }
+
+    #[test]
+    fn discord_replay_deduplicates_only_exact_messages_in_one_bridge() {
+        use crate::providers::ProviderId::{Discord, Mattermost};
+        let mut incoming = IncomingNotification {
+            chatplus_notification: 1,
+            session: "0123456789abcdef0123456789abcdef".into(),
+            id: 1,
+            title: "Message".into(),
+            body: "Preview".into(),
+            tag: "1234567890123456789".into(),
+            silent: false,
+        };
+        let mut personal = EventHistory::default();
+        let mut work = EventHistory::default();
+        let original = incoming.identity(Discord);
+        assert_eq!(personal.observe(original), (1, true));
+        assert_eq!(work.observe(incoming.identity(Discord)), (1, true));
+        let mattermost_original = incoming.identity(Mattermost);
+        incoming.session = "fedcba9876543210fedcba9876543210".into();
+        incoming.id = 2;
+        assert_eq!(personal.observe(incoming.identity(Discord)), (1, false));
+        assert_ne!(incoming.identity(Mattermost), mattermost_original);
+
+        incoming.tag = "1234567890123456790".into();
+        assert_eq!(personal.observe(incoming.identity(Discord)), (2, true));
+        for opaque in [
+            "conversation",
+            "+12345678901234567",
+            "00012345678901234567",
+            "99999999999999999999",
+        ] {
+            incoming.tag = opaque.into();
+            assert!(matches!(
+                incoming.identity(Discord),
+                BrowserEventIdentity::Notification { id: 2, .. }
+            ));
+        }
     }
 }

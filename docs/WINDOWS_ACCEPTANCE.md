@@ -22,6 +22,19 @@ behavior or visual no-flash acceptance.
 
 ## Startup, profiles and settings
 
+- [ ] With each of Synology ChatPlus, Synology Chat and Discord selected, quit
+      with a normal window and with a maximized window, then cold-start.
+      Before clicking anything, verify the child fills the space between the
+      rail, frame and footer. Repeat offline and with several enabled services.
+- [ ] Repeat at 100%, 125%, 150% and 200% Windows scaling. Move the window
+      between monitors with different DPI and repeat rapid resize, maximize,
+      restore, hide to tray, restore from tray, service switching and returning
+      from Settings. Check the same conversation and draft remain visible.
+      Record actual bounds from diagnostics when a gap or overlap appears.
+- [ ] With setup complete, quit and launch with `--start-in-tray`. Confirm
+      the hidden workspace continues receiving service events, then restore it
+      with the tray or a second launch. Check the first presented service bounds.
+
 - [ ] First run offers provider-neutral onboarding; Skip and Continue survive restart.
 - [ ] Saved selected service opens first. Other enabled services load sequentially
       in rail order without selection, focus or visible-content flashes.

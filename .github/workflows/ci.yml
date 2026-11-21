@@ -45,6 +45,9 @@ jobs:
       - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
         if: runner.os != 'Linux'
+      - name: Check first visible child bounds after saved window restoration
+        if: runner.os == 'Windows'
+        run: python tests/windows-startup-geometry.py
       - run: xvfb-run -a cargo test --locked --manifest-path src-tauri/Cargo.toml
         if: runner.os == 'Linux'
       - name: Verify the optimized glib Variant iterator regression on Linux

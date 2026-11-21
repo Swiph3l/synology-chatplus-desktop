@@ -8,6 +8,7 @@ import { nativeBridge, type NativeBridgeHost } from "./native-bridge";
 
 export interface ProviderHostWindow extends NativeBridgeHost {
   readonly __chatplusUnreadObservationEpoch?: string;
+  __chatplusExtendedActivity?: (enabled: boolean) => void;
   __chatplusSetForeground?: (
     foreground: boolean,
     generation: number,
@@ -142,6 +143,10 @@ export function installUnreadAdapter(
         : null,
     conversations: state.conversations,
     currentConversation: state.currentConversation ?? adapter.readContext(),
+    // Republish the unknown state when a login screen replaces a loading SPA.
+    // Native verifies the actual top-level login URL before dropping old observations.
+    signInScreen: state.signInScreen,
+    discordActivity: state.discordActivity,
     unreadScope: state.unreadScope,
     unattributedUnread: state.unattributedUnread,
   });
@@ -220,6 +225,7 @@ export function installUnreadAdapter(
               : "known-read",
         currentConversation: observedState.currentConversation,
         conversations: observedState.conversations,
+        discordActivity: observedState.discordActivity,
         unreadScope: observedState.unreadScope,
         unattributedUnread: observedState.unattributedUnread,
       })
@@ -509,6 +515,13 @@ export function installUnreadAdapter(
     scheduled = true;
     queueMicrotask(report);
   };
+  if (adapter.enableExtendedActivity) {
+    host.__chatplusExtendedActivity = (enabled) => {
+      if (disposed) return;
+      adapter.enableExtendedActivity!(enabled === true);
+      schedule();
+    };
+  }
   host.__chatplusSetForeground = (value, nextGeneration, nextIncoming = 0) => {
     if (disposed || !Number.isSafeInteger(nextGeneration) || nextGeneration < 0)
       return;
@@ -808,6 +821,7 @@ export function installUnreadAdapter(
       true,
     );
     document.removeEventListener("visibilitychange", presentationChanged, true);
+    delete host.__chatplusExtendedActivity;
     delete host.__chatplusSetForeground;
     delete host.__chatplusIsViewingNotification;
     delete host.__chatplusAcceptRead;

@@ -2012,3 +2012,27 @@ test("a native reconciliation failure after Save retains the committed removal",
     /Restart to apply service changes/,
   );
 });
+
+test("changing only the Discord indicator enables Settings Save for the selected instance", async () => {
+  const f = await fixture({
+    settings: {
+      services: twoServices(),
+      activeService: "first",
+      serverUrl: "https://discord.com/app/",
+    },
+  });
+  openEdit(f, "second");
+  const select = f.document.getElementById("service-dialog-discord-indicator");
+  select.value = "direct-messages-and-mentions";
+  dispatch(f.window, select, "change");
+  applyServiceDialog(f);
+  assert.equal(f.document.getElementById("save").disabled, false);
+  submitSettings(f);
+  await f.flush();
+  assert.equal(f.settings.services[0].discordIndicator, undefined);
+  assert.equal(
+    f.settings.services[1].discordIndicator,
+    "direct-messages-and-mentions",
+  );
+  assert.equal(f.settings.services[1].notifications, true);
+});

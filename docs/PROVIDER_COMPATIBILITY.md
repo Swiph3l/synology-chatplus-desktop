@@ -87,7 +87,29 @@ conversation destination. [Notification policy and diagnostic controls](NOTIFICA
 - **Links.** Provider-owned navigation and allowed related popups keep the profile. External HTTP(S) destinations require the saved preference and a user confirmation. Provider-specific URL and permission policies have fixtures. [Links and downloads](LINKS_AND_DOWNLOADS.md)
 - **Minimized and tray.** Initialization starts with the selected service. Enabled background services start sequentially and remain loaded. Native selection/focus controls read evidence. Minimize, restore and toast activation do not acknowledge by themselves. The native runtime and provider determine whether a background page or service worker emits a browser notification. Disabling eager initialization for enabled notification-bearing services would delay those first arrivals.
 - **Recovery.** Windows uses top-level WebView2 completion and main renderer failure events. Only eligible failures of the configured entry get a new entry GET. A main renderer exit on an allowed provider document can also request that entry. The app retains the WebView profile. Embedded SPAs own WebSocket reconnection and wake handling. Browser-process loss requires restarting the app. Login, pairing and verification remain interactive. See the [session lifecycle and retry policy](SERVICE_STARTUP.md).
-- **Other engines.** macOS uses WKWebView stores and Linux uses WebKitGTK profiles. Both use an injected browser-notification shim and a bounded, origin-checked WebKit outbox drain at 500 ms intervals. Their bridge does not implement individual OS toast activation/withdrawal or managed Windows-style downloads. Transport success cannot be determined from the generic page-finished event. Platform smoke tests and native authenticated checks have different scopes. [Platform limits](PLATFORMS.md)
+- **Other engines.** macOS uses WKWebView stores and Linux uses WebKitGTK profiles. Both use an injected browser-notification shim and a bounded, origin-checked WebKit outbox drain at 500 ms intervals. If the Linux desktop notification service reports a tap, Chat+ restores the corresponding provider instance. Exact conversation routing and provider-driven native toast withdrawal are Windows integration features. Transport success cannot be determined from the generic page-finished event. Platform smoke tests and native authenticated checks have different scopes. [Platform limits](PLATFORMS.md)
+
+### Discord media runtime limits
+
+- **Windows WebView2** provides microphone and camera permissions and a screen
+  capture picker. Chat+ leaves media requests to the runtime and OS. Managed
+  attachment downloads use the originating session. Calling, device switching
+  and screen or audio sharing need authenticated verification. [WebView2 permission kinds](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/winrt/microsoft_web_webview2_core/corewebview2permissionkind) [WebView2 screen capture](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/overview-features-apis#control-whether-the-screen-capture-ui-is-shown)
+- **Linux WebKitGTK** exposes display capture state and denies unhandled
+  audio/video permission requests by default. Chat+ relies on the runtime's
+  permission behavior. Device access and display capture need verification on
+  the target distribution and compositor. [WebKitGTK user-media permissions](https://webkitgtk.org/reference/webkit2gtk/2.40.3/class.UserMediaPermissionRequest.html) [WebKitGTK display capture](https://webkitgtk.org/reference/webkit2gtk/2.40.1/property.WebView.display-capture-state.html)
+- **macOS WKWebView** can request microphone and camera access for a specific
+  web origin. Chat+ explicitly selects WebKit's prompt behavior for new origin
+  requests. The bundle explains the device request in the macOS permission
+  prompt. OS consent and provider/runtime support govern calls, device switching
+  and sharing. [WKUIDelegate media permissions](https://developer.apple.com/documentation/webkit/wkuidelegate) [macOS media authorization](https://developer.apple.com/documentation/bundleresources/requesting-authorization-for-media-capture-on-macos)
+
+Discord's browser requirements include end-to-end encryption support for current
+voice, video and Go Live sessions. Its documented audio-sharing support names
+specific clients and browsers. Verify voice channels, direct calls, video calls,
+device switching, sharing and in-page keyboard shortcuts separately in each
+engine. Provider keyboard shortcuts operate in the focused WebView. [Discord voice compatibility](https://support.discord.com/hc/en-us/articles/38025123604631-Minimum-Client-Version-Requirements-for-Voice-Chat) [Discord sharing compatibility](https://support.discord.com/hc/en-us/articles/360040816151-Go-Live-and-Screen-Share)
 
 ## Repeatable provider acceptance
 

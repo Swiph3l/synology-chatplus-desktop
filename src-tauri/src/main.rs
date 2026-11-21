@@ -20,6 +20,7 @@ mod project;
 mod provider_read;
 mod providers;
 mod resource_diagnostics;
+mod service_layout;
 mod services;
 mod shell;
 mod single_instance;
@@ -81,6 +82,10 @@ fn main() {
     // bridge; the plugin replaces it with a shell-only Tauri IPC polyfill.
     #[cfg(not(windows))]
     let builder = builder.plugin(tauri_plugin_notification::init());
+    // WKWebView's Wry delegate grants new media-origin requests unless a
+    // callback explicitly selects the browser's prompt behavior.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_permission_request(|_, _| tauri::webview::PermissionResponse::Default);
     let app = builder
         .plugin(tauri_plugin_store::Builder::default().build())
         .plugin(tauri_plugin_opener::init())
@@ -93,15 +98,13 @@ fn main() {
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_filter(|label| label == "main")
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
-                )
+                .skip_initial_state("main")
+                .with_state_flags(window::geometry_flags())
                 .build(),
         )
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
+            commands::sync_service_viewport,
             commands::get_connection_state,
             commands::get_unread_state,
             commands::activate_service,
@@ -157,8 +160,11 @@ fn main() {
             app.manage(diagnostics::NotificationHistory::default());
             app.manage(authentication_diagnostics::History::default());
             app.manage(services::Lifecycle::default());
+            app.manage(service_layout::Layout::default());
             app.manage(external_links::Service::default());
             app.manage(desktop_notifications::Service::default());
+            #[cfg(target_os = "linux")]
+            desktop_notifications::register_activation(app.handle())?;
             #[cfg(feature = "notification-diagnostics")]
             {
                 start_notification_capture(app.handle()).map_err(std::io::Error::other)?;
@@ -172,7 +178,9 @@ fn main() {
             // A later EXE launch restores that existing Main without creating views.
             let settings_requested = std::env::args().any(|arg| arg == "--settings");
             if cfg!(windows) || !settings_requested {
-                window::open(app.handle()).map_err(std::io::Error::other)?;
+                let start_in_tray =
+                    !settings_requested && std::env::args().any(|arg| arg == "--start-in-tray");
+                window::open_initial(app.handle(), start_in_tray).map_err(std::io::Error::other)?;
             }
             if settings_requested {
                 shell::settings(app.handle())?;

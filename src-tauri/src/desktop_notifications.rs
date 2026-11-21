@@ -23,6 +23,99 @@ pub struct Tracking {
     pub last_status: String,
     pub last_send_succeeded: Option<bool>,
     last_permission: Option<NativeState>,
+    #[cfg(target_os = "linux")]
+    activations: WebkitActivations,
+}
+
+impl Tracking {
+    pub(crate) fn cached_sender_state(&self) -> &'static str {
+        if !cfg!(windows) {
+            // The plugin's grant is queried separately and is not cached.
+            return "unknown";
+        }
+        match self.last_permission {
+            Some(NativeState::Enabled) => "enabled",
+            Some(NativeState::NotRegistered) => "not registered",
+            Some(NativeState::Blocked) => "blocked",
+            Some(NativeState::Unavailable) | None => "unknown",
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct WebkitActivations {
+    next: i32,
+    routes: std::collections::VecDeque<(i32, WebkitActivation)>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+struct WebkitActivation {
+    service: crate::providers::ServiceConfig,
+    bridge_id: u64,
+    arrival_generation: u64,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl WebkitActivations {
+    fn retain(&mut self, route: WebkitActivation) -> Option<i32> {
+        self.next = self.next.checked_add(1)?;
+        if self.routes.len() >= DELIVERY_HISTORY_LIMIT {
+            self.routes.pop_front();
+        }
+        self.routes.push_back((self.next, route));
+        Some(self.next)
+    }
+
+    fn take(&mut self, id: i32) -> Option<WebkitActivation> {
+        let position = self.routes.iter().position(|(key, _)| *key == id)?;
+        self.routes.remove(position).map(|(_, route)| route)
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
+    use crate::diagnostics::{
+        notification, NotificationEvent as Event, NotificationReason as Reason,
+    };
+    let handle = app.clone();
+    app.notification().on_action(move |action| {
+        let Some(id) = action.notification().map(|value| value.id()) else {
+            return;
+        };
+        if action.action_id() != "tap" || id <= 0 {
+            return;
+        }
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || {
+            let route = app
+                .state::<Service>()
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .activations
+                .take(id);
+            let Some(route) = route else {
+                return;
+            };
+            let service_id = &route.service.id;
+            if !crate::services::configured(&app, &route.service)
+                || !crate::notification_bridge::current_bridge(&app, service_id, route.bridge_id)
+            {
+                return;
+            }
+            let succeeded = crate::window::activate_notification_for(&app, &route.service).is_ok();
+            if !succeeded {
+                let _ = app.emit_to("main", "notification-issue", ());
+            }
+            let (event, reason) = if succeeded {
+                (Event::ProviderActivated, Reason::ProviderActivationFallback)
+            } else {
+                (Event::ToastSuppressed, Reason::ActivationFailed)
+            };
+            notification(&app, service_id, event, reason, route.arrival_generation);
+        });
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -207,14 +300,7 @@ pub fn send_test(app: &AppHandle, sound: bool) -> Result<(), String> {
         &crate::i18n::t(app, "notification.testBody"),
         &settings.language,
     );
-    let result = show(
-        app,
-        &presentation,
-        sound,
-        service.map(|service| service.id.clone()),
-        None,
-        0,
-    );
+    let result = show(app, &presentation, sound, service, None);
     record_send_result(app, &result);
     record_test_diagnostic(
         app,
@@ -349,19 +435,33 @@ fn suppression_reason(
         None
     }
 }
-pub fn deliver_for(
-    app: &AppHandle,
-    id: &str,
-    title: &str,
-    body: &str,
-    _tag: &str,
-    identity: &str,
-    first_observation: bool,
-    generation: u64,
-    provider_viewed: bool,
-    arrival_generation: u64,
-    provider_silent: bool,
-) -> bool {
+pub(crate) struct NotificationDelivery<'a> {
+    pub service: &'a crate::providers::ServiceConfig,
+    pub bridge_id: u64,
+    pub title: &'a str,
+    pub body: &'a str,
+    pub identity: &'a str,
+    pub first_observation: bool,
+    pub visibility_generation: u64,
+    pub provider_viewed: bool,
+    pub arrival_generation: u64,
+    pub provider_silent: bool,
+}
+
+pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -> bool {
+    let NotificationDelivery {
+        service,
+        bridge_id,
+        title,
+        body,
+        identity,
+        first_observation,
+        visibility_generation,
+        provider_viewed,
+        arrival_generation,
+        provider_silent,
+    } = delivery;
+    let id = &service.id;
     let settings = crate::state::current(app);
     use crate::diagnostics::{
         notification, NotificationEvent as Event, NotificationReason as Reason,
@@ -370,10 +470,12 @@ pub fn deliver_for(
         notification(app, id, Event::ToastSuppressed, reason, arrival_generation);
         false
     };
-    let Some(config) = settings.services.iter().find(|s| s.id == id && s.enabled) else {
+    let Some(config) = settings.services.iter().find(|s| {
+        s.id == service.id && s.enabled && s.provider == service.provider && s.url == service.url
+    }) else {
         return false;
     };
-    let focused = crate::unread::actively_viewed(app, id, generation, provider_viewed);
+    let focused = crate::unread::actively_viewed(app, id, visibility_generation, provider_viewed);
     // Swiph3l: A trusted live browser notification is already an incoming event; a post-navigation delay silently drops real messages.
     if let Some(reason) = suppression_reason(
         settings.desktop_notifications,
@@ -408,9 +510,12 @@ pub fn deliver_for(
         app,
         &presentation,
         settings.notification_sound && !provider_silent,
-        Some(id.to_string()),
-        Some(identity.to_string()),
-        arrival_generation,
+        Some(config),
+        Some(ToastEvent {
+            identity,
+            bridge_id,
+            arrival_generation,
+        }),
     );
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -530,26 +635,33 @@ pub(crate) fn withdraw_for(id: &str, identity: &str, generation: u64) -> bool {
     })
 }
 
+#[derive(Clone, Copy)]
+struct ToastEvent<'a> {
+    #[cfg_attr(not(windows), allow(dead_code))]
+    identity: &'a str,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    bridge_id: u64,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    arrival_generation: u64,
+}
+
 #[cfg(windows)]
 fn show(
     app: &AppHandle,
     presentation: &crate::notification_presentation::Presentation,
     sound: bool,
-    service_id: Option<String>,
-    event_identity: Option<String>,
-    arrival_generation: u64,
+    service: Option<&crate::providers::ServiceConfig>,
+    event: Option<ToastEvent<'_>>,
 ) -> Result<(), String> {
     // Swiph3l: Retain this exact WinRT toast so provider Notification.close()
     // cannot leave an unclickable duplicate in Windows Action Center.
     let handle = app.clone();
     let dismissal_app = app.clone();
+    let service_id = service.map(|service| service.id.clone());
+    let event_identity = event.map(|event| event.identity.to_owned());
+    let arrival_generation = event.map_or(0, |event| event.arrival_generation);
     let dismissal_service = service_id.clone();
     let presentation_service = service_id.clone();
-    let settings = crate::state::current(app);
-    let service = settings
-        .services
-        .iter()
-        .find(|service| Some(service.id.as_str()) == service_id.as_deref());
     let icon = crate::notification_presentation::icon_path(app, service).ok();
     let key = service_id
         .as_ref()
@@ -653,21 +765,50 @@ fn show(
     app: &AppHandle,
     presentation: &crate::notification_presentation::Presentation,
     sound: bool,
-    _service_id: Option<String>,
-    _event_identity: Option<String>,
-    _arrival_generation: u64,
+    service: Option<&crate::providers::ServiceConfig>,
+    event: Option<ToastEvent<'_>>,
 ) -> Result<(), String> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = (service, event);
+    #[cfg(target_os = "linux")]
+    let tracking = app.state::<Service>();
+    #[cfg(target_os = "linux")]
+    let id = service.zip(event).and_then(|(service, event)| {
+        tracking
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .activations
+            .retain(WebkitActivation {
+                service: service.clone(),
+                bridge_id: event.bridge_id,
+                arrival_generation: event.arrival_generation,
+            })
+    });
     let mut builder = app
         .notification()
         .builder()
         .title(&presentation.title)
         .body(&presentation.body);
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.id(id.unwrap_or(0));
+    }
     if sound {
         builder = builder.sound("message-new-instant");
     }
-    builder
-        .show()
-        .map_err(|_| crate::i18n::t(app, "notification.showFailed"))
+    builder.show().map_err(|_| {
+        #[cfg(target_os = "linux")]
+        if let Some(id) = id {
+            tracking
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .activations
+                .take(id);
+        }
+        crate::i18n::t(app, "notification.showFailed")
+    })
 }
 pub struct Icons {
     pub normal: tauri::image::Image<'static>,
@@ -742,6 +883,38 @@ pub fn taskbar(window: &tauri::Window, unread: &crate::unread::Unread) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webkit_click_ids_consume_their_own_bridge_and_service_once() {
+        let mut activations = WebkitActivations::default();
+        let route = |id: &str, bridge_id| WebkitActivation {
+            service: crate::providers::ServiceConfig {
+                id: id.into(),
+                provider: crate::providers::ProviderId::Discord,
+                name: "Discord".into(),
+                url: "https://discord.com/app/".into(),
+                enabled: true,
+                notifications: true,
+                notification_color: Default::default(),
+                discord_indicator: Default::default(),
+            },
+            bridge_id,
+            arrival_generation: 19,
+        };
+        let personal = activations.retain(route("personal", 6)).unwrap();
+        let work = activations.retain(route("work", 7)).unwrap();
+        assert!(activations.take(0).is_none());
+        let clicked = activations.take(work).unwrap();
+        assert_eq!(clicked.service.id, "work");
+        assert_eq!(clicked.bridge_id, 7);
+        assert_eq!(clicked.arrival_generation, 19);
+        assert!(activations.take(work).is_none());
+        for _ in 0..DELIVERY_HISTORY_LIMIT {
+            activations.retain(route("work", 7)).unwrap();
+        }
+        assert_eq!(activations.routes.len(), DELIVERY_HISTORY_LIMIT);
+        assert!(activations.take(personal).is_none());
+    }
 
     #[test]
     fn unread_tray_keeps_the_approved_mark_and_padding() {

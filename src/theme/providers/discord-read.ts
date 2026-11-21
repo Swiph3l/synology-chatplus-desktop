@@ -3,6 +3,8 @@ export type InboxReadStatus =
 
 const inboxNames = new Set([
   "Inbox",
+  "Posta in arrivo",
+  "Caixa de entrada",
   "Skrzynka odbiorcza",
   "Posteingang",
   "Bandeja de entrada",
@@ -12,6 +14,9 @@ const inboxNames = new Set([
 ]);
 const unreadNames = new Set([
   "Unreads",
+  "Non letti",
+  "Non lette",
+  "Não lidas",
   "Nieprzeczytane",
   "Nieprzeczytane wiadomości",
   "Ungelesen",
@@ -22,6 +27,9 @@ const unreadNames = new Set([
 ]);
 const markNames = new Set([
   "Mark Inbox As Read",
+  "Segna la posta in arrivo come letta",
+  "Contrassegna la posta in arrivo come letta",
+  "Marcar caixa de entrada como lida",
   "Mark Inbox as Read",
   "Oznacz skrzynkę odbiorczą jako przeczytaną",
   "Oznacz wszystko jako przeczytane",

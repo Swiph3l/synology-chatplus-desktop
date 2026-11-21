@@ -1217,3 +1217,27 @@ test("late startup settings snapshot cannot undo a successful reorder reply", as
     ["second", "first"],
   );
 });
+
+test("Discord sidebar presents guild mentions separately from messages and preserves the hovered button", async () => {
+  const f = await contextFixture();
+  const button = f.button("first");
+  const emit = (revision, activityKind, mentionCount) =>
+    f.events.get("service-unread")({
+      payload: {
+        revision,
+        services: { first: { hasUnread: true, activityKind, mentionCount } },
+        aggregate: { hasUnread: true },
+      },
+    });
+  emit(1, "direct-mentions", 4);
+  const marker = button.querySelector(".rail-unread-marker");
+  assert.equal(marker.textContent, "4");
+  assert.match(button.title, /Direct messages and mentions.*Guild mentions: 4/);
+  assert.equal(button.classList.contains("has-direct-mentions"), true);
+  emit(2, "muted", null);
+  assert.equal(f.button("first"), button);
+  assert.equal(marker.textContent, "");
+  assert.equal(marker.dataset.activity, "muted");
+  assert.equal(button.classList.contains("has-direct-mentions"), false);
+  assert.doesNotMatch(button.title, /mentions/);
+});

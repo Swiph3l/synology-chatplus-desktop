@@ -351,6 +351,7 @@ fn run_startup(app: &AppHandle, mut previous: Option<LoadTicket>) {
                     }
                     let selected = state::current(&handle).active_service.as_deref()
                         == Some(service.id.as_str());
+                    crate::service_layout::request(&handle, "creation");
                     if selected {
                         let _ = view.show();
                     } else {
@@ -359,7 +360,6 @@ fn run_startup(app: &AppHandle, mut previous: Option<LoadTicket>) {
                     if selected && requested && crate::window::is_foreground(&handle) {
                         let _ = view.set_focus();
                     }
-                    layout(&handle);
                     crate::unread::sync_presentation(&handle);
                 });
             } else {
@@ -387,21 +387,6 @@ pub fn shutdown(app: &AppHandle) {
         // on a WebView creation that may itself be dispatched to that UI thread.
         lifecycle.stop();
     }
-}
-
-const RAIL_WIDTH: f64 = 56.;
-// Swiph3l: Native provider WebViews cover the shell, so this must match the 30px CSS footer height.
-const FOOTER_HEIGHT: f64 = 30.;
-
-fn service_size(width: f64, height: f64) -> tauri::LogicalSize<f64> {
-    tauri::LogicalSize::new(
-        (width - RAIL_WIDTH).max(1.),
-        (height - FOOTER_HEIGHT).max(1.),
-    )
-}
-
-fn creation_position(selected: bool, width: f64) -> tauri::LogicalPosition<f64> {
-    tauri::LogicalPosition::new(if selected { RAIL_WIDTH } else { -width - 1. }, 0.)
 }
 
 pub struct ServiceSession {
@@ -467,43 +452,41 @@ pub fn with_configured<T>(
 pub fn external(app: &AppHandle, service: &ServiceConfig, url: &url::Url, source_window: &str) {
     crate::external_links::request(app, service, url, source_window);
 }
-pub fn layout(app: &AppHandle) {
-    let Some(window) = app.get_window("main") else {
-        return;
-    };
-    let Ok(size) = window.inner_size() else {
-        return;
-    };
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let width = size.width as f64 / scale;
-    let height = size.height as f64 / scale;
-    if let Some(rail) = app.get_webview("main") {
-        let _ = rail.set_size(tauri::LogicalSize::new(width, height));
+pub(crate) fn reserved(app: &AppHandle, service_id: &str) -> bool {
+    app.state::<Lifecycle>()
+        .1
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .reserved(service_id)
+}
+pub(crate) fn load_status(app: &AppHandle, service: &ServiceConfig) -> &'static str {
+    let live = app.get_webview(&label(&service.id)).is_some();
+    let lifecycle = app.state::<Lifecycle>();
+    let startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
+    if startup.reserved(&service.id) {
+        return "creating";
     }
-    for service in state::current(app).services {
-        if let Some(view) = app.get_webview(&label(&service.id)) {
-            // Swiph3l: Resize and deferred selection can run between native
-            // registration and hide(). Keep that reserved view offscreen until
-            // startup has hidden it; completion reapplies the latest bounds.
-            if app
-                .state::<Lifecycle>()
-                .1
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .reserved(&service.id)
-            {
-                continue;
-            }
-            let _ = view.set_position(tauri::LogicalPosition::new(RAIL_WIDTH, 0.));
-            let _ = view.set_size(service_size(width, height));
-        }
+    if !live {
+        return "no live view";
+    }
+    match startup
+        .loads
+        .get(&service.id)
+        .filter(|load| load.ticket.identity == SessionIdentity::from(service))
+    {
+        Some(load) if load.finished => "document load finished",
+        Some(_) => "document loading",
+        None => "unknown",
     }
 }
 pub fn show(app: &AppHandle) -> Result<(), String> {
+    present_selected(app, true)
+}
+pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), String> {
     let settings = state::current(app);
     let Some(service) = settings.active().cloned() else {
         // A skipped setup or an empty existing profile owns a normal workspace.
-        layout(app);
+        crate::service_layout::request(app, "empty-workspace");
         let _ = app.emit_to("main", "services-changed", &settings);
         crate::unread::refresh(app);
         crate::connection::refresh(app);
@@ -532,12 +515,12 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
             .map_err(|_| "Could not switch service.")?;
         }
     }
-    layout(app);
+    crate::service_layout::request(app, "activation");
     crate::unread::sync_presentation(app);
     let _ = app.emit_to("main", "services-changed", &settings);
     crate::unread::refresh(app);
     crate::connection::refresh(app);
-    if deferred {
+    if deferred || !focus {
         return Ok(());
     }
     // Swiph3l: Switching services preserves provider unread; focus alone is never a read acknowledgement.
@@ -757,6 +740,7 @@ mod removal_tests {
                     enabled: true,
                     notifications: true,
                     notification_color: crate::providers::NotificationColor::Auto,
+                    discord_indicator: Default::default(),
                 })
                 .collect(),
             ..Default::default()
@@ -1016,17 +1000,6 @@ mod removal_tests {
     }
 
     #[test]
-    fn background_creation_is_staged_outside_the_selected_surface() {
-        for width in [1., 300., 900., 1280.] {
-            let background = creation_position(false, width);
-            assert!(
-                background.x + width < 0.,
-                "initial provider paint must be outside the window"
-            );
-            assert_eq!(creation_position(true, width).x, RAIL_WIDTH);
-        }
-    }
-    #[test]
     fn first_service_and_add_another_wait_for_continue_while_skip_opens_an_empty_workspace() {
         use std::cell::RefCell;
         let events = RefCell::new(Vec::new());
@@ -1074,15 +1047,6 @@ mod removal_tests {
             ["show-services"],
             "existing Main is never recreated by settings saves"
         );
-    }
-    #[test]
-    fn native_service_geometry_reserves_footer_and_stays_positive_at_any_scale() {
-        for scale in [1., 1.25, 1.5, 2.] {
-            let size = service_size(1366. / scale, 768. / scale);
-            assert_eq!(size.width, 1366. / scale - RAIL_WIDTH);
-            assert_eq!(size.height, 768. / scale - FOOTER_HEIGHT);
-        }
-        assert_eq!(service_size(10., 10.), tauri::LogicalSize::new(1., 1.));
     }
     #[test]
     fn removal_reselects_active_preserves_other_profile_and_survives_restart() {
@@ -1427,11 +1391,12 @@ fn create_registered(
             include_str!("../unread-bootstrap.js")
         ));
     }
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let size = window
-        .inner_size()
-        .map_err(|_| "Could not measure desktop window.")?;
-    let bounds = service_size(size.width as f64 / scale, size.height as f64 / scale);
+    // A minimized host can have no viewport. Stage its new controller until
+    // restore supplies the first usable client rectangle.
+    let bounds = crate::service_layout::initial(&window).unwrap_or(crate::service_layout::Bounds {
+        position: tauri::PhysicalPosition::new(-2, 0),
+        size: tauri::PhysicalSize::new(1, 1),
+    });
     let selected = !background && settings.active_service.as_deref() == Some(service.id.as_str());
     let view = window
         .add_child(
@@ -1439,8 +1404,8 @@ fn create_registered(
             // Swiph3l: Tauri has no hidden child-builder flag. Stage background
             // controllers fully outside the client area before hiding them, so
             // initial provider paint cannot cover the selected conversation.
-            creation_position(selected, bounds.width),
-            bounds,
+            bounds.initial_position(selected),
+            bounds.size,
         )
         .map_err(|_| crate::i18n::t(app, "errors.serviceWebview"))?;
     let attach = || -> Result<(), String> {
@@ -1457,8 +1422,6 @@ fn create_registered(
         if !selected {
             view.hide()
                 .map_err(|_| "Could not hide background service.")?;
-            view.set_position(tauri::LogicalPosition::new(RAIL_WIDTH, 0.))
-                .map_err(|_| "Could not position background service.")?;
         }
         crate::native_shortcuts::attach(app, &view)
             .map_err(|_| "Could not register service shortcuts.")?;

@@ -18,22 +18,38 @@ import {
   type AttachmentDownload,
 } from "../app/downloads";
 import { bindRailReorder } from "./rail-reorder";
+import { observeServiceViewport } from "./service-viewport";
 
 function showServiceUnread(
   button: HTMLButtonElement,
   state: ServiceUnreadState | undefined,
 ) {
   const unread = state?.hasUnread === true;
-  const count = state?.totalUnreadCount;
+  const kind = state?.activityKind;
+  const combined = kind === "direct-mentions";
+  const count =
+    combined || kind === "mentions"
+      ? state?.mentionCount
+      : state?.totalUnreadCount;
   const hasCount =
     unread &&
     typeof count === "number" &&
     Number.isSafeInteger(count) &&
     count > 0;
   button.classList.toggle("has-unread", unread);
-  const label = unread
-    ? `${button.title}, ${t("rail.unread")}${hasCount ? `: ${count}` : ""}`
-    : button.title;
+  button.classList.toggle("has-direct-mentions", unread && combined);
+  const baseTitle = button.dataset.baseTitle!;
+  const activity = combined
+    ? t("services.discordDirectMentions")
+    : t(kind ? `rail.activity.${kind}` : "rail.unread");
+  const countLabel = hasCount
+    ? combined
+      ? ` (${t("rail.activity.mentions")}: ${count})`
+      : `: ${count}`
+    : "";
+  const summary = unread ? `${baseTitle}, ${activity}${countLabel}` : baseTitle;
+  const label = `${summary}\n${t("rail.reorderHint")}`;
+  if (button.title !== label) button.title = label;
   if (button.getAttribute("aria-label") !== label)
     button.setAttribute("aria-label", label);
 
@@ -48,6 +64,8 @@ function showServiceUnread(
     marker.setAttribute("aria-hidden", "true");
     button.append(marker);
   }
+  if (kind) marker.dataset.activity = kind;
+  else delete marker.dataset.activity;
   marker.classList.toggle("rail-unread-count", hasCount);
   const displayed = hasCount ? String(count > 99 ? "99+" : count) : "";
   if (marker.textContent !== displayed) marker.textContent = displayed;
@@ -57,6 +75,11 @@ export async function renderServices() {
   document.body.classList.add("services-page");
   const app = document.getElementById("app")!;
   app.replaceChildren();
+  const viewport = document.createElement("div");
+  viewport.className = "service-viewport";
+  viewport.setAttribute("aria-hidden", "true");
+  app.append(viewport);
+  observeServiceViewport(app, viewport);
   await bindShellTheme();
   let unread: UnreadSnapshot = {
     revision: -1,
@@ -161,7 +184,7 @@ export async function renderServices() {
       const muted = provider.notifications && service.notifications === false;
       button.classList.toggle("notifications-muted", muted);
       if (muted) button.title += ` · ${t("services.notificationsOff")}`;
-      button.title += `\n${t("rail.reorderHint")}`;
+      button.dataset.baseTitle = button.title;
       button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
       showServiceUnread(button, unread.services[service.id]);
       button.setAttribute(

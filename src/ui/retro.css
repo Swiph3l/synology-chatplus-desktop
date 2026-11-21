@@ -229,6 +229,12 @@
   text-shadow: none;
 }
 
+:root[data-theme="retro"] .app-footer button.footer-update,
+:root[data-theme="retro"] .app-footer button.footer-update:hover:enabled {
+  color: var(--rail-marker-ink);
+  background-color: var(--rail-marker);
+}
+
 /* The prompt stylesheet is loaded separately. These selectors also win over
    its dark-system defaults when the user explicitly chooses Retro. */
 :root[data-theme="retro"] body.external-link-page {

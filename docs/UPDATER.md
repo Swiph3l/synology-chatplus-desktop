@@ -57,6 +57,11 @@ The compact status-bar button uses only a successfully resolved allowed target;
 turning beta updates off immediately invalidates a cached beta target. Changing an
 unsaved checkbox does not affect checks until Settings is saved.
 
+A successful check with no newer eligible release uses the localized up-to-date
+label. The panel retains the explanation of release eligibility. A confirmed
+target appears as a colored version button in Light, Dark and Retro, with
+System following the OS palette.
+
 ## Signature and transport policy
 
 `project.json` supplies owner/repository, runtime availability and the public key.
