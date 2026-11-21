@@ -5,7 +5,8 @@ export type ProviderId =
   | "discord"
   | "whatsapp"
   | "messenger"
-  | "mattermost";
+  | "mattermost"
+  | "custom-web";
 export type NamedNotificationColor =
   | "auto"
   | "blue"
@@ -56,6 +57,15 @@ export const providers = {
     notifications: true,
     urlMode: "server",
     urlLabel: "Server URL",
+    defaultUrl: "",
+  },
+  "custom-web": {
+    name: "Custom web app",
+    icon: "Web",
+    experimental: false,
+    notifications: true,
+    urlMode: "server",
+    urlLabel: "HTTPS address",
     defaultUrl: "",
   },
   slack: {

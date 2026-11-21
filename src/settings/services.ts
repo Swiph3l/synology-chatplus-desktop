@@ -52,6 +52,11 @@ function normalizedServiceUrl(service: ServiceConfig): string {
   } catch {
     throw new Error(t("services.urlInvalid"));
   }
+  if (service.provider === "custom-web") {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || ["tauri.localhost", "ipc.localhost", "asset.localhost"].includes(url.hostname.replace(/\.$/, "")))
+      throw new Error(t("services.customHttps"));
+  }
   if (service.provider === "slack") {
     const url = new URL(value);
     if (
@@ -605,7 +610,7 @@ export function serviceEditor(
       radios.set(id, radio);
       const name = document.createElement("span");
       name.className = "service-provider-choice-name";
-      name.textContent = definition.name;
+      name.textContent = id === "custom-web" ? t("services.customWeb") : definition.name;
       label.append(radio, providerIcon(id), name);
       if (definition.experimental) {
         const badge = document.createElement("span");

@@ -156,6 +156,8 @@
   "services.help": "Aktivierte Dienste über die Seitenleiste wechseln. ChatPlus bleibt der Hauptanbieter.",
   "services.new": "Neuer Dienst",
   "services.experimental": "Experimentell",
+  "services.customWeb": "Eigene Web-App",
+  "services.customHttps": "Gib eine HTTPS-Adresse für die Web-App ein.",
   "services.provider": "Anbieter",
   "services.name": "Anzeigename",
   "services.enabled": "Aktiviert",

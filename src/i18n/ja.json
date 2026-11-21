@@ -156,6 +156,8 @@
   "services.help": "デスクトップのサイドバーで有効なサービスを切り替えます。ChatPlus は引き続き主要サービスです。",
   "services.new": "新しいサービス",
   "services.experimental": "試験的",
+  "services.customWeb": "カスタムウェブアプリ",
+  "services.customHttps": "ウェブアプリの HTTPS アドレスを入力してください。",
   "services.provider": "サービス提供元",
   "services.name": "表示名",
   "services.enabled": "有効",

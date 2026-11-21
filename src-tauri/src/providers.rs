@@ -12,6 +12,7 @@ pub enum ProviderId {
     Whatsapp,
     Messenger,
     Mattermost,
+    CustomWeb,
 }
 
 #[derive(Serialize)]
@@ -40,6 +41,14 @@ impl ProviderId {
                 icon: "SC",
                 experimental: false,
                 unread: true,
+                notifications: true,
+                theme: false,
+            },
+            Self::CustomWeb => ProviderDefinition {
+                display_name: "Custom web app",
+                icon: "Web",
+                experimental: false,
+                unread: false,
                 notifications: true,
                 theme: false,
             },
@@ -99,6 +108,12 @@ impl ProviderId {
         }
         let normalized = crate::state::normalize_server(value)?;
         let url = Url::parse(&normalized).map_err(|_| "Invalid service URL.")?;
+        if self == Self::CustomWeb
+            && (url.scheme() != "https"
+                || matches!(url.host_str().map(|s| s.trim_end_matches('.')), Some("ipc.localhost" | "tauri.localhost" | "asset.localhost")))
+        {
+            return Err("Use an HTTPS web app address.".into());
+        }
         if self == Self::Slack && !slack_origin(&url) {
             return Err("Use an HTTPS Slack workspace URL or https://app.slack.com/.".into());
         }
@@ -326,6 +341,9 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
         {
             return Err("Service IDs must not use reserved Windows device names.".into());
         }
+        if service.provider == ProviderId::CustomWeb && profile_id == "chatplus" {
+            return Err("Add a separate instance for a custom web app.".into());
+        }
         if !ids.insert(profile_id) {
             return Err("Service IDs must be unique regardless of letter case.".into());
         }
@@ -396,6 +414,27 @@ mod tests {
             let url = Url::parse("https://example.com/").unwrap();
             assert_eq!(provider.dsm_launch(url.clone()), url);
         }
+    }
+    #[test]
+    fn custom_web_apps_require_https_and_isolate_their_origin_and_profile() {
+        let provider = ProviderId::CustomWeb;
+        let base = provider.validate_url("https://nas.internal:8443/chat").unwrap();
+        assert_eq!(base, "https://nas.internal:8443/chat/");
+        assert!(provider.allows(&base, &Url::parse("https://nas.internal:8443/a").unwrap()));
+        for target in ["https://nas.internal/", "https://other.internal:8443/", "http://nas.internal:8443/", "file:///test"] {
+            assert!(!provider.allows(&base, &Url::parse(target).unwrap()));
+        }
+        for address in ["http://nas.internal", "https://user:pass@nas.internal", "https://nas.internal/?key=private", "https://tauri.localhost", "https://ipc.localhost./", "tauri://localhost"] {
+            assert!(provider.validate_url(address).is_err());
+        }
+        let mut service = profile_service("custom");
+        service.provider = provider;
+        service.url = base;
+        assert!(normalize_services(std::slice::from_mut(&mut service)).is_ok());
+        assert!(service.profile_directory(std::path::Path::new("root")).is_some());
+        assert!(!service.supports_unread());
+        service.id = "chatplus".into();
+        assert!(normalize_services(std::slice::from_mut(&mut service)).is_err());
     }
     fn profile_service(id: &str) -> ServiceConfig {
         ServiceConfig {

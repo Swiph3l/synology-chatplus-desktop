@@ -132,6 +132,21 @@ test("cards summarize services in draft order with provider icons, status and sa
   assert.ok(f.card("first").querySelector(".service-notification-dot"));
 });
 
+test("custom web instances require HTTPS and preserve separate service IDs", () => {
+  const f = fixture([]);
+  for (const address of ["https://nas.internal:8443/chat", "https://nas.internal:8443/drive"]) {
+    f.manager.add("custom-web");
+    setServiceField(f, "url", "http://nas.internal");
+    applyServiceDialog(f);
+    assert.ok(f.manager.isDialogOpen());
+    setServiceField(f, "url", address);
+    applyServiceDialog(f);
+    assert.equal(f.manager.isDialogOpen(), false);
+  }
+  assert.equal(f.services[0].url, "https://nas.internal:8443/chat/");
+  assert.notEqual(f.services[0].id, f.services[1].id);
+});
+
 test("authorized Mattermost fixture edits keep notifications and allow explicit mute", () => {
   const mm = {
     ...service("mm", "mattermost"),
