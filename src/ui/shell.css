@@ -84,6 +84,11 @@ body.services-page {
 .services-page main[aria-busy="true"] > p {
   display: none;
 }
+.service-viewport {
+  grid-column: 2;
+  grid-row: 1;
+  pointer-events: none;
+}
 .workspace-empty {
   grid-column: 2;
   grid-row: 1;
@@ -258,6 +263,22 @@ body.services-page {
   box-shadow: 0 0 0 1px var(--surface-subtle);
   pointer-events: none;
 }
+.has-direct-mentions::after {
+  content: "";
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--rail-marker-radius, 50%);
+  background: var(--notification-color, var(--accent));
+  outline: 1px solid var(--surface-subtle);
+  pointer-events: none;
+}
+.rail-unread-marker:is([data-activity="server"], [data-activity="channel"]) {
+  background: var(--muted);
+}
+.rail-unread-marker[data-activity="muted"],
 .notifications-muted .rail-unread-marker:empty {
   background: var(--surface-subtle);
   border: 2px solid var(--muted);
@@ -305,6 +326,7 @@ body.services-page {
     background: ButtonText;
     box-shadow: 0 0 0 1px ButtonFace;
   }
+  .rail-unread-marker[data-activity="muted"]:empty,
   .notifications-muted .rail-unread-marker:empty {
     background: ButtonFace;
   }
@@ -372,7 +394,17 @@ body.services-page {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  border-color: var(--border);
+}
+.app-footer .footer-update,
+.app-footer .footer-update:hover:enabled,
+.update-phase[data-phase="available"],
+.update-phase[data-phase="ready"] {
+  color: var(--rail-marker-ink);
+  background-color: var(--rail-marker);
+  font-weight: 600;
+}
+.app-footer .footer-update:hover:enabled {
+  text-decoration: underline;
 }
 .footer-status-region {
   flex: 1;

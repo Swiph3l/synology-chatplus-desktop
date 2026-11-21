@@ -122,6 +122,7 @@ pub enum NotificationReason {
     UnchangedState,
     ProviderSilent,
     ProviderActivation,
+    ProviderActivationFallback,
     ActivationUnavailable,
     ActivationFailed,
     ExplicitLocalAcknowledgement,
@@ -676,8 +677,82 @@ fn notification_from_settings(
     })
 }
 
+fn selected_provider_summary(
+    app: &tauri::AppHandle,
+    service: &crate::providers::ServiceConfig,
+) -> serde_json::Value {
+    let (source, observed) = crate::unread::last_observer_evidence(app, &service.id);
+    let (sender, bridge) = {
+        let state = app.state::<crate::desktop_notifications::Service>();
+        let tracking = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        (
+            tracking.cached_sender_state(),
+            tracking.bridges.get(&service.id).map(|(_, ready)| *ready),
+        )
+    };
+    let history = app.state::<NotificationHistory>();
+    let load = crate::services::load_status(app, service);
+    let history = history.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut records = history
+        .events
+        .iter()
+        .rev()
+        .filter(|event| event.service_id == service.id && event.provider == service.provider);
+    let permission = records
+        .clone()
+        .find_map(|event| match event.reason {
+            NotificationReason::BrowserPermissionGranted => Some("granted"),
+            NotificationReason::BrowserPermissionDenied => Some("denied"),
+            NotificationReason::BrowserPermissionDefault => Some("default"),
+            NotificationReason::BrowserPermissionUnavailable => Some("unknown"),
+            _ => None,
+        })
+        .unwrap_or("unknown");
+    let definition = service.provider.definition();
+    serde_json::json!({
+        "provider": definition.display_name,
+        "capabilities": {
+            "unread": definition.unread,
+            "notifications": definition.notifications,
+            "theme": definition.theme
+        },
+        "load": load,
+        "lastUnreadSource": source.unwrap_or("unknown"),
+        "providerObserverEvidence": if observed { "observed" } else { "unknown" },
+        "notificationBridge": match bridge { Some(true) => "ready", Some(false) => "unavailable", None => "unknown" },
+        "lastNativeSenderState": sender,
+        "lastRecordedBrowserPermission": permission,
+        "lastNotificationTransition": records.next().map_or_else(
+            || serde_json::json!("unknown"),
+            |event| serde_json::json!({"event": event.event, "reason": event.reason})
+        ),
+    })
+}
+
+fn exported_notification(event: &NotificationDiagnostic) -> serde_json::Value {
+    // The local service/profile ID can be chosen by the user. It remains an
+    // internal correlation key and is omitted from the shareable report.
+    serde_json::json!({
+        "ordinal": event.ordinal, "event": event.event, "reason": event.reason,
+        "provider": event.provider, "selected": event.selected,
+        "nativeForeground": event.native_foreground, "generation": event.generation,
+        "timestamp": event.timestamp,
+    })
+}
+
 pub fn report(app: &tauri::AppHandle) -> String {
     let mut report = format(&snapshot(app));
+    let settings = state::current(app);
+    let summary = settings
+        .active()
+        .map(|service| selected_provider_summary(app, service))
+        .unwrap_or_else(|| serde_json::json!({"provider":"none selected"}));
+    report.push_str("\nSelected provider diagnostics:\n");
+    report.push_str(&serde_json::to_string_pretty(&summary).unwrap_or_default());
+    if let Some(layout) = crate::service_layout::diagnostic(app) {
+        report.push('\n');
+        report.push_str(&layout);
+    }
     if let Some(history) = app.try_state::<NotificationHistory>() {
         let history = history.0.lock().unwrap_or_else(|error| error.into_inner());
         if let Some(status) = &history.capture_status {
@@ -685,7 +760,8 @@ pub fn report(app: &tauri::AppHandle) -> String {
             report.push_str(&status.summary());
         }
         report.push_str("\nRecent notification transitions (bounded memory):\n");
-        report.push_str(&serde_json::to_string_pretty(&history.events).unwrap_or_default());
+        let events: Vec<_> = history.events.iter().map(exported_notification).collect();
+        report.push_str(&serde_json::to_string_pretty(&events).unwrap_or_default());
     }
     crate::authentication_diagnostics::append_report(app, &mut report);
     report
@@ -800,6 +876,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn shared_notification_history_omits_user_chosen_profile_identifiers() {
+        let mut event = diagnostic(1);
+        event.service_id = "private-user-chosen-account-name".into();
+        let value = exported_notification(&event);
+        assert!(value.get("serviceId").is_none());
+        assert_eq!(value["provider"], "discord");
+        assert_eq!(value["ordinal"], 1);
+        assert!(!value.to_string().contains(&event.service_id));
+    }
+
     fn lines(bytes: &[u8]) -> Vec<serde_json::Value> {
         String::from_utf8(bytes.to_vec())
             .unwrap()
@@ -831,6 +918,7 @@ mod tests {
                 enabled: true,
                 notifications: true,
                 notification_color: Default::default(),
+                discord_indicator: Default::default(),
             }],
             ..Default::default()
         };

@@ -17,8 +17,10 @@ and arrival generation; newer arrivals revoke stale proof.
 
 Preserve these provider differences instead of applying a shared selector fix:
 
-- Discord unread is scoped to direct messages. Exact current-DM evidence does not
-  prove provider-wide zero; Inbox read-all has its separate completeness contract.
+- Discord read proof is scoped to direct messages. Keep optional guild mentions,
+  muted and channel activity in the presentation summary. Exact mention counts
+  need complete disjoint guild rows. Inbox read-all has its own completeness
+  contract. Exercise per-instance modes, local clear and the default DM path.
 - WhatsApp uses its official notification-attention title counter. Zero is scoped
   attention, not account-wide read. Current-chat correlation is unavailable.
 - Messenger's adapter reports unknown; browser notification arrivals own unread.

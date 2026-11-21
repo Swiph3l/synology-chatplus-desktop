@@ -14,6 +14,12 @@ provider plus URL additionally define the live session. Renaming or reordering
 must preserve profiles. Removing a service closes the view and retains its disk
 profile. The migrated `chatplus` service keeps its legacy default store.
 
+For geometry work, use `service_layout.rs` for creation and synchronization.
+Register window listeners before restoring and presenting Main. The local
+services grid reports chrome insets, while queued native work reads current
+client size and DPI on the UI thread. Keep partially created background views
+offscreen. Test both a saved maximized window and a normal window.
+
 Creation reserves identity and a generation ticket before UI dispatch. Revalidate
 late load callbacks and completion against that ticket; an old callback must not
 close a replacement using the same native label. Do not await child creation or

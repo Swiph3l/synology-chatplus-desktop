@@ -218,3 +218,12 @@ The Linux CI job runs the optimized regression in addition to its full debug
 suite, and release jobs run full debug/release suites. Until those native checks
 complete for the candidate, record them as pending. These checks do not establish
 authenticated provider, desktop or installed-update acceptance.
+
+## Windows startup geometry
+
+On a Windows desktop with WebView2, Python, the Rust/MSVC build environment
+and installed npm dependencies, run `python tests/windows-startup-geometry.py`
+from the repository root. It builds an isolated debug executable, seeds a
+fresh offline Synology profile and reads the native child HWNDs at first
+presentation. It checks saved normal and maximized windows and a tray launch
+restored by opening the same app again. The Windows CI job runs this check.

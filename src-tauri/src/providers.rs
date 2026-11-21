@@ -160,6 +160,10 @@ fn whatsapp_origin(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
 }
+pub(crate) fn discord_login(url: &Url) -> bool {
+    discord_origin(url) && matches!(url.path().trim_end_matches('/'), "/login" | "/register")
+}
+
 fn discord_origin(url: &Url) -> bool {
     url.scheme() == "https"
         && url.port_or_known_default() == Some(443)
@@ -237,6 +241,24 @@ impl<'de> Deserialize<'de> for NotificationColor {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiscordIndicator {
+    #[default]
+    DirectMessages,
+    DirectMessagesAndMentions,
+    All,
+    Disabled,
+}
+impl DiscordIndicator {
+    pub fn extended(self) -> bool {
+        matches!(self, Self::DirectMessagesAndMentions | Self::All)
+    }
+    fn is_default(&self) -> bool {
+        *self == Self::DirectMessages
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceConfig {
@@ -249,6 +271,8 @@ pub struct ServiceConfig {
     pub notifications: bool,
     #[serde(default)]
     pub notification_color: NotificationColor,
+    #[serde(default, skip_serializing_if = "DiscordIndicator::is_default")]
+    pub discord_indicator: DiscordIndicator,
 }
 impl ServiceConfig {
     pub fn supports_notifications(&self) -> bool {
@@ -307,6 +331,9 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
         }
     }
     for service in services {
+        if service.provider != ProviderId::Discord {
+            service.discord_indicator = DiscordIndicator::default();
+        }
         if let NotificationColor::Custom(value) = &service.notification_color {
             service.notification_color =
                 custom_color(value).map_or(NotificationColor::Auto, NotificationColor::Custom);
@@ -379,6 +406,7 @@ mod tests {
             enabled: true,
             notifications: false,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         }
     }
     #[test]
@@ -467,6 +495,40 @@ mod tests {
         }
     }
     #[test]
+    fn discord_login_boundary_requires_the_known_origin_and_signin_route() {
+        for (url, expected) in [
+            (
+                "https://discord.com/login?redirect_to=%2Fchannels%2F%40me",
+                true,
+            ),
+            ("https://discord.com/register/", true),
+            ("https://discord.com/channels/@me", false),
+            ("https://discord.com/app/login", false),
+            ("https://discord.com.evil.example/login", false),
+        ] {
+            assert_eq!(discord_login(&Url::parse(url).unwrap()), expected);
+        }
+    }
+
+    #[test]
+    fn discord_indicator_keeps_legacy_default_and_round_trips_per_instance() {
+        let wire = serde_json::json!({"id":"work","provider":"discord","name":"Work","url":"https://discord.com/app/","enabled":true, "notifications":false});
+        let mut work: ServiceConfig = serde_json::from_value(wire).unwrap();
+        assert_eq!(work.discord_indicator, DiscordIndicator::DirectMessages);
+        assert!(serde_json::to_value(&work)
+            .unwrap()
+            .get("discordIndicator")
+            .is_none());
+        work.discord_indicator = DiscordIndicator::All;
+        let saved = serde_json::to_value(&work).unwrap();
+        assert_eq!(saved["discordIndicator"], "all");
+        assert_eq!(
+            serde_json::from_value::<ServiceConfig>(saved).unwrap(),
+            work
+        );
+    }
+
+    #[test]
     fn reordered_duplicate_providers_keep_ids_profiles_and_colors_after_restart() {
         let mut first = profile_service("discord-personal");
         first.notification_color = NotificationColor::Custom("#e6b23f".into());
@@ -504,6 +566,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         };
         assert!(normalize_services(&mut [service.clone(), service.clone()]).is_err());
         for id in ["../profile", "x/y", "x\\y", "", "."] {
@@ -713,6 +776,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         };
         let mut work = personal.clone();
         work.id = "discord-work".into();
@@ -998,6 +1062,7 @@ mod tests {
                 enabled: true,
                 notifications: id == "company",
                 notification_color: NotificationColor::Auto,
+                discord_indicator: Default::default(),
             })
             .collect();
         normalize_services(&mut services).unwrap();

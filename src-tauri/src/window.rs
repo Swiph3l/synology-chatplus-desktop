@@ -1,6 +1,57 @@
 use crate::state::{self, Theme};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_window_state::{AppHandleExt, StateFlags};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
+
+pub(crate) fn geometry_flags() -> StateFlags {
+    StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED
+}
+
+// Tao defers SW_MAXIMIZE until a hidden window is shown. Let Windows lay out
+// the restored frame before creating its child without presenting an empty
+// maximized workspace. Drop also reveals the frame on an early error.
+#[cfg(windows)]
+struct StartupCloak(tauri::Window);
+
+#[cfg(windows)]
+impl StartupCloak {
+    fn set(hwnd: windows::Win32::Foundation::HWND, enabled: bool) -> windows::core::Result<()> {
+        use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+        let value = windows::core::BOOL::from(enabled);
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK,
+                std::ptr::from_ref(&value).cast(),
+                size_of_val(&value) as u32,
+            )
+        }
+    }
+
+    fn for_maximized(window: &tauri::Window) -> Option<Self> {
+        if !window.is_maximized().ok()? {
+            return None;
+        }
+        let hwnd = window.hwnd().ok()?;
+        Self::set(hwnd, true).ok()?;
+        Some(Self(window.clone()))
+    }
+    fn present(self) {
+        let handle = self.0.app_handle().clone();
+        let _ = self.0.clone().run_on_main_thread(move || {
+            crate::service_layout::synchronize(&handle, "presentation", true);
+            drop(self);
+        });
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StartupCloak {
+    fn drop(&mut self) {
+        if let Ok(hwnd) = self.0.hwnd() {
+            let _ = Self::set(hwnd, false);
+        }
+    }
+}
 
 pub fn is_foreground(app: &AppHandle) -> bool {
     app.get_window("main").is_some_and(|window| {
@@ -34,7 +85,12 @@ fn frame_has_focus(window: &tauri::Window) -> bool {
 }
 
 pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
-    if !window.is_visible()? {
+    let hidden = !window.is_visible()?;
+    #[cfg(windows)]
+    let cloak = (hidden && window.label() == "main")
+        .then(|| StartupCloak::for_maximized(window))
+        .flatten();
+    if hidden {
         window.show()?;
     }
     if window.is_minimized()? {
@@ -44,10 +100,15 @@ pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
         window.set_focus()?;
     }
     if window.label() == "main" {
+        crate::service_layout::request(window.app_handle(), "focus-or-restore");
         if let Some(view) = crate::services::active(window.app_handle()) {
             view.set_focus()?;
         }
         crate::unread::sync_presentation(window.app_handle());
+    }
+    #[cfg(windows)]
+    if let Some(cloak) = cloak {
+        cloak.present();
     }
     Ok(())
 }
@@ -110,6 +171,10 @@ pub fn show_main_window(app: &AppHandle) -> Result<bool, String> {
 }
 
 pub fn open(app: &AppHandle) -> Result<(), String> {
+    open_initial(app, false)
+}
+
+pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), String> {
     if show_main_window(app)? {
         return Ok(());
     }
@@ -135,13 +200,15 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
     .on_navigation(crate::navigation::local_settings)
     .build()
     .map_err(|_| "Could not create desktop window.")?;
+    // In the unstable multi-WebView runtime the initial shell is given a
+    // proportional resize handler. Its queued normal-size event can run after
+    // the restored maximized layout. Give the same owner both rectangles.
+    window
+        .as_ref()
+        .set_auto_resize(false)
+        .map_err(|_| "Could not configure workspace layout.")?;
     crate::native_shortcuts::attach(app, window.as_ref())
         .map_err(|_| "Could not register desktop shortcuts.")?;
-    crate::services::show(app)?;
-    apply_theme(app)?;
-    show_main_window(app)?
-        .then_some(())
-        .ok_or("Could not show Chat+.")?;
     let handle = app.clone();
     let event_window = window.clone();
     window.on_window_event(move |event| match event {
@@ -164,9 +231,10 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
             crate::unread::sync_presentation(&handle);
         }
         WindowEvent::Resized(_) => {
-            crate::services::layout(&handle);
+            crate::service_layout::request(&handle, "resize");
             crate::unread::sync_presentation(&handle);
         }
+        WindowEvent::ScaleFactorChanged { .. } => crate::service_layout::request(&handle, "dpi"),
         WindowEvent::Focused(_) => crate::unread::sync_presentation(&handle),
         WindowEvent::ThemeChanged(theme)
             if matches!(state::current(&handle).theme, Theme::System) =>
@@ -188,6 +256,33 @@ pub fn open(app: &AppHandle) -> Result<(), String> {
         }
         _ => {}
     });
+    // Register the resize/DPI listener before restoring or creating a child.
+    // The state plugin still tracks and saves this window, with a single
+    // explicit restore here so its on_window_ready hook cannot race creation.
+    if window.restore_state(geometry_flags()).is_err() {
+        eprintln!("[window] Could not restore saved geometry; using current client size.");
+    }
+    #[cfg(windows)]
+    let cloak = (!start_in_tray)
+        .then(|| StartupCloak::for_maximized(&window.as_ref().window()))
+        .flatten();
+    #[cfg(windows)]
+    if cloak.is_some() {
+        window
+            .show()
+            .map_err(|_| "Could not present restored window.")?;
+    }
+    crate::services::present_selected(app, !start_in_tray)?;
+    apply_theme(app)?;
+    if !start_in_tray {
+        show_main_window(app)?
+            .then_some(())
+            .ok_or("Could not show Chat+.")?;
+    }
+    #[cfg(windows)]
+    if let Some(cloak) = cloak {
+        cloak.present();
+    }
     crate::services::start_configured(app);
     Ok(())
 }
@@ -223,6 +318,7 @@ mod tests {
                     enabled: true,
                     notifications: true,
                     notification_color: crate::providers::NotificationColor::Auto,
+                    discord_indicator: Default::default(),
                 })
                 .collect();
             for active in ["origin", "selected"] {

@@ -456,6 +456,16 @@ pub async fn developer_action(
 }
 
 #[tauri::command]
+pub fn sync_service_viewport(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    insets: crate::service_layout::Insets,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    crate::service_layout::measured(&app, insets)
+}
+
+#[tauri::command]
 pub async fn activate_service(
     window: tauri::Webview,
     app: tauri::AppHandle,
@@ -601,6 +611,7 @@ mod permission_tests {
                     enabled: true,
                     notifications: false,
                     notification_color: NotificationColor::Auto,
+                    discord_indicator: Default::default(),
                 })
                 .collect(),
             ..Settings::default()

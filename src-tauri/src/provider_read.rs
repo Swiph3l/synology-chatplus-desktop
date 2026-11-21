@@ -34,6 +34,7 @@ pub fn capabilities(service: &ServiceConfig) -> Capabilities {
                 service.provider,
                 crate::providers::ProviderId::SynologyChatplus
                     | crate::providers::ProviderId::SynologyChat
+                    | crate::providers::ProviderId::Discord
                     | crate::providers::ProviderId::Whatsapp
                     | crate::providers::ProviderId::Messenger
                     | crate::providers::ProviderId::Mattermost
@@ -99,7 +100,7 @@ pub fn mark_all(app: &AppHandle, id: &str) -> Result<(), String> {
     // Swiph3l: Native menus and WebView callbacks run on the UI thread. Never wait
     // there for view creation, script completion, unread projection or provider UI.
     std::thread::spawn(move || {
-        if capability.all_local {
+        if !capability.all_provider {
             if let Err(error) = crate::unread::acknowledge_all_local_for(&app, &service) {
                 crate::shell::report(&app, error);
             }
@@ -230,6 +231,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         }
     }
     #[test]
@@ -287,6 +289,7 @@ mod tests {
                 enabled: true,
                 notifications: false,
                 notification_color: NotificationColor::Auto,
+                discord_indicator: Default::default(),
             };
             assert_eq!(
                 capabilities(&service),
@@ -330,12 +333,13 @@ mod tests {
                 enabled: true,
                 notifications: true,
                 notification_color: NotificationColor::Auto,
+                discord_indicator: Default::default(),
             };
             assert_eq!(
                 capabilities(&service),
                 Capabilities {
                     current_local: provider == ProviderId::Discord,
-                    all_local: !matches!(provider, ProviderId::Discord | ProviderId::Slack),
+                    all_local: provider != ProviderId::Slack,
                     all_provider: provider == ProviderId::Discord,
                 }
             );

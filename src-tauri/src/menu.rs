@@ -119,6 +119,9 @@ pub struct MenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceAction {
     Open,
+    ClearIndicator,
+    ReloadService,
+    AddInstance,
     MarkCurrentRead,
     MarkAllRead,
     AllowProviderNotifications,
@@ -133,6 +136,9 @@ impl ServiceAction {
     fn key(self) -> &'static str {
         match self {
             Self::Open => "open",
+            Self::ClearIndicator => "clear-indicator",
+            Self::ReloadService => "reload-service",
+            Self::AddInstance => "add-instance",
             Self::MarkCurrentRead => "mark-read",
             Self::MarkAllRead => "mark-all-read",
             Self::AllowProviderNotifications => "allow-notifications",
@@ -147,6 +153,9 @@ impl ServiceAction {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Open",
+            Self::ClearIndicator => "Clear local activity indicator",
+            Self::ReloadService => "Reload service",
+            Self::AddInstance => "Add another instance",
             Self::MarkCurrentRead => "Mark as read (local)",
             Self::MarkAllRead => "Mark all as read (local)",
             Self::AllowProviderNotifications => "Allow provider notifications",
@@ -172,6 +181,9 @@ impl ServiceAction {
         }
         let action = match action {
             "open" => Self::Open,
+            "clear-indicator" => Self::ClearIndicator,
+            "reload-service" => Self::ReloadService,
+            "add-instance" => Self::AddInstance,
             "mark-read" => Self::MarkCurrentRead,
             "mark-all-read" => Self::MarkAllRead,
             "allow-notifications" => Self::AllowProviderNotifications,
@@ -192,6 +204,9 @@ impl ServiceAction {
                 Self::AllowProviderNotifications => {
                     cfg!(windows) && service.supports_notifications()
                 }
+                Self::ClearIndicator | Self::ReloadService | Self::AddInstance => {
+                    service.provider == crate::providers::ProviderId::Discord
+                }
                 Self::MarkCurrentRead => crate::provider_read::capabilities(service).current_local,
                 Self::MarkAllRead => {
                     let read = crate::provider_read::capabilities(service);
@@ -206,6 +221,7 @@ impl ServiceAction {
     }
     fn settings_field(self) -> Option<&'static str> {
         match self {
+            Self::AddInstance => Some("add-instance"),
             Self::Notifications => Some("notifications"),
             Self::Rename => Some("name"),
             Self::Settings => Some("settings"),
@@ -239,6 +255,9 @@ fn service_actions(service: &ServiceConfig) -> Vec<ServiceMenuEntry> {
     // Swiph3l: Keep one daily all-read action directly accessible, with its provider
     // or local label; scoped current-read and permission repair stay in More.
     let more = [
+        ServiceAction::ClearIndicator,
+        ServiceAction::ReloadService,
+        ServiceAction::AddInstance,
         ServiceAction::MarkCurrentRead,
         ServiceAction::AllowProviderNotifications,
         ServiceAction::Notifications,
@@ -282,6 +301,14 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
     }
     match action {
         ServiceAction::Open => crate::services::activate(app, id),
+        ServiceAction::ClearIndicator => crate::unread::acknowledge_all_local_for(app, &service),
+        ServiceAction::ReloadService => {
+            if let Some(view) = app.get_webview(&crate::services::label(id)) {
+                view.reload().map_err(|_| "Could not reload Chat+.".into())
+            } else {
+                crate::services::activate(app, id)
+            }
+        }
         ServiceAction::MarkCurrentRead => crate::provider_read::mark_current_local(app, id),
         ServiceAction::MarkAllRead => crate::provider_read::mark_all(app, id),
         ServiceAction::AllowProviderNotifications => {
@@ -306,7 +333,8 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
             // Desired state, not a toggle: a delayed selection must not undo a newer mute.
             crate::services::set_notifications(app, id, action == ServiceAction::Unmute)
         }
-        ServiceAction::Notifications
+        ServiceAction::AddInstance
+        | ServiceAction::Notifications
         | ServiceAction::Rename
         | ServiceAction::Settings
         | ServiceAction::Remove => {
@@ -377,6 +405,9 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
             app,
             action.id(id),
             match action {
+                ServiceAction::ClearIndicator => crate::i18n::t(app, "rail.clearActivity"),
+                ServiceAction::ReloadService => crate::i18n::t(app, "rail.reloadService"),
+                ServiceAction::AddInstance => crate::i18n::t(app, "rail.addInstance"),
                 ServiceAction::MarkCurrentRead => crate::i18n::t(app, "rail.markCurrentReadLocal"),
                 ServiceAction::MarkAllRead => {
                     crate::i18n::t(app, crate::provider_read::all_label(&service))
@@ -785,6 +816,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: crate::providers::NotificationColor::Auto,
+            discord_indicator: Default::default(),
         }
     }
     fn visible_actions(service: &ServiceConfig) -> Vec<ServiceAction> {

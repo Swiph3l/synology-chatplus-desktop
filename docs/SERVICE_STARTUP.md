@@ -33,6 +33,72 @@ Completion checks the current identity and selected service; deferred focus is
 allowed only while ChatPlus is still foreground. The queue never focuses a
 service after the user switches away or leaves the application.
 
+## Restored windows and service geometry
+
+On v1.0.6 a Windows user saw the selected Synology view at its former size
+inside a maximized frame until a second resize or service selection. A local
+Windows reproduction restored a 1024 × 640 normal window to a 1920 × 989
+maximized client while its service stayed at 968 × 610. The startup path sized
+the child, showed the frame and only then registered the resize handler. The
+window-state plugin independently restored its saved size and maximized state
+in its window-ready hook. On Windows, Tao postpones actual maximization of a
+hidden window until it is shown. That transition could leave both the shell
+and service at their last normal bounds. In the locked multi-WebView runtime,
+the primary shell also has an automatic proportional resize handler. During
+verification, its queued resize reapplied older bounds to the shell after
+the service had reached its correct size.
+The listener-after-creation sequence goes back to `9416477`. The first
+release on which users experienced the symptom has not been established.
+
+The host now registers its listeners, explicitly restores the saved geometry
+once and then creates the selected child. For a saved maximized window on
+Windows, a short DWM cloak lets the frame take its actual size before first
+presentation. The host disables the shell's automatic proportional resize.
+The UI thread applies both shell and service rectangles before
+releasing the cloak. Showing or restoring the host requests another
+synchronization. Resize, DPI changes, shell layout, activation and
+background creation completion converge on `service_layout.rs`. Each queued
+callback measures the current native client on the UI thread, so a delayed
+callback cannot replay an earlier size. A minimized or empty client waits for
+the next usable rectangle. Normal resizing never navigates the document.
+
+The local grid owns the rail and footer dimensions. Its stable service cell
+reports the logical space occupied by surrounding controls via ResizeObserver.
+The shell sends one measurement at a time and skips identical chrome. Initial
+creation uses the standard 56-pixel rail and 30-pixel footer until the shell
+reports its first layout. The native calculator rounds the edges at the current
+monitor scale, then subtracts them from physical client dimensions. It compares
+the resulting parent-relative rectangle with each controller before calling
+`set_bounds`. Hidden controllers stay at their staging position during
+creation. The selected provider, theme, zoom and network connection are
+independent of this geometry.
+
+The locked versions for this investigation are Tauri 2.12.5,
+tauri-runtime-wry 2.12.3, WRY 0.57.0 and tauri-plugin-window-state 2.5.0.
+WRY's Windows child implementation moves its child HWND and changes the
+WebView2 controller bounds. Upstream issue 1875 discusses that coordinate
+system. It does not establish a dependency regression in Chat+. See the
+[Tauri Webview API](https://docs.rs/tauri/2.12.5/tauri/webview/struct.Webview.html),
+[Window API](https://docs.rs/tauri/2.12.5/tauri/window/struct.Window.html),
+[JavaScript Webview reference](https://tauri.app/reference/javascript/api/namespacewebview/)
+and [WRY issue 1875](https://github.com/tauri-apps/wry/issues/1875).
+The Windows cloak is the compositor's
+[DWMWA_CLOAK attribute](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute).
+
+For a size mismatch, generate the normal diagnostics report while the problem
+is visible. The service layout entry shows the live client size in physical
+and logical units, scale, expected viewport, active controller bounds and
+most recent synchronization trigger. It contains no account or document data.
+The same report includes the selected provider's registry capabilities and
+document load state, the last source of unread evidence, the notification
+bridge and previously observed permission decisions. Missing observations
+appear as unknown. Collecting the report never probes a provider document.
+
+To cold-start a configured client in the system tray, add `--start-in-tray`
+to its launch command. The service queue runs in the hidden workspace. Choose
+**Open Chat+** from the tray or launch the application normally to restore it.
+First-run onboarding remains visible. An explicit `--settings` takes precedence.
+
 ## Concurrency and shutdown
 
 `src-tauri/src/services.rs` owns the lifecycle transition lock, queue state,

@@ -730,3 +730,128 @@ test("Discord initialization before body discovers the later application surface
   assert.equal(f.adapter.snapshot().hasUnread, false);
   stop();
 });
+
+test("extended activity distinguishes complete guild mentions from message counts and caps", () => {
+  const snapshot = (rows) => {
+    const f = fixture({ rows });
+    assert.equal(f.adapter.snapshot().discordActivity, undefined);
+    f.adapter.enableExtendedActivity(true);
+    const state = f.adapter.snapshot();
+    assert.equal(state.count, null);
+    assert.equal(state.hasUnread, false);
+    return state.discordActivity;
+  };
+  assert.deepEqual(
+    snapshot(
+      guildRow({ badge: "2", size: 2 }) +
+        guildRow({ id: otherGuild, position: 2, size: 2, badge: "3" }),
+    ),
+    {
+      hasMentions: true,
+      mentionCount: 5,
+      serverUnread: true,
+      channelUnread: false,
+      mutedUnread: false,
+    },
+  );
+  assert.equal(snapshot(guildRow({ badge: "99+" })).mentionCount, null);
+  assert.equal(snapshot(guildRow({ badge: "2", size: 2 })).mentionCount, null);
+  assert.equal(
+    snapshot(guildRow({ badge: "2" }) + guildRow({ badge: "2" })).mentionCount,
+    null,
+  );
+  assert.equal(
+    snapshot(guildRow({ id: folder, expanded: false, badge: "2" }))
+      .mentionCount,
+    null,
+  );
+  assert.equal(
+    snapshot(guildRow({ badge: '<span class="numberBadge_inner">4</span>' }))
+      .mentionCount,
+    4,
+  );
+  assert.equal(
+    snapshot(guildRow({ pill: "visible_current" })).hasMentions,
+    false,
+  );
+  assert.equal(
+    snapshot(guildRow({ pill: "visible_current" })).serverUnread,
+    true,
+  );
+  const muted = snapshot(
+    guildRow({ badge: "3" }).replace(
+      'class="listItem__current"',
+      'class="listItem__current muted_current"',
+    ),
+  );
+  assert.equal(muted.mutedUnread, true);
+  assert.equal(muted.hasMentions, false);
+  assert.equal(muted.serverUnread, false);
+});
+
+test("extended channel activity follows the current guild and disappears on navigation", () => {
+  const f = fixture({
+    path: `/channels/${guild}/${channel}`,
+    chat: `<nav data-list-id="channels"><div data-list-item-id="channels___${channel}"><a href="/channels/${guild}/${channel}">Channel</a><i class="unread_current"></i></div></nav>`,
+  });
+  f.adapter.enableExtendedActivity(true);
+  assert.equal(f.adapter.snapshot().discordActivity.channelUnread, true);
+  f.view.location.pathname = "/channels/@me";
+  assert.equal(f.adapter.snapshot().discordActivity.channelUnread, false);
+  f.adapter.enableExtendedActivity(false);
+  assert.equal(f.adapter.snapshot().discordActivity, undefined);
+  f.adapter.enableExtendedActivity(true);
+  f.document.querySelector('[data-list-id="guildsnav"]').remove();
+  assert.equal(f.adapter.snapshot().discordActivity, undefined);
+});
+
+test("extended observer drops signed-out navigation and rebuilds it after a reconnect", async () => {
+  const f = fixture({ rows: guildRow({ badge: "2" }) });
+  const stop = f.adapter.observe(() => {});
+  f.adapter.enableExtendedActivity(true);
+  assert.equal(f.adapter.snapshot().discordActivity.mentionCount, 2);
+  const old = f.document.querySelector('[data-list-id="guildsnav"]');
+  old.remove();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.adapter.snapshot().discordActivity, undefined);
+  const replacement = old.cloneNode(true);
+  replacement.querySelector('[class*="numberBadge_"]').textContent = "4";
+  for (const node of [replacement, ...replacement.querySelectorAll("*")])
+    node.getBoundingClientRect = old.getBoundingClientRect;
+  f.document.body.prepend(replacement);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(f.adapter.snapshot().discordActivity.mentionCount, 4);
+  stop();
+  assert.equal(f.document.hasFocus, f.originalHasFocus);
+});
+
+test("a sign-in route invalidates cached guild and DM evidence even before stale navigation is removed", () => {
+  const f = fixture({
+    rows: guildRow({ badge: "6" }),
+    dms: '<span class="numberBadge_current">3</span>',
+  });
+  f.adapter.enableExtendedActivity(true);
+  assert.equal(f.adapter.snapshot().hasUnread, true);
+  f.view.location.pathname = "/login";
+  const signedOut = f.adapter.snapshot();
+  assert.equal(signedOut.signInScreen, true);
+  assert.equal(signedOut.discordActivity, undefined);
+  assert.equal(signedOut.hasUnread, null);
+  assert.equal(signedOut.count, null);
+});
+
+test("virtualized zero and ambiguous selected guilds remain unknown in extended mode", () => {
+  for (const rows of [
+    guildRow({ size: 2 }),
+    guildRow({ pill: "selected_current" }),
+  ]) {
+    const f = fixture({ rows });
+    f.adapter.enableExtendedActivity(true);
+    assert.equal(f.adapter.snapshot().discordActivity, undefined);
+  }
+  const f = fixture({ rows: guildRow({ id: folder, expanded: true }) });
+  f.document
+    .querySelector("[aria-owns]")
+    .setAttribute("aria-owns", "root-guilds");
+  assert.equal(f.adapter.providerAllUnreadZero(), false);
+});

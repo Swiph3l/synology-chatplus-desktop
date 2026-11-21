@@ -1,4 +1,15 @@
+// Secondary indicators never participate in a conversation read acknowledgement.
+export interface DiscordActivity {
+  hasMentions: boolean;
+  mentionCount: number | null;
+  serverUnread: boolean;
+  channelUnread: boolean;
+  mutedUnread: boolean;
+}
+
 export interface ProviderUnreadSnapshot {
+  discordActivity?: DiscordActivity;
+  signInScreen?: true;
   hasUnread: boolean | null;
   count: number | null;
   unreadScope?: "direct-messages" | "notification-attention";
@@ -26,6 +37,7 @@ export interface ProviderUnreadAdapter {
     | "messenger-dom"
     | "mattermost-dom";
   snapshot(): ProviderUnreadSnapshot;
+  enableExtendedActivity?(enabled: boolean): void;
   observe(changed: () => void): () => void;
   readContext(): string | null;
   contentContext(): string | null;

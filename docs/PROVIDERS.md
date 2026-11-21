@@ -10,15 +10,15 @@ closed registry, not a general browser or plugin framework.
 The table describes Windows integration. Experimental providers retain their own
 Web UI and may have account, browser or server-version compatibility limits.
 
-| Provider          | Status       | Unread evidence                          | Native browser notifications | ChatPlus theme |
-| ----------------- | ------------ | ---------------------------------------- | ---------------------------- | -------------- |
-| Synology ChatPlus | Supported    | Aggregate DOM                            | Yes                          | Yes            |
-| Synology Chat     | Supported    | Aggregate DOM                            | Yes                          | No             |
-| Discord           | Experimental | DM-scoped DOM; exact identity for toasts | Yes                          | No             |
-| WhatsApp          | Experimental | Official notification-attention counter  | Yes                          | No             |
-| Messenger         | Experimental | Browser notification arrivals only       | Yes                          | No             |
-| Slack             | Experimental | Unavailable                              | No                           | No             |
-| Mattermost        | Experimental | Browser arrivals; verified server zero   | Yes                          | No             |
+| Provider          | Status       | Unread evidence                         | Native browser notifications | ChatPlus theme |
+| ----------------- | ------------ | --------------------------------------- | ---------------------------- | -------------- |
+| Synology ChatPlus | Supported    | Aggregate DOM                           | Yes                          | Yes            |
+| Synology Chat     | Supported    | Aggregate DOM                           | Yes                          | No             |
+| Discord           | Experimental | DM evidence and optional guild activity | Yes                          | No             |
+| WhatsApp          | Experimental | Official notification-attention counter | Yes                          | No             |
+| Messenger         | Experimental | Browser notification arrivals only      | Yes                          | No             |
+| Slack             | Experimental | Unavailable                             | No                           | No             |
+| Mattermost        | Experimental | Browser arrivals; verified server zero  | Yes                          | No             |
 
 Unread support does not imply read-action support. Current adapters report boolean
 unread or unknown, not an account-wide message total. Read capabilities and native
@@ -125,8 +125,10 @@ The entry URL is `https://discord.com/app/`; login uses the normal provider UI a
 WebView profile. No token handling, private stores, webpack APIs or security-check
 bypasses are used.
 
-The rail uses only dedicated DM badges and ordinary private-channel navigation;
-guilds, folders, Favorites and unclassified browser events cannot light its dot.
+Each Discord instance starts in **Direct messages only** mode. Dedicated DM
+badges and ordinary private-channel navigation supply its read evidence.
+Personal and group DMs share this scope because their public channel links do
+not reliably indicate group membership.
 Missing positions, muted or ambiguous other DM rows and request/spam scopes remain
 unknown. Only the exact visible latest current DM can resolve its own selected-row
 ambiguity. Positive DM identities are retained per instance; exact conversation
@@ -136,6 +138,26 @@ remain latched. This is not account-wide zero. Fresh native-validated engagement
 an explicit current-read action, or exact target view/read proof following a
 bounded native toast intent is still required for a clear.
 An empty mention group alone cannot establish that every DM is read.
+
+Service settings also offer **Direct messages and mentions**, **All supported
+activity** and **Disabled**. These options control desktop indicators independently
+of notification delivery. Extended modes inspect the guild rail on relevant
+navigation mutations and cache the result between changes. A numeric badge
+represents guild mentions only when the complete top-level set of distinct
+guild rows exposes exact values. Folders, incomplete coverage, duplicate rows
+and capped values allow a binary indication. Home and Favorites can duplicate
+other activity and contribute no numeric count. All mode also shows a neutral
+dot for a server pill or an unread channel in the current guild's navigation.
+Recognizably muted activity uses an outlined dot. When DMs and guild mentions
+coexist, a second dot marks the DM and the upper badge represents mentions. Unknown and signed-out views
+supply no supplemental marker. Observations from the previous account are
+discarded when the native WebView confirms Discord’s login or registration
+screen. A partial DM list or loss of connectivity alone retains prior DM proof.
+
+The service menu offers the provider’s scoped **Mark Inbox as read** and a
+separate **Clear local activity indicator**. The latter acknowledges the current
+instance’s local evidence. It leaves Discord’s server-side state and notification
+preferences intact. Reload and Add another instance are available in More.
 
 DM zero and provider-wide zero are separate adapter capabilities. The public Inbox
 operation retains complete guild/folder/Favorites and private-sidebar validation;

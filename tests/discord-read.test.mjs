@@ -286,3 +286,35 @@ test("native read-all hook requires a foreground supported adapter, emits no loc
   assert.equal(host.__chatplusReadAllStep, undefined);
   await new Promise(setImmediate);
 });
+
+test("scoped Inbox controls in every app locale complete only through the selected public tab", () => {
+  for (const [inboxName, unreadName, markName] of [
+    ["Inbox", "Unreads", "Mark Inbox As Read"],
+    [
+      "Skrzynka odbiorcza",
+      "Nieprzeczytane",
+      "Oznacz skrzynkę odbiorczą jako przeczytaną",
+    ],
+    ["Posteingang", "Ungelesen", "Posteingang als gelesen markieren"],
+    ["Bandeja de entrada", "Sin leer", "Marcar bandeja de entrada como leída"],
+    [
+      "Boîte de réception",
+      "Non lus",
+      "Marquer la boîte de réception comme lue",
+    ],
+    ["受信トレイ", "未読", "受信トレイを既読にする"],
+    ["收件匣", "未讀", "將收件匣標記為已讀"],
+    ["Caixa de entrada", "Não lidas", "Marcar caixa de entrada como lida"],
+    ["Posta in arrivo", "Non letti", "Segna la posta in arrivo come letta"],
+  ]) {
+    const f = fixture();
+    f.document.getElementById("open").setAttribute("aria-label", inboxName);
+    f.document.getElementById("mark").setAttribute("aria-label", markName);
+    const tab = f.document.getElementById("unreads-tab");
+    tab.id = "local-tab";
+    tab.textContent = unreadName;
+    for (let i = 0; i < 4; i++) assert.equal(f.step("1"), "waiting");
+    assert.equal(f.step("1"), "submitted");
+    assert.deepEqual(f.clicks, ["open", "unreads", "mark"]);
+  }
+});

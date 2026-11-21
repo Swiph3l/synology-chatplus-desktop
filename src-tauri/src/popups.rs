@@ -290,6 +290,7 @@ mod tests {
             enabled: true,
             notifications: true,
             notification_color: NotificationColor::Auto,
+            discord_indicator: Default::default(),
         }
     }
 

@@ -45,8 +45,6 @@ export function updateHasError(state: UpdateSnapshot): boolean {
 }
 export function updatePhaseText(state: UpdateSnapshot): string {
   if (updateHasError(state)) return t("updates.phase.error");
-  if (state.messageCode === "no-eligible-release")
-    return t("updates.phase.noEligible");
   switch (state.phase) {
     case "checking":
       return t("updates.phase.checking");
@@ -68,8 +66,6 @@ export function updatePhaseText(state: UpdateSnapshot): string {
 }
 export function updateStatusText(state: UpdateSnapshot): string {
   if (updateHasError(state)) return t("updates.footer.error");
-  if (state.messageCode === "no-eligible-release")
-    return t("updates.footer.noEligible");
   switch (state.phase) {
     case "checking":
       return t("updates.footer.checking");

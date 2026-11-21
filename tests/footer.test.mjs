@@ -173,6 +173,15 @@ test("footer opens the local reporting flow and About alongside the installed ve
   assert.equal(f.update().hidden, true);
 });
 
+test("a successful Polish check reports that the program is current", async () => {
+  const f = await fixture({ language: "pl" });
+  f.events.get("update-state")({
+    payload: snapshot("current", null, { messageCode: "no-eligible-release" }),
+  });
+  assert.equal(f.status().textContent, "Program jest aktualny");
+  assert.equal(f.update().hidden, true);
+});
+
 test("confirmed update is adjacent to the installed version and opens only the existing Updates settings flow", async () => {
   const f = await fixture({
     initialUpdate: snapshot("available", "0.5.0-beta.4"),

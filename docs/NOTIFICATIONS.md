@@ -9,8 +9,8 @@ toast dismissal never acknowledge unread.
 Provider coverage and origin rules are in [Service providers](PROVIDERS.md).
 The Windows toast lifecycle is described below. macOS/Linux candidate paths use
 native polling of a bounded provider outbox, then the shared unread/notification
-policy and native notification plugin. They do not yet route notification activation
-to a service or withdraw individual notifications. See
+policy and native notification plugin. On Linux, reported taps route to the
+originating service. Individual native withdrawal requires the Windows bridge. See
 [platform capability boundaries and acceptance](PLATFORMS.md#capability-boundaries).
 
 ## Authoritative unread model
@@ -165,6 +165,10 @@ Exact repeated browser-event identities are deduplicated. Different arrivals wit
 identical previews remain separate. Failed submissions release delivery
 reservations for retry. The legacy cooldown preference is retained for profile
 compatibility but does not silence consecutive messages.
+The WebKit bridge also deduplicates a Discord message replayed as a new browser
+object when both events carry the same valid message snowflake. Its bounded
+history belongs to one service session, including document reloads within that
+session. Opaque tags use the browser event identity.
 
 Foreground suppression requires reliable proof that the originating message is
 currently visible at latest. Native code revalidates context after the asynchronous
@@ -178,13 +182,19 @@ Windows retains the browser's native `Notification` API. WebView2 intercepts the
 event and suppresses its duplicate browser delivery while the coordinator handles
 it. The Tauri notification plugin is registered only on other platforms: its
 polyfill would require remote Tauri IPC and replace the provider's browser API.
-No background notification service runs after the application exits.
+Delivery depends on the provider emitting a browser notification in a loaded
+session. WebView2 does not currently support Web Push. [WebView2 permission kinds](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/winrt/microsoft_web_webview2_core/corewebview2permissionkind)
 
 ### Permission sources
 
 Windows native permission/runtime checks and the send result are authoritative
 for desktop delivery. `Notification.permission` describes browser-origin permission
 and can be stale; it must not silently disable the user's saved desktop preference.
+
+On Linux and macOS, the WebKit shim exposes `Notification.permission` as
+`granted` so providers can emit events. Native delivery still requires the saved
+global and per-service preferences. The plugin reports API availability. The
+system's notification settings govern banner presentation.
 
 Settings captures the selected service's identity and bridge generation before a
 permission query or grant. Discard delayed results after service configuration,
@@ -225,9 +235,13 @@ never logged or persisted.
 
 ### Discord categories
 
-The rail, title, tray and taskbar dot/count represent private-message unread only.
+The default rail, title, tray and taskbar indicators represent private-message
+unread. Service settings can also project guild mentions and observable server
+or channel activity. The rail can show an exact guild mention count, while the
+title, tray and taskbar show binary activity. The DM read contract below applies
+in every display mode.
 Dedicated DM badges and the ordinary private-channel list supply that state;
-guilds, folders and Favorites cannot light it. The exact current latest DM can
+guilds, folders and Favorites cannot claim DM evidence. The exact current latest DM can
 resolve its own selected-row ambiguity. Native state retains observed positive
 DM identities separately from unattributed positive evidence. A valid
 `conversation-read` proof can retire only its matching known DM even when the
@@ -333,11 +347,20 @@ unread unchanged.
 On the owning COM apartment, the retained native browser notification receives
 `ReportClicked` before native focus, allowing the provider's own handler to route
 its conversation before focus can close that browser notification.
-Chat+ never guesses a URL from notification tags or titles. Routing is not read
-evidence. Activation history retains 256 contexts; missing, evicted, removed,
-reconfigured or replaced-source contexts are ignored without opening a different
-account. Closed-process activation depends on Windows registration and is separate
-from this running-process path.
+If the browser rejects the click, Chat+ restores the same validated service and
+leaves its conversation state alone. The fallback is recorded as
+`provider_activation_fallback` and creates no conversation read intent. Activation
+history retains 256 contexts. Missing, evicted, removed, reconfigured or replaced
+contexts are ignored. Closed-process activation depends on Windows registration.
+
+On Linux, when the desktop notification service reports a tap, Chat+
+uses that notification's ID to restore the validated originating service instance.
+The WebKit shim lacks a retained browser click callback, so it leaves the current
+conversation as it is. One tap consumes its routing record. The bounded records
+are discarded with the process, and the delivery service may omit tap events.
+macOS tap routing remains unavailable. The locked plugin waits on a dedicated
+thread for each tracked macOS toast, so its resource use and delivery behavior
+need native acceptance before enabling that path.
 
 The browser's public `CloseRequested` event withdraws only the corresponding
 native toast and retires its activation context. Discord can replace an older

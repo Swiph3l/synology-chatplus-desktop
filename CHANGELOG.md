@@ -2,6 +2,19 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.1.0-alpha.1 - development candidate
+
+### Improved
+
+- Discord instances have independent sidebar activity preferences for direct messages, mentions and general unread activity. The service menu offers a separate action to clear the local indicator.
+- The footer reports when the app is up to date and highlights a confirmed update in each desktop theme.
+
+### Fixed
+
+- Restore the service viewport on maximized Windows startup and synchronize its bounds when the desktop layout or display scale changes.
+- Preserve the originating service on Windows when a provider notification click callback fails. Deduplicate repeated Discord WebKit events with the same validated message identifier.
+- Let Mattermost's GIF picker insert the selected GIF into the composer.
+
 ## 1.0.6 - 2026-11-20
 
 ### Fixed

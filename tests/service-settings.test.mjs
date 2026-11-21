@@ -647,3 +647,31 @@ test("an open edit preserves an external mute and cannot recreate an externally 
   );
   f.cancel();
 });
+
+test("Discord indicator preferences belong to one instance, independently of notifications", () => {
+  const f = fixture([
+    service("personal", "discord"),
+    service("work", "discord"),
+  ]);
+  f.manager.edit("work");
+  const select = f.document.getElementById("service-dialog-discord-indicator");
+  assert.equal(select.value, "direct-messages");
+  for (const option of select.options) option.selected = false;
+  select.querySelector('option[value="all"]').selected = true;
+  dispatch(f.window, select, "change");
+  applyServiceDialog(f);
+  assert.equal(f.services[1].discordIndicator, "all");
+  assert.equal(f.services[1].notifications, true);
+  assert.equal(f.services[0].discordIndicator, undefined);
+  f.manager.edit("work");
+  assert.equal(
+    f.document.getElementById("service-dialog-discord-indicator").value,
+    "all",
+  );
+  chooseProvider(f, "synology-chat");
+  assert.equal(
+    f.document.getElementById("service-dialog-discord-indicator").parentElement
+      .hidden,
+    true,
+  );
+});

@@ -26,6 +26,8 @@ export interface ServiceConfig {
   enabled: boolean;
   notifications: boolean;
   notificationColor?: NotificationColor;
+  discordIndicator?:
+    "direct-messages" | "direct-messages-and-mentions" | "all" | "disabled";
 }
 export interface ProviderDefinition {
   name: string;

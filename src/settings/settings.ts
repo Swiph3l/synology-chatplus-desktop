@@ -375,6 +375,7 @@ export async function renderSettings() {
       url: service.url,
       enabled: service.enabled,
       notifications: service.notifications,
+      discordIndicator: service.discordIndicator ?? "direct-messages",
       notificationColor: normalizeNotificationColor(service.notificationColor),
     });
   const settingsKey = (settings: Settings) =>
@@ -589,6 +590,7 @@ export async function renderSettings() {
           "enabled",
           "notifications",
           "notificationColor",
+          "discordIndicator",
         ] as const) {
           const beforeValue =
             key === "notificationColor"
@@ -862,7 +864,7 @@ export async function renderSettings() {
   const showServiceSettings = async () => {
     const target = await invoke<{
       id: string;
-      field: "settings" | "name" | "notifications" | "remove";
+      field: "settings" | "name" | "notifications" | "remove" | "add-instance";
     } | null>("take_service_settings_target");
     if (!target) return;
     if (
@@ -876,7 +878,11 @@ export async function renderSettings() {
     document
       .getElementById(`service-${target.id}-settings`)
       ?.scrollIntoView({ block: "start" });
-    if (target.field === "remove") await serviceManager.remove(target.id);
+    if (target.field === "add-instance") {
+      const service = serviceDraft.find((s) => s.id === target.id);
+      if (service) serviceManager.add(service.provider);
+    } else if (target.field === "remove")
+      await serviceManager.remove(target.id);
     else
       serviceManager.edit(
         target.id,

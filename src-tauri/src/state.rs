@@ -318,6 +318,7 @@ impl Settings {
                 enabled: true,
                 notifications: true,
                 notification_color: crate::providers::NotificationColor::Auto,
+                discord_indicator: Default::default(),
             });
         }
         crate::providers::normalize_services(&mut self.services)?;

@@ -778,16 +778,18 @@ impl PendingNotification {
         }
         crate::desktop_notifications::deliver_for(
             app,
-            &self.service.id,
-            &self.title,
-            &self.body,
-            &self.tag,
-            &self.identity,
-            self.first_observation,
-            self.visibility_generation,
-            provider_viewed,
-            self.generation,
-            self.provider_silent,
+            crate::desktop_notifications::NotificationDelivery {
+                service: &self.service,
+                bridge_id: self.bridge_id,
+                title: &self.title,
+                body: &self.body,
+                identity: &self.identity,
+                first_observation: self.first_observation,
+                visibility_generation: self.visibility_generation,
+                provider_viewed,
+                arrival_generation: self.generation,
+                provider_silent: self.provider_silent,
+            },
         )
     }
 }
@@ -831,6 +833,7 @@ struct NotificationActivation {
     generation: u64,
     tag: String,
     selected_at_click: Option<String>,
+    provider_click_reported: bool,
 }
 
 pub(crate) fn current_bridge(app: &tauri::AppHandle, id: &str, bridge_id: u64) -> bool {
@@ -1064,18 +1067,8 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
     // Swiph3l: Report the public click before host focus. Discord closes current
     // notifications on focus, which can invalidate a queued click before routing.
     context.selected_at_click = crate::state::current(app).active_service;
-    let result = unsafe { context.lifetime.notification.ReportClicked() };
-    if result.is_err() {
-        let _ = app.emit_to("main", "notification-issue", ());
-        notification(
-            app,
-            id,
-            Event::ToastSuppressed,
-            Reason::ActivationFailed,
-            generation,
-        );
-        return;
-    }
+    let reported = unsafe { context.lifetime.notification.ReportClicked() }.is_ok();
+    context.provider_click_reported = reported;
     let wait_for_close = context.service.provider == crate::providers::ProviderId::Discord
         && !context.lifetime.state.borrow().closed;
     let lifetime = context.lifetime.clone();
@@ -1085,6 +1078,12 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
         values.replace(context)
     });
     lifetime.focus_token.set(Some(token));
+    if !reported {
+        // The retained service is still a valid fallback when the browser can
+        // no longer route the notification to a specific conversation.
+        finish_activation_focus(app, token);
+        return;
+    }
     // Discord closes its browser notification inside onclick before routing.
     // Queue the fence after that checkpoint, while its JS stack must complete.
     // Other providers may not close; their callback still receives a renderer turn.
@@ -1132,6 +1131,14 @@ fn activation_selection_current(
     current == at_click || current == Some(target)
 }
 
+#[cfg(any(windows, test))]
+fn activation_read_intent(
+    provider: crate::providers::ProviderId,
+    provider_click_reported: bool,
+) -> bool {
+    provider_click_reported && provider == crate::providers::ProviderId::Discord
+}
+
 #[cfg(windows)]
 fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
     let context = ACTIVATION_FOCUS.with(|values| values.borrow_mut().take(token));
@@ -1167,7 +1174,7 @@ fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
         let _ = app.emit_to("main", "notification-issue", ());
     }
     if succeeded
-        && context.service.provider == crate::providers::ProviderId::Discord
+        && activation_read_intent(context.service.provider, context.provider_click_reported)
         && crate::services::configured(app, &context.service)
         && current_bridge(app, &context.service.id, context.bridge_id)
     {
@@ -1183,10 +1190,10 @@ fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
         } else {
             Event::ToastSuppressed
         },
-        if succeeded {
-            Reason::ProviderActivation
-        } else {
-            Reason::ActivationFailed
+        match (succeeded, context.provider_click_reported) {
+            (true, true) => Reason::ProviderActivation,
+            (true, false) => Reason::ProviderActivationFallback,
+            (false, _) => Reason::ActivationFailed,
         },
         context.generation,
     );
@@ -1231,6 +1238,7 @@ fn finish_native_notification(
                 generation: pending.generation,
                 tag: pending.tag.clone(),
                 selected_at_click: None,
+                provider_click_reported: false,
             });
         });
     } else {
@@ -1437,6 +1445,17 @@ pub fn attach(
                         return Ok(());
                     }
                     if let Some(unread) = parse_unread(&json) {
+                        if unread.source == crate::unread::Source::DiscordDom && unread_service.provider == crate::providers::ProviderId::Discord {
+                            let Some(core) = sender.as_ref() else { return Ok(()); };
+                            let mut current = PWSTR::null();
+                            core.Source(&mut current)?;
+                            let current = CoTaskMemPWSTR::from(current).to_string();
+                            if current != source { return Ok(()); }
+                            if url::Url::parse(&current).is_ok_and(|url| crate::providers::discord_login(&url)) {
+                                crate::unread::forget_discord_login(&unread_app, &unread_service.id);
+                                return Ok(());
+                            }
+                        }
                         if unread.attention_epoch.is_some() {
                             if let Some(core) = sender {
                                 query_attention_epoch(&unread_app, &unread_service, bridge_id, &core, unread);
@@ -1985,6 +2004,7 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
         read_scope: Option<String>,
         unread_scope: Option<String>,
         unattributed_unread: Option<bool>,
+        discord_activity: Option<crate::unread::DiscordActivity>,
         observation_epoch: Option<String>,
     }
 
@@ -2161,6 +2181,15 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
     }
     // Swiph3l: Scoped Discord read evidence contains only public DM snowflakes,
     // never chat names/routes. A positive with no mapped owner stays unattributed.
+    if let Some(activity) = value.discord_activity {
+        if source != crate::unread::Source::DiscordDom
+            || activity
+                .mention_count
+                .is_some_and(|count| count == 0 || !activity.has_mentions)
+        {
+            return None;
+        }
+    }
     if source == crate::unread::Source::DiscordDom {
         let dm_id = |id: &str| {
             (17..=20).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit())
@@ -2213,6 +2242,7 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
             current_conversation: value.current_conversation,
             conversations: value.conversations,
             unattributed_unread: value.unattributed_unread,
+            discord_activity: value.discord_activity,
         },
     })
 }
@@ -2250,6 +2280,14 @@ pub(crate) mod webkit;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_a_reported_discord_click_can_prepare_conversation_read_intent() {
+        use crate::providers::ProviderId::{Discord, Mattermost};
+        assert!(super::activation_read_intent(Discord, true));
+        assert!(!super::activation_read_intent(Discord, false));
+        assert!(!super::activation_read_intent(Mattermost, true));
+    }
+
     use super::*;
 
     fn whatsapp_attention_packet() -> serde_json::Value {
@@ -2462,6 +2500,30 @@ mod tests {
                 "a late timeout cannot reroute the click"
             );
         }
+    }
+
+    #[test]
+    fn supplementary_activity_accepts_only_discord_summary_fields() {
+        let mut packet = serde_json::json!({"chatplusUnread":1,"unreadScope":"direct-messages","source":"discord-dom","hasUnread":null,"certainty":"unknown",
+            "discordActivity":{"hasMentions":true,"mentionCount":2,"serverUnread":true,"channelUnread":false,"mutedUnread":false}});
+        let observation = parse_unread(&packet.to_string()).unwrap();
+        assert!(!observation.known);
+        assert_eq!(
+            observation.evidence.discord_activity.unwrap().mention_count,
+            Some(2)
+        );
+        packet["discordActivity"]["hasMentions"] = false.into();
+        assert!(parse_unread(&packet.to_string()).is_none());
+        packet["discordActivity"]["mentionCount"] = serde_json::Value::Null;
+        packet["discordActivity"]["channelName"] = "private".into();
+        assert!(parse_unread(&packet.to_string()).is_none());
+        packet["discordActivity"]
+            .as_object_mut()
+            .unwrap()
+            .remove("channelName");
+        packet["source"] = "mattermost-dom".into();
+        packet.as_object_mut().unwrap().remove("unreadScope");
+        assert!(parse_unread(&packet.to_string()).is_none());
     }
 
     #[test]
@@ -2809,6 +2871,7 @@ mod tests {
                     enabled: true,
                     notifications: false,
                     notification_color: NotificationColor::Auto,
+                    discord_indicator: Default::default(),
                 })
                 .collect(),
             ..Default::default()
