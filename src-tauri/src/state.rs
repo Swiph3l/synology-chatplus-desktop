@@ -200,6 +200,7 @@ pub struct Settings {
     pub automatic_updates: bool,
     pub include_beta_updates: bool,
     pub desktop_notifications: bool,
+    pub notification_policy: crate::notification_center::Policy,
     pub notification_preview: NotificationPreview,
     #[serde(default = "default_notification_cooldown_seconds")]
     pub notification_cooldown: u16,
@@ -226,6 +227,7 @@ impl Default for Settings {
             automatic_updates: false,
             include_beta_updates: false,
             desktop_notifications: false,
+            notification_policy: Default::default(),
             // Swiph3l: New profiles show who wrote and the message excerpt. Serde
             // still preserves an explicitly saved Sender/Generic privacy choice.
             notification_preview: NotificationPreview::Full,
@@ -322,6 +324,10 @@ impl Settings {
             });
         }
         crate::providers::normalize_services(&mut self.services)?;
+        self.notification_policy.validate()?;
+        self.notification_policy.services.retain(|id, _| {
+            self.services.iter().any(|s| s.id == *id && s.supports_notifications())
+        });
         if !self
             .services
             .iter()
@@ -474,10 +480,12 @@ pub fn persist(app: &AppHandle, mut settings: Settings) -> Result<(), String> {
         }
         return Err(error);
     }
-    *app.state::<AppState>()
-        .0
-        .lock()
-        .unwrap_or_else(|e| e.into_inner()) = settings;
+    {
+        let state = app.state::<AppState>();
+        let mut current = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        crate::notification_center::retain_configured(app, &settings.services);
+        *current = settings;
+    }
     crate::tray::refresh(app);
     crate::menu::refresh(app);
     crate::shell::broadcast_settings(app);

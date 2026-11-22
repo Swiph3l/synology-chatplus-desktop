@@ -13,6 +13,27 @@ policy and native notification plugin. On Linux, reported taps route to the
 originating service. Individual native withdrawal requires the Windows bridge. See
 [platform capability boundaries and acceptance](PLATFORMS.md#capability-boundaries).
 
+## Local Notification Center
+
+The local **Notification Center** is in Settings → Notifications. A configured
+service instance represents one account. The center groups incoming provider
+notifications by that instance, with filters for account and locally unread
+notices. It keeps the most recent 128 entries for the current process. The UI
+receives only a local sequence number, instance ID, arrival time and read flag.
+The history disappears on exit and is excluded from configuration backups.
+The native routing record uses the configured provider and address to reject
+replaced or disabled services. Opening a notice selects the existing service.
+Marking it read or dismissing it changes only the center.
+
+Do Not Disturb, daily quiet hours (system local time), and a one-hour service
+mute suppress OS delivery while the center continues collecting distinct
+provider events. A service can further disable notification sound or select
+its own preview privacy setting. The default preview inherits the global
+choice. The global sound switch and a provider's silent flag still take
+precedence. Center preference controls apply immediately. A quiet-hours range
+can cross midnight and ends at the selected end time. These checks run on
+incoming events, without a background schedule or periodic wakeup.
+
 ## Authoritative unread model
 
 Rust owns one state per stable service ID: unread boolean, optional count,

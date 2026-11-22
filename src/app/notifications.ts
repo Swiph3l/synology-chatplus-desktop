@@ -1,4 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
+export type Preview = "full" | "sender" | "generic";
+export type QuietHours = { startMinute: number; endMinute: number };
+export interface NotificationPolicy {
+  doNotDisturb: boolean;
+  quietHours: QuietHours | null;
+  services: Record<
+    string,
+    { muteUntil: number | null; sound: boolean; preview: Preview | null }
+  >;
+}
+export interface Notice {
+  id: number;
+  serviceId: string;
+  time: number;
+  read: boolean;
+}
 export interface NotificationPermission {
   webviewState: string;
   granted: boolean;

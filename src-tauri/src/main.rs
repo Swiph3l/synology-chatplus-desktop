@@ -12,6 +12,7 @@ mod menu;
 mod native_shortcuts;
 mod navigation;
 mod notification_bridge;
+mod notification_center;
 mod notification_presentation;
 mod platform;
 mod popups;
@@ -117,6 +118,11 @@ fn main() {
             commands::get_providers,
             commands::get_validation_fixture_service_ids,
             commands::get_notification_permission,
+            commands::get_notification_center,
+            commands::update_local_notice,
+            commands::open_local_notice,
+            commands::change_notification_policy,
+            commands::toggle_do_not_disturb,
             commands::open_notification_settings,
             commands::send_test_notification,
             commands::get_external_link_prompt,
@@ -158,6 +164,7 @@ fn main() {
             app.manage(updates::Service::default());
             app.manage(unread::Service::default());
             app.manage(diagnostics::NotificationHistory::default());
+            app.manage(notification_center::Center::default());
             app.manage(authentication_diagnostics::History::default());
             app.manage(services::Lifecycle::default());
             app.manage(service_layout::Layout::default());

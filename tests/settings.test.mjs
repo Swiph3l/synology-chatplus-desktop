@@ -49,6 +49,69 @@ const result = await build({
   ],
 });
 
+test("Notification Center groups by account, filters locally and routes only opaque notice IDs", async () => {
+  const service = {
+    provider: "synology-chat",
+    name: "Work",
+    url: "https://nas.example/chat/",
+    enabled: true,
+    notifications: true,
+  };
+  const f = await fixture({
+    settings: {
+      services: [
+        { ...service, id: "alpha" },
+        { ...service, id: "beta", name: "Home" },
+      ],
+    },
+    centerNotices: [
+      { id: 3, serviceId: "beta", time: 3000, read: false },
+      { id: 2, serviceId: "alpha", time: 2000, read: true },
+      { id: 1, serviceId: "alpha", time: 1000, read: false },
+    ],
+  });
+  assert.ok(!f.calls.some((c) => c.command === "get_notification_center"));
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const history = f.document.getElementById("center-history");
+  assert.deepEqual(
+    [...history.querySelectorAll("h3")].map((node) => node.textContent),
+    ["Synology Chat · Home", "Synology Chat · Work"],
+  );
+  const selected = f.document.getElementById("center-service");
+  selected.value = "alpha";
+  dispatch(f.window, selected, "change");
+  const unread = f.document.getElementById("center-unread");
+  unread.checked = true;
+  dispatch(f.window, unread, "change");
+  assert.equal(history.querySelectorAll("li").length, 1);
+  history.querySelector('[data-notice-action="1-open"]').click();
+  await f.flush();
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        f.calls.find((c) => c.command === "open_local_notice").args,
+      ),
+    ),
+    { id: 1 },
+  );
+  history.querySelector('[data-notice-action="1-read"]').click();
+  await f.flush();
+  assert.equal(history.textContent, "No matching notices.");
+  selected.value = "beta";
+  dispatch(f.window, selected, "change");
+  history.querySelector('[data-notice-action="3-dismiss"]').click();
+  await f.flush();
+  assert.equal(history.textContent, "No matching notices.");
+  assert.ok(
+    !f.calls.some(
+      (c) => c.command === "save_settings" || c.command.includes("acknowledge"),
+    ),
+  );
+});
+
 async function fixture(options = {}) {
   const { window, document } = parseHTML(
     '<html><body><main id="app"></main></body></html>',
@@ -132,6 +195,7 @@ async function fixture(options = {}) {
   };
   const calls = [],
     listeners = new Map();
+  let centerNotices = structuredClone(options.centerNotices ?? []);
   let updateState = {
     configured: true,
     includeBetaUpdates: settings.includeBetaUpdates,
@@ -175,6 +239,13 @@ async function fixture(options = {}) {
       args = structuredClone(args);
       calls.push({ command, args });
       if (command === "get_settings") return structuredClone(settings);
+      if (command === "get_notification_center")
+        return structuredClone(centerNotices);
+      if (command === "update_local_notice") {
+        if (args.action === "dismiss")
+          centerNotices = centerNotices.filter((n) => n.id !== args.id);
+        else centerNotices.find((n) => n.id === args.id).read = true;
+      }
       if (command === "sample_resources") {
         await deferred.get(command)?.promise;
         return {

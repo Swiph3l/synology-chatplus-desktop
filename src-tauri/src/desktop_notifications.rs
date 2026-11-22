@@ -476,6 +476,11 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
         return false;
     };
     let focused = crate::unread::actively_viewed(app, id, visibility_generation, provider_viewed);
+    let policy = &settings.notification_policy;
+    let service_policy = policy.services.get(id);
+    if let Some(reason) = policy.suppression(id, chrono::Local::now()) {
+        return suppress(reason);
+    }
     // Swiph3l: A trusted live browser notification is already an incoming event; a post-navigation delay silently drops real messages.
     if let Some(reason) = suppression_reason(
         settings.desktop_notifications,
@@ -501,7 +506,7 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     }
     let presentation = crate::notification_presentation::prepare(
         Some(config),
-        &settings.notification_preview,
+        service_policy.and_then(|policy| policy.preview.as_ref()).unwrap_or(&settings.notification_preview),
         title,
         body,
         &settings.language,
@@ -509,7 +514,7 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     let result = show(
         app,
         &presentation,
-        settings.notification_sound && !provider_silent,
+        settings.notification_sound && service_policy.is_none_or(|policy| policy.sound) && !provider_silent,
         Some(config),
         Some(ToastEvent {
             identity,

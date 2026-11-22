@@ -148,6 +148,53 @@ pub fn respond_external_link_prompt(
     crate::external_links::respond(&app, &request_id, accepted)
 }
 #[tauri::command]
+pub fn get_notification_center(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<Vec<crate::notification_center::Notice>, String> {
+    local_view(&window, &["settings"])?;
+    Ok(crate::notification_center::entries(&app))
+}
+#[tauri::command]
+pub fn update_local_notice(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: u64,
+    action: crate::notification_center::LocalAction,
+) -> Result<(), String> {
+    local_view(&window, &["settings"])?;
+    crate::notification_center::update(&app, id, action);
+    Ok(())
+}
+#[tauri::command]
+pub async fn open_local_notice(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: u64,
+) -> Result<(), String> {
+    local_view(&window, &["settings"])?;
+    crate::notification_center::open(&app, id)
+}
+#[tauri::command]
+pub async fn change_notification_policy(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    change: crate::notification_center::PolicyChange,
+) -> Result<crate::notification_center::Policy, String> {
+    local_view(&window, &["settings"])?;
+    crate::services::change_notification_policy(&app, change)
+}
+#[tauri::command]
+pub async fn toggle_do_not_disturb(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<bool, String> {
+    local_view(&window, &["main"])?;
+    Ok(crate::services::change_notification_policy(
+        &app, crate::notification_center::PolicyChange::ToggleDoNotDisturb,
+    )?.do_not_disturb)
+}
+#[tauri::command]
 pub async fn get_notification_permission(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,

@@ -9,6 +9,10 @@ contract in `docs/NOTIFICATIONS.md`. Inspect both registries
 `src/theme/providers`; follow the existing file layout if it changes.
 
 Rust owns authoritative unread, generation and notification delivery state.
+The Notification Center records only the first validated arrival for each
+event, before toast policy. Keep its process-local read and dismissal state
+independent of provider evidence. Test temporary mute, quiet hours and DND
+against the delivery decision when changing a notification path.
 Adapters submit evidence; notification delivery never defines unread. Focus,
 selection, restore, toast activation and dismissal cannot acknowledge messages.
 Missing, filtered, collapsed or virtualized DOM remains unknown without a proven

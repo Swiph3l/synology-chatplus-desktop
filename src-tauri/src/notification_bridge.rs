@@ -1527,6 +1527,7 @@ pub fn attach(
                     })?;
                     let (token, first_observation) =
                         seen.observe(notification.cast::<windows::core::IUnknown>()?);
+                    crate::notification_center::record(&notify_app, &notify_service, first_observation);
                     let identity = format!("{bridge_id}:{token}");
                     // Swiph3l: Duplicate callbacks must not resurrect acknowledged unread; native retry reservations remain a separate lifecycle.
                     let generation = crate::unread::begin_incoming_for(

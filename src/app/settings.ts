@@ -17,6 +17,7 @@ export interface Settings {
   automaticUpdates: boolean;
   includeBetaUpdates: boolean;
   desktopNotifications: boolean;
+  notificationPolicy?: import("./notifications").NotificationPolicy;
   notificationPreview: "full" | "sender" | "generic";
   notificationCooldown: 0 | 30 | 60 | 90;
   notificationSound: boolean;
