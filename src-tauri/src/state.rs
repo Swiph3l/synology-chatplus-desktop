@@ -185,6 +185,7 @@ pub fn normalize_notification_cooldown_seconds(value: u16) -> u16 {
 // before decoding, without maintaining a second copy of the settings schema.
 #[serde(remote = "Self", rename_all = "camelCase", default)]
 pub struct Settings {
+    pub sidebar: crate::sidebar::Sidebar,
     pub onboarding_completed: bool,
     pub server_url: String,
     pub services: Vec<crate::providers::ServiceConfig>,
@@ -212,6 +213,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             onboarding_completed: false,
+            sidebar: Default::default(),
             server_url: String::new(),
             services: Vec::new(),
             active_service: None,
@@ -328,6 +330,8 @@ impl Settings {
         self.notification_policy.services.retain(|id, _| {
             self.services.iter().any(|s| s.id == *id && s.supports_notifications())
         });
+        self.sidebar.retain_configured(&self.services);
+        self.sidebar.validate(&self.services)?;
         if !self
             .services
             .iter()

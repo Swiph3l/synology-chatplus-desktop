@@ -666,11 +666,31 @@ pub fn reorder(app: &AppHandle, ids: &[String]) -> Result<state::Settings, Strin
     // Persistence broadcasts Settings and rail snapshots without recreating/focusing provider views.
     Ok(state::current(app))
 }
-pub fn save(app: &AppHandle, settings: state::Settings) -> Result<(), String> {
+pub fn save_sidebar(
+    app: &AppHandle,
+    expected: crate::sidebar::Sidebar,
+    sidebar: crate::sidebar::Sidebar,
+) -> Result<state::Settings, String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = state::current(app);
+    if settings.sidebar != expected {
+        return Err("Sidebar preferences changed.".into());
+    }
+    sidebar.validate(&settings.services)?;
+    settings.sidebar = sidebar;
+    state::persist(app, settings)?;
+    Ok(state::current(app))
+}
+
+pub fn save_preferences(app: &AppHandle, mut settings: state::Settings) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     // Swiph3l: Persist and reconcile under one lock so removal cannot race service activation or mute.
     let old = state::current(app);
+    // Both panels save live changes independently of a Settings draft.
+    settings.sidebar = old.sidebar.clone();
+    settings.notification_policy = old.notification_policy.clone();
     state::persist(app, settings)?;
     reconcile_current(app, &old).map_err(|error| {
         if error.starts_with("Settings saved.") {

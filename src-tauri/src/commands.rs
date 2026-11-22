@@ -285,7 +285,7 @@ pub async fn save_settings(
     settings: Settings,
 ) -> Result<(), String> {
     local(&window, &["settings"])?;
-    crate::services::save(&app, settings)?;
+    crate::services::save_preferences(&app, settings)?;
     window::apply_theme(&app)
         .map_err(|error| format!("Settings saved. Restart to apply the theme. {error}"))?;
     // Swiph3l: Keep Settings visible after Save so users can continue editing multiple options.
@@ -531,6 +531,16 @@ pub async fn reorder_services(
     // Swiph3l: A service worker can own the transition lock while waiting on
     // WebView UI work. Drag reordering must never wait for that lock on the UI.
     crate::services::reorder(&app, &ids)
+}
+#[tauri::command]
+pub async fn save_sidebar(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    expected: crate::sidebar::Sidebar,
+    sidebar: crate::sidebar::Sidebar,
+) -> Result<Settings, String> {
+    local_view(&window, &["main"])?;
+    crate::services::save_sidebar(&app, expected, sidebar)
 }
 #[tauri::command]
 pub async fn open_settings(
