@@ -204,7 +204,7 @@ impl ServiceAction {
                 Self::AllowProviderNotifications => {
                     cfg!(windows) && service.supports_notifications()
                 }
-                Self::ClearIndicator | Self::ReloadService | Self::AddInstance => {
+                Self::ClearIndicator | Self::AddInstance => {
                     service.provider == crate::providers::ProviderId::Discord
                 }
                 Self::MarkCurrentRead => crate::provider_read::capabilities(service).current_local,
@@ -694,10 +694,7 @@ pub fn dispatch(app: &AppHandle, action: Action) -> Result<(), String> {
         Action::About => {
             shell::settings_section(app, "about").map_err(|_| "Could not open About.".into())
         }
-        Action::Reload => crate::services::active(app)
-            .ok_or("Open a service first.")?
-            .reload()
-            .map_err(|_| "Could not reload Chat+.".into()),
+        Action::Reload => crate::services::reload_active(app),
         Action::Quit => {
             let _ = app.save_window_state(StateFlags::all());
             app.exit(0);
@@ -833,7 +830,7 @@ mod tests {
         use crate::providers::ProviderId;
         use ServiceMenuEntry::{Action, More};
         let mut service = configured("first", ProviderId::SynologyChatplus);
-        let mut advanced = Vec::new();
+        let mut advanced = vec![ServiceAction::ReloadService];
         if cfg!(windows) {
             advanced.push(ServiceAction::AllowProviderNotifications);
         }
@@ -872,6 +869,7 @@ mod tests {
                 vec![
                     Action(ServiceAction::Open),
                     Action(ServiceAction::Settings),
+                    More(vec![ServiceAction::ReloadService]),
                     Action(ServiceAction::Remove)
                 ]
             );
@@ -1090,7 +1088,7 @@ mod tests {
                 Some((action, "mattermost-private"))
             );
         }
-        let mut advanced = Vec::new();
+        let mut advanced = vec![ServiceAction::ReloadService];
         if cfg!(windows) {
             advanced.push(ServiceAction::AllowProviderNotifications);
         }

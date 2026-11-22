@@ -182,6 +182,26 @@ test("a successful Polish check reports that the program is current", async () =
   assert.equal(f.update().hidden, true);
 });
 
+test("a failed service can be retried explicitly without opening settings or acknowledging messages", async () => {
+  const f = await fixture();
+  const retry = f.document.querySelector(".footer-reload");
+  assert.equal(retry.hidden, true);
+  for (const state of ["offline", "error"]) {
+    f.events.get("connection-changed")({ payload: state });
+    assert.equal(retry.hidden, false);
+    assert.equal(retry.textContent, "Reload service");
+    const before = f.calls.length;
+    retry.click();
+    await f.flush();
+    assert.deepEqual(
+      f.calls.slice(before).map((call) => call.command),
+      ["reload_active_service"],
+    );
+  }
+  f.events.get("connection-changed")({ payload: "connected" });
+  assert.equal(retry.hidden, true);
+});
+
 test("confirmed update is adjacent to the installed version and opens only the existing Updates settings flow", async () => {
   const f = await fixture({
     initialUpdate: snapshot("available", "0.5.0-beta.4"),

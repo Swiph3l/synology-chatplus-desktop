@@ -75,7 +75,7 @@ pub fn prompt_sound(theme: &crate::state::Theme) {
 #[path = "webview_recovery.rs"]
 mod recovery;
 #[cfg(windows)]
-pub(crate) use recovery::observe_connection;
+pub(crate) use recovery::{connectivity_returned, observe_connection, Sessions as RecoverySessions};
 
 #[cfg(not(windows))]
 pub(crate) fn observe_connection(

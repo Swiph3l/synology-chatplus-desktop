@@ -35,6 +35,8 @@ mod validation_fixture;
 #[cfg(test)]
 mod version_format;
 mod window;
+#[cfg(windows)]
+mod windows_resume;
 use tauri::Manager;
 
 #[cfg(feature = "notification-diagnostics")]
@@ -107,6 +109,9 @@ fn main() {
             commands::get_settings,
             commands::sync_service_viewport,
             commands::get_connection_state,
+            commands::get_service_connections,
+            commands::network_restored,
+            commands::reload_active_service,
             commands::get_unread_state,
             commands::activate_service,
             commands::reorder_services,
@@ -161,6 +166,8 @@ fn main() {
             app.manage(state::AppState(std::sync::Mutex::new(settings)));
             app.manage(state::Status::default());
             app.manage(connection::ConnectionState::default());
+            #[cfg(windows)]
+            app.manage(platform::RecoverySessions::default());
             app.manage(updates::Service::default());
             app.manage(unread::Service::default());
             app.manage(diagnostics::NotificationHistory::default());

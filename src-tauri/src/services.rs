@@ -232,6 +232,11 @@ pub fn start_configured(app: &AppHandle) {
         .as_ref()
         .and_then(|id| startup.loads.get(id))
         .map(|load| load.ticket.clone());
+    if let Some(ticket) = &previous {
+        // The foreground already attempted its own creation. A failure there
+        // must not immediately be repeated by the background queue.
+        startup.attempted.push(ticket.identity.clone());
+    }
     drop(startup);
     let handle = app.clone();
     if std::thread::Builder::new()
@@ -364,6 +369,7 @@ fn run_startup(app: &AppHandle, mut previous: Option<LoadTicket>) {
                 });
             } else {
                 // Do not open Settings, focus a window or include account URLs in logs.
+                crate::connection::set_for(app, &service.id, crate::connection::Connection::Error);
                 eprintln!(
                     "[services] Background service startup failed; open the service to retry."
                 );
@@ -482,6 +488,17 @@ pub(crate) fn load_status(app: &AppHandle, service: &ServiceConfig) -> &'static 
 pub fn show(app: &AppHandle) -> Result<(), String> {
     present_selected(app, true)
 }
+pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
+    let settings = state::current(app);
+    let service = settings.active().ok_or_else(|| crate::i18n::t(app, "errors.openService"))?;
+    if let Some(view) = app.get_webview(&label(&service.id)) {
+        if reserved(app, &service.id) {
+            return Ok(());
+        }
+        return view.reload().map_err(|_| crate::i18n::t(app, "errors.reload"));
+    }
+    activate(app, &service.id)
+}
 pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), String> {
     let settings = state::current(app);
     let Some(service) = settings.active().cloned() else {
@@ -499,8 +516,11 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
         .unwrap_or_else(|error| error.into_inner())
         .defer_presentation(&service);
     let session_label = label(&service.id);
-    if !deferred && app.get_webview(&session_label).is_none() {
-        create(app, &service)?;
+    let failed = !deferred && app.get_webview(&session_label).is_none() && create(app, &service).is_err();
+    if failed {
+        // Keep the shell usable, including on the very first selected view.
+        // Hide the previous account before showing this account's failure.
+        crate::connection::set_for(app, &service.id, crate::connection::Connection::Error);
     }
     for configured in &settings.services {
         if let Some(view) = app.get_webview(&label(&configured.id)) {
@@ -520,7 +540,7 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
     let _ = app.emit_to("main", "services-changed", &settings);
     crate::unread::refresh(app);
     crate::connection::refresh(app);
-    if deferred || !focus {
+    if failed || deferred || !focus {
         return Ok(());
     }
     // Swiph3l: Switching services preserves provider unread; focus alone is never a read acknowledgement.
@@ -1360,6 +1380,8 @@ fn create_registered(
     ) {
         #[cfg(not(target_os = "macos"))]
         {
+            std::fs::create_dir_all(&profile)
+                .map_err(|_| crate::i18n::t(app, "errors.serviceWebview"))?;
             builder = builder.data_directory(profile);
         }
         #[cfg(target_os = "macos")]
