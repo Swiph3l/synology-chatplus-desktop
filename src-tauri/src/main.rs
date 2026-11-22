@@ -22,6 +22,7 @@ mod provider_read;
 mod providers;
 mod resource_diagnostics;
 mod service_layout;
+mod sidebar;
 mod services;
 mod shell;
 mod single_instance;
@@ -115,6 +116,7 @@ fn main() {
             commands::get_unread_state,
             commands::activate_service,
             commands::reorder_services,
+            commands::save_sidebar,
             commands::open_settings,
             commands::show_service_context_menu,
             commands::take_service_settings_target,
