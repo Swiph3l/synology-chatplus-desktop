@@ -25,6 +25,19 @@ impl Connection {
 }
 #[derive(Default)]
 pub struct ConnectionState(pub Mutex<HashMap<String, Connection>>);
+pub(crate) fn snapshot(app: &AppHandle) -> HashMap<String, Connection> {
+    app.state::<ConnectionState>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+
+#[derive(Clone, serde::Serialize)]
+struct Change<'a> {
+    id: &'a str,
+    connection: Connection,
+}
 fn selected(states: &HashMap<String, Connection>, id: Option<&str>) -> Connection {
     id.and_then(|id| states.get(id))
         .copied()
@@ -60,17 +73,38 @@ pub fn set_for(app: &AppHandle, id: &str, value: Connection) {
         id,
         value,
     );
-    if changed && crate::state::current(app).active_service.as_deref() == Some(id) {
-        refresh(app);
+    if changed {
+        let _ = app.emit_to(
+            "main",
+            "service-connection-changed",
+            Change {
+                id,
+                connection: value,
+            },
+        );
+        if crate::state::current(app).active_service.as_deref() == Some(id) {
+            refresh(app);
+        }
     }
 }
 
 pub(crate) fn forget(app: &AppHandle, id: &str) {
-    app.state::<ConnectionState>()
+    let removed = app
+        .state::<ConnectionState>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .remove(id);
+    if removed.is_some() {
+        let _ = app.emit_to(
+            "main",
+            "service-connection-changed",
+            Change {
+                id,
+                connection: Connection::Unknown,
+            },
+        );
+    }
 }
 pub fn refresh(app: &AppHandle) {
     crate::tray::refresh(app);

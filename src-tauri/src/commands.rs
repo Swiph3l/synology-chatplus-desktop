@@ -544,6 +544,34 @@ pub async fn open_settings(
 }
 
 #[tauri::command]
+pub fn get_service_connections(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<std::collections::HashMap<String, crate::connection::Connection>, String> {
+    local_view(&window, &["main"])?;
+    Ok(crate::connection::snapshot(&app))
+}
+
+#[tauri::command]
+pub fn network_restored(
+    window: tauri::Webview,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    #[cfg(windows)]
+    crate::platform::connectivity_returned(window.app_handle());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn reload_active_service(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    crate::services::reload_active(&app)
+}
+
+#[tauri::command]
 pub fn get_connection_state(
     window: tauri::Webview,
     app: tauri::AppHandle,

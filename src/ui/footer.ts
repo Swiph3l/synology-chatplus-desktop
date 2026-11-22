@@ -29,6 +29,17 @@ export function createFooter(version: string) {
   updateButton.dataset.railKey = "footer:update";
   updateButton.hidden = true;
   versionGroup.append(identity, updateButton);
+  const reload = document.createElement("button");
+  reload.type = "button";
+  reload.className = "footer-reload";
+  reload.dataset.railKey = "footer:reload";
+  reload.hidden = true;
+  reload.addEventListener("click", () => {
+    void invoke("reload_active_service").catch(() => {
+      issue = t("errors.reload");
+      refreshStatus();
+    });
+  });
   const status = document.createElement("button");
   status.type = "button";
   status.className = "footer-status";
@@ -80,6 +91,7 @@ export function createFooter(version: string) {
     const text =
       issue ||
       (connection === "offline" ? t("footer.status.offline") : "") ||
+      (connection === "error" ? t("common.error") : "") ||
       (update &&
       matchesPreference &&
       update.phase !== "idle" &&
@@ -98,7 +110,9 @@ export function createFooter(version: string) {
       !text ||
       Boolean(issue) ||
       connection === "offline" ||
+      connection === "error" ||
       !update?.latestVersion;
+    reload.hidden = connection !== "offline" && connection !== "error";
     status.classList.toggle("actionable", !status.disabled);
   };
   const openSection = (section: string) => {
@@ -147,8 +161,9 @@ export function createFooter(version: string) {
     wrapper.append(button);
     actions.append(wrapper);
   }
-  element.append(versionGroup, statusRegion, actions);
+  element.append(versionGroup, statusRegion, reload, actions);
   const refresh = () => {
+    reload.textContent = t("rail.reloadService");
     actions.setAttribute("aria-label", t("footer.actions"));
     for (const entry of entries) {
       const button = actions.querySelector<HTMLButtonElement>(

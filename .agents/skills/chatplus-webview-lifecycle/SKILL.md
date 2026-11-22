@@ -44,6 +44,11 @@ do not infer that profiles can share browser environments from process names.
 Use `docs/PERFORMANCE.md` and `scripts/profile-process-tree.ps1` for reproducible
 attach-only observations; keep unknown workload declarations unset.
 
+For recovery changes run `python tests/windows-startup-geometry.py` on Windows.
+It exercises a real isolated workspace, an unavailable profile, bounded entry
+retries, an injected Windows resume message and authentication and redirect
+responses. A physical suspend or monitor move needs separate acceptance.
+
 Run focused native regressions with:
 
 ```sh

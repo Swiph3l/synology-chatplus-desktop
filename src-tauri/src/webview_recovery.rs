@@ -6,8 +6,9 @@ use crate::{
     services::LoadTicket,
 };
 use std::{
+    collections::HashMap,
     hash::{BuildHasher, RandomState},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, Webview};
@@ -28,6 +29,8 @@ struct Recovery {
     serial: u64,
     pending: bool,
     attempts: u8,
+    failed_entry: bool,
+    used_reconnect: bool,
     connected_since: Option<Instant>,
 }
 
@@ -35,10 +38,12 @@ impl Recovery {
     fn started(&mut self, navigation: u64, at_entry: bool) {
         self.navigation = Some((navigation, at_entry));
         self.pending = false;
+        self.failed_entry = false;
     }
 
     fn connected(&mut self, now: Instant) {
         self.pending = false;
+        self.failed_entry = false;
         self.connected_since.get_or_insert(now);
     }
 
@@ -52,6 +57,7 @@ impl Recovery {
             .is_some_and(|since| now.duration_since(since) >= STABLE_DOCUMENT)
         {
             self.attempts = 0;
+            self.used_reconnect = false;
         }
         if self.attempts >= ATTEMPT_LIMIT {
             return None;
@@ -65,6 +71,22 @@ impl Recovery {
 
     fn take(&mut self, serial: u64) -> bool {
         self.serial == serial && std::mem::take(&mut self.pending)
+    }
+
+    fn reconnect(&mut self, jitter: u64) -> Option<(u64, Duration)> {
+        // Once the four timed attempts are exhausted, a real network-return
+        // or wake event may revive a failed entry once per failure burst.
+        if !self.failed_entry
+            || self.pending
+            || self.used_reconnect
+            || self.attempts < ATTEMPT_LIMIT
+        {
+            return None;
+        }
+        self.serial += 1;
+        self.pending = true;
+        self.used_reconnect = true;
+        Some((self.serial, Duration::from_millis(1000 + jitter % 501)))
     }
 }
 
@@ -83,13 +105,31 @@ fn retryable(status: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32) -> bool {
     )
 }
 
-#[derive(Clone)]
 struct Session {
     app: AppHandle,
     service: ServiceConfig,
     ticket: LoadTicket,
     entry: Url,
-    recovery: Arc<Mutex<Recovery>>,
+    recovery: Mutex<Recovery>,
+}
+
+#[derive(Default)]
+pub(crate) struct Sessions(Mutex<HashMap<String, Weak<Session>>>);
+
+pub(crate) fn connectivity_returned(app: &AppHandle) {
+    let registry = app.state::<Sessions>();
+    let live: Vec<_> = registry
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .values()
+        .filter_map(Weak::upgrade)
+        .collect();
+    for session in live {
+        if session.live() {
+            session.recover(true);
+        }
+    }
 }
 
 impl Session {
@@ -97,13 +137,16 @@ impl Session {
         self.ticket.current(&self.app) && crate::services::configured(&self.app, &self.service)
     }
 
-    fn recover(&self) {
+    fn recover(self: &Arc<Self>, reconnect: bool) {
         let jitter = RandomState::new().hash_one(&self.service.id);
-        let next = self
-            .recovery
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .reserve(Instant::now(), jitter);
+        let next = {
+            let mut recovery = self.recovery.lock().unwrap_or_else(|e| e.into_inner());
+            if reconnect {
+                recovery.reconnect(jitter)
+            } else {
+                recovery.reserve(Instant::now(), jitter)
+            }
+        };
         let Some((serial, delay)) = next else { return };
         let session = self.clone();
         // No COM handle or WebView is kept alive by the timer. Validate on the
@@ -125,7 +168,7 @@ impl Session {
                     .app
                     .get_webview(&crate::services::label(&session.service.id))
                 {
-                    let _ = view.navigate(session.entry);
+                    let _ = view.navigate(session.entry.clone());
                 }
             });
         });
@@ -139,13 +182,19 @@ pub(crate) fn observe_connection(
     ticket: &LoadTicket,
     entry: &Url,
 ) -> tauri::Result<()> {
-    let session = Session {
+    let session = Arc::new(Session {
         app: app.clone(),
         service: service.clone(),
         ticket: ticket.clone(),
         entry: entry.clone(),
-        recovery: Arc::default(),
-    };
+        recovery: Mutex::default(),
+    });
+    {
+        let registry = app.state::<Sessions>();
+        let mut entries = registry.0.lock().unwrap_or_else(|e| e.into_inner());
+        entries.retain(|_, entry| entry.strong_count() > 0);
+        entries.insert(service.id.clone(), Arc::downgrade(&session));
+    }
     view.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else {
             return;
@@ -222,7 +271,12 @@ pub(crate) fn observe_connection(
                         return Ok(());
                     }
                     if track_navigation && at_entry && retryable(status, http) {
-                        completed.recover();
+                        completed
+                            .recovery
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .failed_entry = true;
+                        completed.recover(false);
                     } else {
                         completed
                             .recovery
@@ -267,7 +321,7 @@ pub(crate) fn observe_connection(
                         if Url::parse(&CoTaskMemPWSTR::from(source).to_string()).is_ok_and(|url| {
                             crate::navigation::provider_document(&session.service, &url)
                         }) {
-                            session.recover();
+                            session.recover(false);
                         }
                     }
                 }
@@ -304,6 +358,34 @@ mod tests {
         assert_eq!(delay, Duration::from_secs(1));
         state.connected(now + STABLE_DOCUMENT);
         assert!(!state.take(id));
+    }
+
+    #[test]
+    fn connectivity_return_only_revives_an_exhausted_entry_once_and_navigation_cancels_it() {
+        let now = Instant::now();
+        let mut recovery = Recovery::default();
+        assert!(recovery.reconnect(0).is_none());
+        for id in 0..ATTEMPT_LIMIT {
+            recovery.started(u64::from(id), true);
+            recovery.failed_entry = true;
+            assert!(recovery.reconnect(0).is_none());
+            let (timer, _) = recovery.reserve(now, 0).unwrap();
+            assert!(recovery.reconnect(0).is_none());
+            assert!(recovery.take(timer));
+        }
+        recovery.started(99, false);
+        assert!(recovery.reconnect(0).is_none());
+        recovery.started(100, true);
+        recovery.failed_entry = true;
+        let (after_wake, _) = recovery.reconnect(500).unwrap();
+        recovery.started(101, false);
+        assert!(!recovery.take(after_wake));
+        recovery.failed_entry = true;
+        assert!(recovery.reconnect(0).is_none());
+        recovery.connected(now);
+        assert!(recovery.reconnect(0).is_none());
+        assert!(recovery.reserve(now + STABLE_DOCUMENT, 0).is_some());
+        assert!(!recovery.used_reconnect);
     }
 
     #[test]

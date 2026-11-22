@@ -148,6 +148,21 @@ cookie operations or provider sign-in submissions are involved. In-page reconnec
 and live traffic after OS wake use the provider's existing connection logic.
 The Windows failure kinds follow [Microsoft's WebView2 process event documentation](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/process-related-events).
 
+On Windows an exhausted, transiently failed entry can receive one additional GET
+after the local shell observes the network returning or the OS reports a wake.
+Both events share that allowance. Starting another navigation cancels a pending
+retry. A wake also remeasures the client and child bounds. Healthy documents,
+authentication challenges and provider deep links retain their current page.
+The host listens for the documented [Windows resume broadcast](https://learn.microsoft.com/en-us/windows/win32/power/pbt-apmresumeautomatic).
+
+A failure to open the selected service's profile leaves the workspace visible.
+Other configured services continue through startup. Use **Reload service** in
+the footer or context menu after correcting the profile or connection problem.
+**File → Reload Chat+** also recreates a missing selected view. The active
+selection and its profile path are retained. The shell reports per-service
+transport changes by service ID. WebKit reports unknown after document load
+where transport success could not be established.
+
 ## Validation
 
 Native model tests in `services::removal_tests` cover saved order, selected-service
