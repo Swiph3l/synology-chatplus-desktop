@@ -112,6 +112,7 @@ pub enum NotificationReason {
     WhatsappIndependentScrollMissing,
     WhatsappIndependentScrollOverLimit,
     ServiceMuted,
+    QuietMode,
     GlobalDisabled,
     PermissionDenied,
     ConversationViewed,

@@ -9,6 +9,7 @@ import {
 import { normalizeServer } from "../app/navigation";
 import { applyTheme, bindShellTheme } from "../theme/theme";
 import { notifications } from "../app/notifications";
+import { mountNotificationCenter } from "./notification-center";
 import { mountUpdatePanel } from "../ui/update";
 import { mountAboutPanel } from "../ui/about";
 import { renderChangelog } from "./changelog";
@@ -84,6 +85,7 @@ export async function renderSettings() {
       <div class="settings-support" id="settings-support"></div>
       </div>
       <div data-panel="notifications" hidden>
+        <details id="notification-center"><summary>${t("center.title")}</summary></details>
         <fieldset><legend>${t("common.notifications")}</legend>
           <label class="toggle"><input id="desktop-notifications" type="checkbox">${t("notifications.desktop")}</label>
           <small id="notification-permission" role="status">${t("notifications.checkingPermission")}</small>
@@ -121,6 +123,7 @@ export async function renderSettings() {
       <div class="form-footer"><div class="settings-save-state" role="status" aria-live="polite" aria-atomic="true"><span id="draft-status"></span><p id="save-feedback" hidden></p></div><button id="close-settings" type="button" class="secondary">${t("common.close")}</button><button id="save" type="submit">${t("common.save")}</button></div>
     </form>`;
   mountSupport(document.getElementById("settings-support")!);
+  const center = mountNotificationCenter(document.getElementById("notification-center") as HTMLDetailsElement, original, supportsNotifications);
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
   const theme = document.querySelector<HTMLSelectElement>("#theme");
   const retroOptions = document.getElementById("retro-options")!;
@@ -447,10 +450,11 @@ export async function renderSettings() {
     const reporting = section === "report";
     if (reporting && document.querySelector("dialog[open]")) return;
     const tab = tabs.find(
-      (tab) => tab.dataset.tab === (reporting ? "general" : section),
+      (tab) => tab.dataset.tab === (reporting ? "general" : section === "notification-center" ? "notifications" : section),
     );
     if (!tab) return;
     tab.click();
+    if (section === "notification-center") center.open();
     if (reporting) {
       document
         .querySelector<HTMLButtonElement>("#settings-support [data-report]")
@@ -642,6 +646,7 @@ export async function renderSettings() {
         externalConflict = true;
     }
     original = structuredClone(payload);
+    center.setSettings(original);
     input("server").value = payload.serverUrl;
     configureServerField(
       payload.services.find((service) => service.id === payload.activeService),

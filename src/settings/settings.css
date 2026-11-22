@@ -950,6 +950,42 @@
   border-top: 1px solid var(--border);
   padding: 12px 0 4px;
 }
+#notification-center > summary,
+#center-controls summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+}
+#notification-center summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+#center-controls {
+  margin: 8px 0 14px;
+  min-width: 0;
+}
+.center-times,
+#center-history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+#center-history ul {
+  padding: 0;
+  list-style: none;
+}
+#center-history li {
+  border-bottom: 1px solid var(--border);
+  padding-block: 4px;
+}
+#center-history time {
+  flex: 1 1 8rem;
+  font-variant-numeric: tabular-nums;
+}
+#center-history h3 {
+  overflow-wrap: anywhere;
+}
 .resource-details summary {
   font-weight: 600;
   cursor: pointer;

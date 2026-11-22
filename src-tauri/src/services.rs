@@ -672,6 +672,19 @@ pub fn complete_onboarding(app: &AppHandle) -> Result<state::Settings, String> {
     Ok(state::current(app))
 }
 
+pub fn change_notification_policy(
+    app: &AppHandle,
+    change: crate::notification_center::PolicyChange,
+) -> Result<crate::notification_center::Policy, String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = state::current(app);
+    crate::notification_center::apply_change(&mut settings, change, chrono::Utc::now().timestamp_millis())?;
+    let policy = settings.notification_policy.clone();
+    state::persist(app, settings)?;
+    Ok(policy)
+}
+
 pub(crate) fn update_notification_config(
     settings: &mut state::Settings,
     id: &str,

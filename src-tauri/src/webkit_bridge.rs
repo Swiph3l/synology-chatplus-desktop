@@ -356,6 +356,7 @@ async fn run(
                     continue;
                 }
                 let (token, first) = history.observe(incoming.identity(service.provider));
+                crate::notification_center::record(app, service, first);
                 let generation = crate::unread::begin_incoming_for(
                     app,
                     &service.id,
