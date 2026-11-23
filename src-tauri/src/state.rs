@@ -323,12 +323,15 @@ impl Settings {
                 notifications: true,
                 notification_color: crate::providers::NotificationColor::Auto,
                 discord_indicator: Default::default(),
+                web: Default::default(),
             });
         }
         crate::providers::normalize_services(&mut self.services)?;
         self.notification_policy.validate()?;
         self.notification_policy.services.retain(|id, _| {
-            self.services.iter().any(|s| s.id == *id && s.supports_notifications())
+            self.services
+                .iter()
+                .any(|s| s.id == *id && s.supports_notifications())
         });
         self.sidebar.retain_configured(&self.services);
         self.sidebar.validate(&self.services)?;

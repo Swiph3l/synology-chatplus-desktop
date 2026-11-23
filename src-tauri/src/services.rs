@@ -232,6 +232,7 @@ impl Startup {
         }
         let next = settings.services.iter().find(|service| {
             service.enabled
+                && !service.web.load_on_demand
                 && !exists(&service.id)
                 && !self.attempted.contains(&SessionIdentity::from(*service))
         })?;
@@ -751,7 +752,11 @@ pub fn change_notification_policy(
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut settings = state::current(app);
-    crate::notification_center::apply_change(&mut settings, change, chrono::Utc::now().timestamp_millis())?;
+    crate::notification_center::apply_change(
+        &mut settings,
+        change,
+        chrono::Utc::now().timestamp_millis(),
+    )?;
     let policy = settings.notification_policy.clone();
     state::persist(app, settings)?;
     Ok(policy)
@@ -773,6 +778,54 @@ pub(crate) fn update_notification_config(
     service.notifications = enabled;
     Ok(())
 }
+pub fn set_theme(app: &AppHandle, theme: state::Theme) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _guard = lifecycle
+        .0
+        .try_lock()
+        .map_err(|_| "Service is changing. Try again.")?;
+    let mut settings = state::current(app);
+    settings.theme = theme;
+    state::persist(app, settings)
+}
+
+pub fn change_zoom(app: &AppHandle, step: i16) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    // Accelerators can run on the native UI thread during a service transition.
+    let _guard = lifecycle
+        .0
+        .try_lock()
+        .map_err(|_| "Service is changing. Try again.")?;
+    let mut settings = state::current(app);
+    let id = settings
+        .active_service
+        .clone()
+        .ok_or("Open a service first.")?;
+    let service = settings
+        .services
+        .iter_mut()
+        .find(|s| s.id == id && s.enabled)
+        .ok_or("Open a service first.")?;
+    let view = app.get_webview(&label(&id)).ok_or("Service unavailable.")?;
+    let old = service.web.zoom_percent;
+    let next = if step == 0 {
+        100
+    } else {
+        (old as i16 + step).clamp(50, 300) as u16
+    };
+    if old == next {
+        return Ok(());
+    }
+    service.web.zoom_percent = next;
+    view.set_zoom(f64::from(next) / 100.)
+        .map_err(|_| "Could not change zoom.")?;
+    if let Err(error) = state::persist(app, settings) {
+        let _ = view.set_zoom(f64::from(old) / 100.);
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub fn set_notifications(app: &AppHandle, id: &str, enabled: bool) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -826,6 +879,7 @@ mod removal_tests {
                     notifications: true,
                     notification_color: crate::providers::NotificationColor::Auto,
                     discord_indicator: Default::default(),
+                    web: Default::default(),
                 })
                 .collect(),
             ..Default::default()
@@ -919,6 +973,16 @@ mod removal_tests {
             startup.remaining(&ticket, &settings, now + STARTUP_LOAD_LIMIT),
             Duration::ZERO
         );
+    }
+
+    #[test]
+    fn on_demand_startup_keeps_the_account_selectable_and_legacy_defaults_eager() {
+        let mut settings = settings();
+        settings.services[1].web.load_on_demand = true;
+        let mut startup = Startup::default();
+        assert_eq!(startup.next(&settings, |_| false).unwrap().id, "first");
+        assert!(startup.next(&settings, |_| false).is_none());
+        assert!(select_service(&mut settings, "second").unwrap());
     }
 
     #[test]
@@ -1312,6 +1376,27 @@ fn reconcile_current(app: &AppHandle, old: &state::Settings) -> Result<(), Strin
             crate::connection::forget(app, &service.id);
         }
     }
+    for service in settings.services.iter().filter(|s| s.enabled) {
+        if let Some(previous) = old
+            .services
+            .iter()
+            .find(|s| s.id == service.id && s.web != service.web)
+        {
+            if let Some(view) = app.get_webview(&label(&service.id)) {
+                if previous.web.zoom_percent != service.web.zoom_percent {
+                    view.set_zoom(f64::from(service.web.zoom_percent) / 100.)
+                        .map_err(|_| "Settings saved. Could not apply service zoom.")?;
+                }
+                #[cfg(target_os = "linux")]
+                if service.id != "chatplus" && previous.web.spell_check != service.web.spell_check {
+                    crate::platform::spell_check(&view, service.web.spell_check)?;
+                }
+                if previous.web.mute_audio != service.web.mute_audio {
+                    crate::platform::mute_audio(app, &view, service.web.mute_audio)?;
+                }
+            }
+        }
+    }
     reconcile_workspace(
         &settings,
         app.get_window("main").is_some(),
@@ -1538,7 +1623,25 @@ fn create_registered(
             .map_err(|_| "Could not attach external-link handling.")?;
         crate::notification_bridge::attach(app, &view, service)
             .map_err(|_| "Could not attach service bridge.")?;
-        crate::menu::restore_zoom(app, &view).map_err(|_| "Could not restore zoom.")?;
+        let current = state::current(app);
+        let prefs = &current
+            .services
+            .iter()
+            .find(|s| s.id == service.id)
+            .ok_or("Service changed during startup.")?
+            .web;
+        if prefs.zoom_percent != 100 {
+            view.set_zoom(f64::from(prefs.zoom_percent) / 100.)
+                .map_err(|_| "Could not restore zoom.")?;
+        }
+        // The migrated account shares the default context with bundled shell views.
+        #[cfg(target_os = "linux")]
+        if service.id != "chatplus" && prefs.spell_check {
+            crate::platform::spell_check(&view, true)?;
+        }
+        if prefs.mute_audio {
+            crate::platform::mute_audio(app, &view, true)?;
+        }
         Ok(())
     };
     if let Err(error) = attach() {

@@ -42,6 +42,11 @@ tokio = { version = "1.53.1", features = ["sync", "time", "macros", "rt"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
+# Already supplied by the Linux Tauri runtime. Configure the isolated WebKit
+# context and its native media control through the same crate instance.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "2.0", features = ["v2_30"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

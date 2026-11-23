@@ -109,6 +109,13 @@ export function renderOnboarding(
           service.enabled,
           service.notifications,
           normalizeNotificationColor(service.notificationColor),
+          service.discordIndicator ?? "direct-messages",
+          service.zoomPercent ?? 100,
+          service.blockExternalLinks ?? false,
+          service.hideUnread ?? false,
+          service.spellCheck ?? false,
+          service.muteAudio ?? false,
+          service.loadOnDemand ?? false,
         ]),
       });
     const acceptSaved = (authoritative: Settings) => {
@@ -159,7 +166,8 @@ export function renderOnboarding(
     const body = document.createElement("span");
     body.className = "onboarding-provider-body";
     const name = document.createElement("strong");
-    name.textContent = definition.name;
+    name.textContent =
+      id === "custom-web" ? t("services.customWeb") : definition.name;
     const description = document.createElement("small");
     description.textContent = t(
       id === "whatsapp"

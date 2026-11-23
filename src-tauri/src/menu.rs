@@ -115,7 +115,6 @@ pub struct MenuState {
     themes: Mutex<Vec<(Theme, CheckMenuItem<tauri::Wry>)>>,
     labels: Mutex<Vec<(String, MenuItem<tauri::Wry>)>>,
     submenus: Mutex<Vec<(String, Submenu<tauri::Wry>)>>,
-    zoom: Mutex<f64>,
     service_menu: Mutex<Option<Menu<tauri::Wry>>>,
     settings_target: Mutex<Option<ServiceSettingsTarget>>,
 }
@@ -544,16 +543,8 @@ pub fn refresh(app: &AppHandle) {
         }
     }
 }
-pub fn restore_zoom(app: &AppHandle, window: &tauri::Webview) -> tauri::Result<()> {
-    let state = app.state::<MenuState>();
-    let zoom = *state.zoom.lock().unwrap_or_else(|e| e.into_inner());
-    window.set_zoom(zoom)
-}
 pub fn create(app: &AppHandle) -> tauri::Result<()> {
-    app.manage(MenuState {
-        zoom: Mutex::new(1.),
-        ..MenuState::default()
-    });
+    app.manage(MenuState::default());
     let shortcut = state::current(app).sidebar.shortcut;
     let quick_switch = item(
         app,
@@ -736,32 +727,19 @@ pub fn dispatch(app: &AppHandle, action: Action) -> Result<(), String> {
             Ok(())
         }
         Action::System | Action::Light | Action::Dark | Action::Retro => {
-            let mut settings = state::current(app);
-            settings.theme = match action {
+            let theme = match action {
                 Action::Light => Theme::Light,
                 Action::Dark => Theme::Dark,
                 Action::Retro => Theme::Retro,
                 _ => Theme::System,
             };
-            state::persist(app, settings)?;
+            crate::services::set_theme(app, theme)?;
             // Swiph3l: Apply theme live here; reopening the main window can destabilize the Windows menu bar.
             window::apply_theme(app)
         }
-        Action::ZoomIn | Action::ZoomOut | Action::ZoomReset => {
-            let window = crate::services::active(app).ok_or("Open a service first.")?;
-            let state = app.state::<MenuState>();
-            let mut zoom = state.zoom.lock().unwrap_or_else(|e| e.into_inner());
-            let next = match action {
-                Action::ZoomIn => (*zoom + 0.1).min(3.),
-                Action::ZoomOut => (*zoom - 0.1).max(0.5),
-                _ => 1.,
-            };
-            window
-                .set_zoom(next)
-                .map_err(|_| "Could not change zoom.")?;
-            *zoom = next;
-            Ok(())
-        }
+        Action::ZoomIn => crate::services::change_zoom(app, 10),
+        Action::ZoomOut => crate::services::change_zoom(app, -10),
+        Action::ZoomReset => crate::services::change_zoom(app, 0),
         Action::Fullscreen => {
             let w = content(app)?;
             w.set_fullscreen(
@@ -849,6 +827,7 @@ mod tests {
             notifications: true,
             notification_color: crate::providers::NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         }
     }
     fn visible_actions(service: &ServiceConfig) -> Vec<ServiceAction> {

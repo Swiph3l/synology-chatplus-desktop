@@ -127,6 +127,7 @@ fn permitted(settings: &state::Settings, service: &ServiceConfig, target: &url::
     settings.external_links
         && settings.services.iter().any(|current| {
             current.enabled
+                && !current.web.block_external_links
                 && current.id == service.id
                 && current.provider == service.provider
                 && current.url == service.url
@@ -950,6 +951,7 @@ mod tests {
             notifications: true,
             notification_color: crate::providers::NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         };
         settings.external_links = true;
         settings.services = vec![service.clone()];
@@ -1089,6 +1091,9 @@ mod tests {
     fn retained_url_is_rechecked_against_current_preference_and_service() {
         let (mut settings, service, url) = fixture();
         assert!(permitted(&settings, &service, &url));
+        settings.services[0].web.block_external_links = true;
+        assert!(!permitted(&settings, &service, &url));
+        settings.services[0].web.block_external_links = false;
         settings.external_links = false;
         assert!(!permitted(&settings, &service, &url));
         settings.external_links = true;

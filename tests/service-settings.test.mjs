@@ -42,7 +42,7 @@ function service(id = "first", provider = "synology-chatplus") {
   };
 }
 
-function fixture(initial = [service()], fixtureServiceIds = []) {
+function fixture(initial = [service()], fixtureServiceIds = [], userAgent = "") {
   const { window, document } = parseHTML(
     '<html><body><div class="settings-content"><div id="editor"></div></div><button id="add-service">Add service</button></body></html>',
   );
@@ -55,6 +55,7 @@ function fixture(initial = [service()], fixtureServiceIds = []) {
     window,
     document,
     URL,
+    navigator: { userAgent },
     structuredClone,
     AbortController,
     ...dom,
@@ -134,7 +135,10 @@ test("cards summarize services in draft order with provider icons, status and sa
 
 test("custom web instances require HTTPS and preserve separate service IDs", () => {
   const f = fixture([]);
-  for (const address of ["https://nas.internal:8443/chat", "https://nas.internal:8443/drive"]) {
+  for (const address of [
+    "https://nas.internal:8443/chat",
+    "https://nas.internal:8443/drive",
+  ]) {
     f.manager.add("custom-web");
     setServiceField(f, "url", "http://nas.internal");
     applyServiceDialog(f);
@@ -205,11 +209,54 @@ test("Mattermost server edits preserve each instance's explicit notification pre
   assert.equal(f.services[1].notifications, true);
 });
 
+test("service zoom and launch preferences validate, merge external edits and reset independently", () => {
+  const f = fixture([service("first"), service("second")]);
+  f.manager.edit("first");
+  setServiceField(f, "zoom", "301");
+  applyServiceDialog(f);
+  assert.ok(f.manager.isDialogOpen());
+  setServiceField(f, "zoom", "140");
+  setServiceField(f, "loadOnDemand", true);
+  setServiceField(f, "hideUnread", true);
+  f.services[0].blockExternalLinks = true;
+  applyServiceDialog(f);
+  assert.equal(f.services[0].zoomPercent, 140);
+  assert.equal(f.services[0].blockExternalLinks, true);
+  assert.equal(f.services[0].loadOnDemand, true);
+  assert.equal(f.services[0].hideUnread, true);
+  assert.equal(f.services[1].zoomPercent, undefined);
+  f.manager.edit("first");
+  f.document.getElementById("service-dialog-reset").click();
+  applyServiceDialog(f);
+  assert.equal(f.services[0].zoomPercent, 100);
+  assert.equal(f.services[0].loadOnDemand, false);
+  assert.equal(f.services[0].name, "first service");
+});
+
+test("audio and system spell checking follow platform and isolated profile capabilities", () => {
+  for (const [platform, id, audio, spell] of [
+    ["Linux", "first", true, true],
+    ["Linux", "chatplus", true, false],
+    ["Windows", "first", true, false],
+    ["Macintosh", "first", false, false],
+  ]) {
+    const f = fixture([service(id)], [], platform);
+    f.manager.edit(id);
+    assert.equal(!!f.document.getElementById("service-dialog-muteAudio"), audio);
+    assert.equal(!!f.document.getElementById("service-dialog-spellCheck"), spell);
+    if (audio) setServiceField(f, "muteAudio", true);
+    if (spell) setServiceField(f, "spellCheck", true);
+    applyServiceDialog(f);
+    assert.equal(!!f.services[0].muteAudio, audio);
+    assert.equal(!!f.services[0].spellCheck, spell);
+  }
+});
+
 test("modal fields use full-width controls with labels and explicit Cancel/Apply", async () => {
   const f = fixture();
   f.manager.edit("first");
   const controls = [...f.document.querySelectorAll(".service-field input")];
-  assert.equal(controls.length, 2);
+  assert.equal(controls.length, 3);
   for (const control of controls) {
     assert.ok(control.classList.contains("service-control"));
     assert.ok(

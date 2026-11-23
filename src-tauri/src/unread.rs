@@ -263,7 +263,7 @@ fn project(tracking: &Tracking, settings: &crate::state::Settings) -> Snapshot {
     let services: HashMap<_, _> = settings
         .services
         .iter()
-        .filter(|service| service.enabled)
+        .filter(|service| service.enabled && !service.web.hide_unread)
         .filter_map(|service| {
             tracking.observations.get(&service.id).map(|state| {
                 let mut visible = state.clone();
@@ -441,7 +441,7 @@ pub(crate) fn provider_tracks_browser_arrivals(provider: crate::providers::Provi
     // attention counter. Browser events deliver banners, not either unread scope.
     !matches!(
         provider,
-        crate::providers::ProviderId::Discord | crate::providers::ProviderId::Whatsapp
+        crate::providers::ProviderId::Discord | crate::providers::ProviderId::Whatsapp | crate::providers::ProviderId::CustomWeb
     )
 }
 
@@ -3080,6 +3080,7 @@ mod tests {
             notifications: true,
             notification_color: NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         };
         let baseline = InboxReadBaseline {
             service: service.clone(),
@@ -3473,6 +3474,19 @@ mod tests {
         assert!(!tracking.observations["origin"].has_unread);
         assert!(tracking.read_generations["origin"].includes(latest));
     }
+    #[test]
+    fn hiding_a_service_badge_preserves_unread_evidence_and_custom_web_has_no_read_adapter() {
+        let mut settings: crate::state::Settings = serde_json::from_value(serde_json::json!({
+            "services":[{"id":"work","provider":"synology-chat","name":"NAS","url":"https://nas.internal/","enabled":true,"hideUnread":true}]
+        })).unwrap();
+        let mut tracking = Tracking::default();
+        tracking.observations.insert("work".into(), Unread { has_unread: true, ..Default::default() });
+        assert!(!project(&tracking, &settings).aggregate.has_unread);
+        settings.services[0].web.hide_unread = false;
+        assert!(project(&tracking, &settings).services["work"].has_unread);
+        assert!(!provider_tracks_browser_arrivals(crate::providers::ProviderId::CustomWeb));
+    }
+
     fn assert_presentations(tracking: &Tracking, settings: &crate::state::Settings) {
         let snapshot = project(tracking, settings);
         for service in settings.services.iter().filter(|service| service.enabled) {
@@ -3507,6 +3521,7 @@ mod tests {
                         notifications: true,
                         notification_color: crate::providers::NotificationColor::Auto,
                         discord_indicator: Default::default(),
+                        web: Default::default(),
                     })
                     .collect(),
                 ..Default::default()

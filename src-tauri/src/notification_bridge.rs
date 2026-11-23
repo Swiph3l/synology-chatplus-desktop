@@ -2873,6 +2873,7 @@ mod tests {
                     notifications: false,
                     notification_color: NotificationColor::Auto,
                     discord_indicator: Default::default(),
+                    web: Default::default(),
                 })
                 .collect(),
             ..Default::default()

@@ -920,6 +920,7 @@ mod tests {
                 notifications: true,
                 notification_color: Default::default(),
                 discord_indicator: Default::default(),
+                web: Default::default(),
             }],
             ..Default::default()
         };

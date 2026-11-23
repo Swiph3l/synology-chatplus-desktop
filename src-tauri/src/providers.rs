@@ -47,7 +47,7 @@ impl ProviderId {
             Self::CustomWeb => ProviderDefinition {
                 display_name: "Custom web app",
                 icon: "Web",
-                experimental: false,
+                experimental: true,
                 unread: false,
                 notifications: true,
                 theme: false,
@@ -110,7 +110,10 @@ impl ProviderId {
         let url = Url::parse(&normalized).map_err(|_| "Invalid service URL.")?;
         if self == Self::CustomWeb
             && (url.scheme() != "https"
-                || matches!(url.host_str().map(|s| s.trim_end_matches('.')), Some("ipc.localhost" | "tauri.localhost" | "asset.localhost")))
+                || matches!(
+                    url.host_str().map(|s| s.trim_end_matches('.')),
+                    Some("ipc.localhost" | "tauri.localhost" | "asset.localhost")
+                ))
         {
             return Err("Use an HTTPS web app address.".into());
         }
@@ -275,6 +278,30 @@ impl DiscordIndicator {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct WebPreferences {
+    pub zoom_percent: u16,
+    pub block_external_links: bool,
+    pub hide_unread: bool,
+    pub mute_audio: bool,
+    pub spell_check: bool,
+    pub load_on_demand: bool,
+}
+
+impl Default for WebPreferences {
+    fn default() -> Self {
+        Self {
+            zoom_percent: 100,
+            block_external_links: false,
+            hide_unread: false,
+            mute_audio: false,
+            spell_check: false,
+            load_on_demand: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceConfig {
     pub id: String,
@@ -288,6 +315,8 @@ pub struct ServiceConfig {
     pub notification_color: NotificationColor,
     #[serde(default, skip_serializing_if = "DiscordIndicator::is_default")]
     pub discord_indicator: DiscordIndicator,
+    #[serde(flatten)]
+    pub web: WebPreferences,
 }
 impl ServiceConfig {
     pub fn supports_notifications(&self) -> bool {
@@ -349,6 +378,9 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
         }
     }
     for service in services {
+        if !(50..=300).contains(&service.web.zoom_percent) {
+            return Err("Choose a zoom level between 50% and 300%.".into());
+        }
         if service.provider != ProviderId::Discord {
             service.discord_indicator = DiscordIndicator::default();
         }
@@ -418,20 +450,36 @@ mod tests {
     #[test]
     fn custom_web_apps_require_https_and_isolate_their_origin_and_profile() {
         let provider = ProviderId::CustomWeb;
-        let base = provider.validate_url("https://nas.internal:8443/chat").unwrap();
+        let base = provider
+            .validate_url("https://nas.internal:8443/chat")
+            .unwrap();
         assert_eq!(base, "https://nas.internal:8443/chat/");
         assert!(provider.allows(&base, &Url::parse("https://nas.internal:8443/a").unwrap()));
-        for target in ["https://nas.internal/", "https://other.internal:8443/", "http://nas.internal:8443/", "file:///test"] {
+        for target in [
+            "https://nas.internal/",
+            "https://other.internal:8443/",
+            "http://nas.internal:8443/",
+            "file:///test",
+        ] {
             assert!(!provider.allows(&base, &Url::parse(target).unwrap()));
         }
-        for address in ["http://nas.internal", "https://user:pass@nas.internal", "https://nas.internal/?key=private", "https://tauri.localhost", "https://ipc.localhost./", "tauri://localhost"] {
+        for address in [
+            "http://nas.internal",
+            "https://user:pass@nas.internal",
+            "https://nas.internal/?key=private",
+            "https://tauri.localhost",
+            "https://ipc.localhost./",
+            "tauri://localhost",
+        ] {
             assert!(provider.validate_url(address).is_err());
         }
         let mut service = profile_service("custom");
         service.provider = provider;
         service.url = base;
         assert!(normalize_services(std::slice::from_mut(&mut service)).is_ok());
-        assert!(service.profile_directory(std::path::Path::new("root")).is_some());
+        assert!(service
+            .profile_directory(std::path::Path::new("root"))
+            .is_some());
         assert!(!service.supports_unread());
         service.id = "chatplus".into();
         assert!(normalize_services(std::slice::from_mut(&mut service)).is_err());
@@ -446,7 +494,33 @@ mod tests {
             notifications: false,
             notification_color: NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         }
+    }
+    #[test]
+    fn service_zoom_survives_restart_and_old_profiles_gain_neutral_defaults() {
+        let mut saved = serde_json::to_value(profile_service("first")).unwrap();
+        for key in [
+            "zoomPercent",
+            "hideUnread",
+            "loadOnDemand",
+            "blockExternalLinks",
+            "muteAudio",
+            "spellCheck",
+        ] {
+            saved.as_object_mut().unwrap().remove(key);
+        }
+        let mut first: ServiceConfig = serde_json::from_value(saved).unwrap();
+        assert_eq!(first.web, WebPreferences::default());
+        let mut second = profile_service("second");
+        second.web.zoom_percent = 130;
+        let mut services = vec![first.clone(), second];
+        normalize_services(&mut services).unwrap();
+        let reread: Vec<ServiceConfig> =
+            serde_json::from_value(serde_json::to_value(&services).unwrap()).unwrap();
+        assert_eq!(reread, services);
+        first.web.zoom_percent = 301;
+        assert!(normalize_services(std::slice::from_mut(&mut first)).is_err());
     }
     #[test]
     fn notification_colors_default_and_round_trip() {
@@ -606,6 +680,7 @@ mod tests {
             notifications: true,
             notification_color: NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         };
         assert!(normalize_services(&mut [service.clone(), service.clone()]).is_err());
         for id in ["../profile", "x/y", "x\\y", "", "."] {
@@ -816,6 +891,7 @@ mod tests {
             notifications: true,
             notification_color: NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         };
         let mut work = personal.clone();
         work.id = "discord-work".into();
@@ -1102,6 +1178,7 @@ mod tests {
                 notifications: id == "company",
                 notification_color: NotificationColor::Auto,
                 discord_indicator: Default::default(),
+                web: Default::default(),
             })
             .collect();
         normalize_services(&mut services).unwrap();

@@ -54,7 +54,12 @@ function normalizedServiceUrl(service: ServiceConfig): string {
   }
   if (service.provider === "custom-web") {
     const url = new URL(value);
-    if (url.protocol !== "https:" || ["tauri.localhost", "ipc.localhost", "asset.localhost"].includes(url.hostname.replace(/\.$/, "")))
+    if (
+      url.protocol !== "https:" ||
+      ["tauri.localhost", "ipc.localhost", "asset.localhost"].includes(
+        url.hostname.replace(/\.$/, ""),
+      )
+    )
       throw new Error(t("services.customHttps"));
   }
   if (service.provider === "slack") {
@@ -610,7 +615,8 @@ export function serviceEditor(
       radios.set(id, radio);
       const name = document.createElement("span");
       name.className = "service-provider-choice-name";
-      name.textContent = id === "custom-web" ? t("services.customWeb") : definition.name;
+      name.textContent =
+        id === "custom-web" ? t("services.customWeb") : definition.name;
       label.append(radio, providerIcon(id), name);
       if (definition.experimental) {
         const badge = document.createElement("span");
@@ -684,6 +690,17 @@ export function serviceEditor(
       url.setCustomValidity("");
       updateNotifications();
     });
+    const zoom = document.createElement("input");
+    zoom.type = "number";
+    zoom.min = "50";
+    zoom.max = "300";
+    zoom.step = "1";
+    zoom.required = true;
+    zoom.value = String(draft.zoomPercent ?? 100);
+    zoom.addEventListener("input", () => {
+      draft.zoomPercent = Number(zoom.value);
+    });
+    field("zoom", t("services.zoomPercent"), zoom);
     const indicator = document.createElement("select");
     for (const [value, key] of [
       ["direct-messages", "services.discordDirect"],
@@ -708,11 +725,21 @@ export function serviceEditor(
     );
     const options = document.createElement("div");
     options.className = "service-dialog-options";
-    const toggle = (key: "enabled" | "notifications", text: string) => {
+    const toggle = (
+      key:
+        | "enabled"
+        | "notifications"
+        | "blockExternalLinks"
+        | "hideUnread"
+        | "muteAudio"
+        | "spellCheck"
+        | "loadOnDemand",
+      text: string,
+    ) => {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.id = `service-dialog-${key}`;
-      checkbox.checked = draft[key];
+      checkbox.checked = draft[key] ?? false;
       const label = document.createElement("label");
       label.className = "toggle";
       label.htmlFor = checkbox.id;
@@ -732,6 +759,21 @@ export function serviceEditor(
     notificationHelp.id = "service-dialog-notification-help";
     notificationToggle.setAttribute("aria-describedby", notificationHelp.id);
     options.append(notificationHelp);
+    const blockLinks = toggle(
+      "blockExternalLinks",
+      t("services.blockExternal"),
+    );
+    const onDemand = toggle("loadOnDemand", t("services.onDemand"));
+    const hideUnread = toggle("hideUnread", t("services.hideUnread"));
+    const userAgent =
+      typeof navigator !== "undefined" ? navigator.userAgent : "";
+    const spellCheck =
+      /Linux/i.test(userAgent) && draft.id !== "chatplus"
+        ? toggle("spellCheck", t("services.spellCheck"))
+        : null;
+    const muteAudio = /Windows|Linux/i.test(userAgent)
+      ? toggle("muteAudio", t("services.muteAudio"))
+      : null;
     content.append(options);
     const colorField = document.createElement("fieldset");
     colorField.className = "service-color-field";
@@ -871,6 +913,33 @@ export function serviceEditor(
       colorHelp,
     );
     content.append(colorField);
+    const resetOptions = document.createElement("button");
+    resetOptions.type = "button";
+    resetOptions.className = "secondary";
+    resetOptions.id = "service-dialog-reset";
+    resetOptions.textContent = t("services.resetOptions");
+    resetOptions.addEventListener("click", () => {
+      draft.zoomPercent = 100;
+      zoom.value = "100";
+      draft.loadOnDemand = draft.hideUnread = draft.blockExternalLinks = false;
+      onDemand.checked = hideUnread.checked = blockLinks.checked = false;
+      if (muteAudio) {
+        draft.muteAudio = false;
+        muteAudio.checked = false;
+      }
+      if (spellCheck) {
+        draft.spellCheck = false;
+        spellCheck.checked = false;
+      }
+      draft.notifications = supportsNotifications(draft);
+      draft.notificationColor = "auto";
+      draft.discordIndicator = "direct-messages";
+      for (const option of indicator.querySelectorAll("option")) {
+        option.selected = option.value === "direct-messages";
+      }
+      updateProvider();
+    });
+    content.append(resetOptions);
     const experimentalHelp = document.createElement("small");
     experimentalHelp.className = "service-dialog-provider-help";
     experimentalHelp.textContent = t("services.ssoHelp");
@@ -927,6 +996,11 @@ export function serviceEditor(
         (synology ? "https://nas.example.com:5001" : "https://example.com/");
       url.setCustomValidity("");
       indicatorField.hidden = draft.provider !== "discord";
+      hideUnread.parentElement!.hidden = [
+        "discord",
+        "custom-web",
+        "slack",
+      ].includes(draft.provider);
       updateNotifications();
       experimentalHelp.hidden = !definition.experimental;
       experimentalHelp.textContent = t(
@@ -963,6 +1037,16 @@ export function serviceEditor(
         normalizedServiceUrl(draft);
       } catch (invalid) {
         url.setCustomValidity((invalid as Error).message);
+      }
+      if (
+        draft.zoomPercent !== undefined &&
+        (!Number.isInteger(draft.zoomPercent) ||
+          draft.zoomPercent < 50 ||
+          draft.zoomPercent > 300)
+      ) {
+        error.textContent = t("services.zoomPercent");
+        zoom.focus();
+        return;
       }
       if (!form.reportValidity()) return;
       let next: ServiceConfig = { ...draft, name: nameInput.value.trim() };
@@ -1007,6 +1091,30 @@ export function serviceEditor(
             draft.notifications === opening.notifications
               ? current.notifications
               : draft.notifications,
+          zoomPercent:
+            draft.zoomPercent === opening.zoomPercent
+              ? current.zoomPercent
+              : draft.zoomPercent,
+          blockExternalLinks:
+            draft.blockExternalLinks === opening.blockExternalLinks
+              ? current.blockExternalLinks
+              : draft.blockExternalLinks,
+          hideUnread:
+            draft.hideUnread === opening.hideUnread
+              ? current.hideUnread
+              : draft.hideUnread,
+          loadOnDemand:
+            draft.loadOnDemand === opening.loadOnDemand
+              ? current.loadOnDemand
+              : draft.loadOnDemand,
+          spellCheck:
+            draft.spellCheck === opening.spellCheck
+              ? current.spellCheck
+              : draft.spellCheck,
+          muteAudio:
+            draft.muteAudio === opening.muteAudio
+              ? current.muteAudio
+              : draft.muteAudio,
           discordIndicator:
             draft.discordIndicator === opening.discordIndicator
               ? current.discordIndicator
