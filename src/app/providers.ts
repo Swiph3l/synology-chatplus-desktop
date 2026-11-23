@@ -27,6 +27,12 @@ export interface ServiceConfig {
   enabled: boolean;
   notifications: boolean;
   notificationColor?: NotificationColor;
+  zoomPercent?: number;
+  blockExternalLinks?: boolean;
+  hideUnread?: boolean;
+  muteAudio?: boolean;
+  spellCheck?: boolean;
+  loadOnDemand?: boolean;
   discordIndicator?:
     "direct-messages" | "direct-messages-and-mentions" | "all" | "disabled";
 }
@@ -62,7 +68,7 @@ export const providers = {
   "custom-web": {
     name: "Custom web app",
     icon: "Web",
-    experimental: false,
+    experimental: true,
     notifications: true,
     urlMode: "server",
     urlLabel: "HTTPS address",

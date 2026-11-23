@@ -275,6 +275,7 @@ mod tests {
             notifications: true,
             notification_color: NotificationColor::Custom("#12abef".into()),
             discord_indicator: Default::default(),
+            web: Default::default(),
         }
     }
     #[test]

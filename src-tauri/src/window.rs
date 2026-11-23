@@ -321,6 +321,7 @@ mod tests {
                     notifications: true,
                     notification_color: crate::providers::NotificationColor::Auto,
                     discord_indicator: Default::default(),
+                    web: Default::default(),
                 })
                 .collect();
             for active in ["origin", "selected"] {

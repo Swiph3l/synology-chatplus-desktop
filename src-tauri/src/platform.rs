@@ -75,7 +75,9 @@ pub fn prompt_sound(theme: &crate::state::Theme) {
 #[path = "webview_recovery.rs"]
 mod recovery;
 #[cfg(windows)]
-pub(crate) use recovery::{connectivity_returned, observe_connection, Sessions as RecoverySessions};
+pub(crate) use recovery::{
+    connectivity_returned, observe_connection, Sessions as RecoverySessions,
+};
 
 #[cfg(not(windows))]
 pub(crate) fn observe_connection(
@@ -85,6 +87,47 @@ pub(crate) fn observe_connection(
     _: &crate::services::LoadTicket,
     _: &url::Url,
 ) -> tauri::Result<()> {
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn mute_audio(app: &tauri::AppHandle, view: &tauri::Webview, mute: bool) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows::core::Interface;
+    let app = app.clone();
+    view.with_webview(move |platform| unsafe {
+        let result = platform
+            .controller()
+            .CoreWebView2()
+            .and_then(|core| core.cast::<ICoreWebView2_8>())
+            .and_then(|core| core.SetIsMuted(mute));
+        if result.is_err() {
+            crate::shell::report(&app, "Could not change service audio.".into());
+        }
+    })
+    .map_err(|_| "Could not change service audio.".into())
+}
+
+#[cfg(target_os = "linux")]
+pub fn mute_audio(_: &tauri::AppHandle, view: &tauri::Webview, mute: bool) -> Result<(), String> {
+    use webkit2gtk::WebViewExt;
+    view.with_webview(move |webview| webview.inner().set_is_muted(mute))
+        .map_err(|_| "Could not change service audio.".into())
+}
+
+#[cfg(target_os = "linux")]
+pub fn spell_check(view: &tauri::Webview, enabled: bool) -> Result<(), String> {
+    use webkit2gtk::{WebContextExt, WebViewExt};
+    view.with_webview(move |webview| {
+        if let Some(context) = webview.inner().context() {
+            context.set_spell_checking_enabled(enabled);
+        }
+    })
+    .map_err(|_| "Could not change service spell checking.".into())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn mute_audio(_: &tauri::AppHandle, _: &tauri::Webview, _: bool) -> Result<(), String> {
     Ok(())
 }
 
@@ -122,7 +165,6 @@ pub fn page_finished(app: &tauri::AppHandle, view: &tauri::Webview, service_id: 
     let _ = (app, view, service_id);
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub fn profile_identifier(identifier: &str, service_id: &str) -> [u8; 16] {
     // Swiph3l: Stable FNV-1a 128-bit identifiers avoid Rust's intentionally
     // unspecified DefaultHasher and keep WKWebView profiles across upgrades.

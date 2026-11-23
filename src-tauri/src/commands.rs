@@ -191,8 +191,10 @@ pub async fn toggle_do_not_disturb(
 ) -> Result<bool, String> {
     local_view(&window, &["main"])?;
     Ok(crate::services::change_notification_policy(
-        &app, crate::notification_center::PolicyChange::ToggleDoNotDisturb,
-    )?.do_not_disturb)
+        &app,
+        crate::notification_center::PolicyChange::ToggleDoNotDisturb,
+    )?
+    .do_not_disturb)
 }
 #[tauri::command]
 pub async fn get_notification_permission(
@@ -563,9 +565,7 @@ pub fn get_service_connections(
 }
 
 #[tauri::command]
-pub fn network_restored(
-    window: tauri::Webview,
-) -> Result<(), String> {
+pub fn network_restored(window: tauri::Webview) -> Result<(), String> {
     local_view(&window, &["main"])?;
     #[cfg(windows)]
     crate::platform::connectivity_returned(window.app_handle());
@@ -668,6 +668,7 @@ pub fn get_providers(
         ProviderId::SynologyChatplus,
         ProviderId::SynologyChat,
         ProviderId::Slack,
+        ProviderId::CustomWeb,
         ProviderId::Discord,
         ProviderId::Mattermost,
         ProviderId::Whatsapp,
@@ -697,6 +698,7 @@ mod permission_tests {
                     notifications: false,
                     notification_color: NotificationColor::Auto,
                     discord_indicator: Default::default(),
+                    web: Default::default(),
                 })
                 .collect(),
             ..Settings::default()
@@ -743,7 +745,6 @@ mod permission_tests {
         }
     }
 
-        ProviderId::CustomWeb,
     #[test]
     fn permission_outcomes_are_closed_metadata_and_unknown_values_are_unavailable() {
         for (input, expected, reason) in [

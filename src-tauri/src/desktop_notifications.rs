@@ -506,7 +506,9 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     }
     let presentation = crate::notification_presentation::prepare(
         Some(config),
-        service_policy.and_then(|policy| policy.preview.as_ref()).unwrap_or(&settings.notification_preview),
+        service_policy
+            .and_then(|policy| policy.preview.as_ref())
+            .unwrap_or(&settings.notification_preview),
         title,
         body,
         &settings.language,
@@ -514,7 +516,9 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     let result = show(
         app,
         &presentation,
-        settings.notification_sound && service_policy.is_none_or(|policy| policy.sound) && !provider_silent,
+        settings.notification_sound
+            && service_policy.is_none_or(|policy| policy.sound)
+            && !provider_silent,
         Some(config),
         Some(ToastEvent {
             identity,
@@ -902,6 +906,7 @@ mod tests {
                 notifications: true,
                 notification_color: Default::default(),
                 discord_indicator: Default::default(),
+                web: Default::default(),
             },
             bridge_id,
             arrival_generation: 19,

@@ -232,6 +232,7 @@ mod tests {
             notifications: true,
             notification_color: NotificationColor::Auto,
             discord_indicator: Default::default(),
+            web: Default::default(),
         }
     }
     #[test]
@@ -290,6 +291,7 @@ mod tests {
                 notifications: false,
                 notification_color: NotificationColor::Auto,
                 discord_indicator: Default::default(),
+                web: Default::default(),
             };
             assert_eq!(
                 capabilities(&service),
@@ -334,6 +336,7 @@ mod tests {
                 notifications: true,
                 notification_color: NotificationColor::Auto,
                 discord_indicator: Default::default(),
+                web: Default::default(),
             };
             assert_eq!(
                 capabilities(&service),
