@@ -73,7 +73,14 @@ impl LoadTicket {
 
 struct StartupLoad {
     ticket: LoadTicket,
-    finished: bool,
+    document: Document,
+}
+
+#[derive(PartialEq, Eq)]
+enum Document {
+    Loading,
+    Finished,
+    CreationFailed,
 }
 
 #[derive(Default)]
@@ -108,7 +115,7 @@ impl Startup {
             service.id.clone(),
             StartupLoad {
                 ticket: ticket.clone(),
-                finished: false,
+                document: Document::Loading,
             },
         );
         ticket
@@ -117,12 +124,26 @@ impl Startup {
     fn loaded(&mut self, ticket: &LoadTicket, finished: bool) -> bool {
         if let Some(load) = self.loads.get_mut(&ticket.identity.id) {
             // Swiph3l: A closed/reconfigured view may still deliver its old load callback.
-            if load.ticket.generation == ticket.generation {
-                load.finished = finished;
+            if load.document != Document::CreationFailed
+                && load.ticket.generation == ticket.generation
+            {
+                load.document = if finished {
+                    Document::Finished
+                } else {
+                    Document::Loading
+                };
                 return true;
             }
         }
         false
+    }
+
+    fn creation_failed(&mut self, ticket: &LoadTicket) {
+        if let Some(load) = self.loads.get_mut(&ticket.identity.id) {
+            if load.ticket.generation == ticket.generation {
+                load.document = Document::CreationFailed;
+            }
+        }
     }
 
     fn retire(&mut self, id: &str) {
@@ -164,7 +185,11 @@ impl Startup {
     }
 
     fn current(&self, ticket: &LoadTicket) -> bool {
-        !self.stopping && self.owns(ticket)
+        !self.stopping
+            && self.loads.get(&ticket.identity.id).is_some_and(|load| {
+                load.document != Document::CreationFailed
+                    && load.ticket.generation == ticket.generation
+            })
     }
 
     fn owns(&self, ticket: &LoadTicket) -> bool {
@@ -190,10 +215,9 @@ impl Startup {
             return Duration::ZERO;
         };
         let elapsed = now.saturating_duration_since(ticket.started);
-        let limit = if load.finished {
-            STARTUP_GAP
-        } else {
-            STARTUP_LOAD_LIMIT
+        let limit = match load.document {
+            Document::Finished | Document::CreationFailed => STARTUP_GAP,
+            Document::Loading => STARTUP_LOAD_LIMIT,
         };
         limit.saturating_sub(elapsed)
     }
@@ -326,7 +350,7 @@ fn run_startup(app: &AppHandle, mut previous: Option<LoadTicket>) {
                 .unwrap_or_else(|error| error.into_inner());
             startup.release(&ticket);
             if created.is_err() {
-                startup.loaded(&ticket, true);
+                startup.creation_failed(&ticket);
             }
             let requested = startup.presentation.as_ref() == Some(&ticket.identity);
             if requested {
@@ -480,8 +504,11 @@ pub(crate) fn load_status(app: &AppHandle, service: &ServiceConfig) -> &'static 
         .get(&service.id)
         .filter(|load| load.ticket.identity == SessionIdentity::from(service))
     {
-        Some(load) if load.finished => "document load finished",
-        Some(_) => "document loading",
+        Some(load) => match load.document {
+            Document::Finished => "document load finished",
+            Document::Loading => "document loading",
+            Document::CreationFailed => "creation failed",
+        },
         None => "unknown",
     }
 }
@@ -490,12 +517,16 @@ pub fn show(app: &AppHandle) -> Result<(), String> {
 }
 pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
     let settings = state::current(app);
-    let service = settings.active().ok_or_else(|| crate::i18n::t(app, "errors.openService"))?;
+    let service = settings
+        .active()
+        .ok_or_else(|| crate::i18n::t(app, "errors.openService"))?;
     if let Some(view) = app.get_webview(&label(&service.id)) {
         if reserved(app, &service.id) {
             return Ok(());
         }
-        return view.reload().map_err(|_| crate::i18n::t(app, "errors.reload"));
+        return view
+            .reload()
+            .map_err(|_| crate::i18n::t(app, "errors.reload"));
     }
     activate(app, &service.id)
 }
@@ -516,7 +547,8 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
         .unwrap_or_else(|error| error.into_inner())
         .defer_presentation(&service);
     let session_label = label(&service.id);
-    let failed = !deferred && app.get_webview(&session_label).is_none() && create(app, &service).is_err();
+    let failed =
+        !deferred && app.get_webview(&session_label).is_none() && create(app, &service).is_err();
     if failed {
         // Keep the shell usable, including on the very first selected view.
         // Hide the previous account before showing this account's failure.
@@ -926,6 +958,23 @@ mod removal_tests {
     }
 
     #[test]
+    fn late_callbacks_from_failed_creation_cannot_revive_it_or_fail_its_replacement() {
+        let settings = settings();
+        let now = Instant::now();
+        let service = &settings.services[0];
+        let mut startup = Startup::default();
+        let failed = startup.register(service, now);
+        startup.creation_failed(&failed);
+        assert!(!startup.current(&failed));
+        assert!(!startup.loaded(&failed, true));
+        assert_eq!(startup.remaining(&failed, &settings, now), STARTUP_GAP);
+        let replacement = startup.register(service, now);
+        startup.creation_failed(&failed);
+        assert!(startup.current(&replacement));
+        assert!(startup.loaded(&replacement, true));
+    }
+
+    #[test]
     fn a_failed_start_is_not_retried_in_a_hot_loop_but_a_later_reconciliation_can_retry() {
         let settings = settings();
         let mut startup = Startup::default();
@@ -1308,7 +1357,7 @@ fn create(app: &AppHandle, service: &ServiceConfig) -> Result<LoadTicket, String
             .1
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .loaded(&ticket, true);
+            .creation_failed(&ticket);
         lifecycle.2.notify_all();
         return Err(error);
     }
