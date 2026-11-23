@@ -78,7 +78,7 @@ body.services-page {
   max-width: none;
   height: 100dvh;
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width, 56px) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) 30px;
 }
 .services-page main[aria-busy="true"] > p {
@@ -248,6 +248,129 @@ body.services-page {
   display: block;
   width: 22px;
   height: 22px;
+}
+.service-rail.expanded {
+  align-items: stretch;
+}
+.expanded .rail-brand,
+.expanded .rail-services button,
+.expanded .rail-actions button {
+  width: 100%;
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 3px 8px;
+  text-align: left;
+}
+.expanded .rail-services,
+.expanded .rail-actions {
+  width: 100%;
+  align-items: stretch;
+}
+.expanded .rail-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 2px;
+}
+.expanded .rail-actions button {
+  height: auto;
+  min-height: 30px;
+  font-size: 12px;
+}
+.sidebar-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.sidebar-controls button,
+.service-rail .rail-group {
+  display: block;
+  width: 100%;
+  min-height: 24px;
+  height: auto;
+  padding: 2px 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+}
+.expanded .rail-group {
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.rail-group[aria-expanded="true"]::before {
+  content: "▾ ";
+}
+.rail-group[aria-expanded="false"]::before {
+  content: "▸ ";
+}
+.rail-custom-icon {
+  min-width: 24px;
+  text-align: center;
+}
+.rail-service-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-right: 10px;
+}
+.rail-service-label small,
+.switch-results small {
+  margin-top: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sidebar-panel {
+  position: relative;
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  padding: 12px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--surface-subtle);
+  overflow-y: auto;
+}
+.sidebar-panel h2 {
+  margin: 3px 28px 14px 0;
+}
+.sidebar-panel label {
+  margin-bottom: 10px;
+}
+.sidebar-panel label :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  margin-top: 4px;
+}
+.sidebar-panel .sidebar-dismiss {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  padding: 2px 8px;
+  background: transparent;
+  color: inherit;
+}
+.sidebar-panel form > button {
+  margin-top: 8px;
+}
+.switch-results {
+  display: grid;
+  margin-top: 8px;
+  gap: 2px;
+}
+.switch-results button {
+  text-align: left;
+  overflow-wrap: anywhere;
+  background: transparent;
+  color: inherit;
+  padding: 5px;
+}
+.switch-results button:hover,
+.switch-results button:focus-visible {
+  background: var(--selection);
 }
 .rail-unread-marker {
   position: absolute;

@@ -218,8 +218,10 @@ test("service rail filters disabled services, routes activation and keeps unread
   };
   runInNewContext(result.outputFiles[0].text, context);
   await context.railUi.renderServices();
-  let buttons = [...document.querySelectorAll(".service-rail button")];
-  assert.equal(buttons.length, 4);
+  let buttons = [
+    ...document.querySelectorAll(".rail-services button[data-service]"),
+  ];
+  assert.equal(buttons.length, 2);
   assert.equal(buttons[0].getAttribute("aria-pressed"), "true");
   assert.match(buttons[1].title, /Experimental/);
   assert.equal(
@@ -235,7 +237,7 @@ test("service rail filters disabled services, routes activation and keeps unread
   assert.match(buttons[1].title, /Slack/);
   assert.deepEqual(
     [...document.querySelectorAll(".rail-actions button")].map((x) => x.title),
-    ["Add service", "Settings"],
+    ["Quick Switch", "Notification Center", "Add service", "Settings"],
   );
   buttons[1].dispatchEvent(new window.Event("click"));
   await new Promise((resolve) => setImmediate(resolve));
@@ -252,7 +254,9 @@ test("service rail filters disabled services, routes activation and keeps unread
   events.get("services-changed")({
     payload: { ...settings, activeService: "b" },
   });
-  buttons = [...document.querySelectorAll(".service-rail button")];
+  buttons = [
+    ...document.querySelectorAll(".rail-services button[data-service]"),
+  ];
   assert.ok(buttons[0].classList.contains("has-unread"));
   assert.match(buttons[0].getAttribute("aria-label"), /unread messages/);
   assert.equal(buttons[1].getAttribute("aria-pressed"), "true");
@@ -308,6 +312,11 @@ async function contextFixture() {
       if (command === "show_service_context_menu") {
         if (fail) throw new Error("Fixture failure");
         await new Promise((resolve) => pending.push(resolve));
+      }
+      if (command === "save_sidebar") {
+        settings.sidebar = JSON.parse(JSON.stringify(args.sidebar));
+        events.get("services-changed")({ payload: settings });
+        return settings;
       }
     },
     nativeListen: async (event, callback) => {
@@ -875,6 +884,44 @@ async function reorderFixture({ previewOverflow = 0 } = {}) {
   };
 }
 
+test("dragging across an expanded filtered sidebar changes only visible slots", async () => {
+  const f = await reorderFixture();
+  const config = structuredClone(f.saved());
+  config.sidebar = {
+    expanded: true,
+    width: 240,
+    unreadOnly: false,
+    workspace: "Work",
+    collapsed: [],
+    shortcut: "primary-k",
+    entries: Object.fromEntries(
+      ["first", "third"].map((id) => [
+        id,
+        { workspace: "Work", group: "", icon: "", pinned: false },
+      ]),
+    ),
+  };
+  f.emit(config);
+  const list = f.document.querySelector(".rail-services");
+  list.getBoundingClientRect = () => ({
+    top: 60,
+    bottom: 198,
+    left: 5,
+    right: 233,
+  });
+  f.dispatch(f.button("first"), "pointerdown", { clientX: 160 });
+  f.advance(1000);
+  f.dispatch(f.window, "pointermove", { clientX: 190, clientY: 190 });
+  f.dispatch(f.window, "pointerup", { clientX: 190, clientY: 190 });
+  await f.flush();
+  assert.deepEqual(Array.from(f.reorderCalls()[0].args.ids), [
+    "third",
+    "second",
+    "first",
+  ]);
+  assert.equal(f.activationCalls().length, 0);
+});
+
 test("rail quick clicks activate while hold/drop reorders enabled slots without activation", async () => {
   const f = await reorderFixture();
   const first = f.button("first");
@@ -1240,4 +1287,123 @@ test("Discord sidebar presents guild mentions separately from messages and prese
   assert.equal(marker.dataset.activity, "muted");
   assert.equal(button.classList.contains("has-direct-mentions"), false);
   assert.doesNotMatch(button.title, /mentions/);
+});
+
+test("organization, resize, collapse and filters affect only the saved rail projection", async () => {
+  const f = await contextFixture();
+  f.button("expand").click();
+  await f.flush();
+  assert.equal(f.settings.sidebar.expanded, true);
+  f.button("sidebar:organize").click();
+  const form = f.document.querySelector(".sidebar-panel form");
+  const [workspace, group, icon] = form.querySelectorAll("input[type=text]");
+  workspace.value = "Development";
+  group.value = "NAS";
+  icon.value = "🟢";
+  const width = form.querySelector("input[type=range]");
+  width.value = "280";
+  f.dispatch(width, "input");
+  assert.match(
+    f.document.getElementById("app").style.getPropertyValue("--sidebar-width"),
+    /280px/,
+  );
+  f.dispatch(form, "submit");
+  await f.flush();
+  assert.equal(f.settings.sidebar.width, 280);
+  assert.equal(
+    f.button("first").querySelector(".rail-custom-icon").textContent,
+    "🟢",
+  );
+  assert.equal(f.button("group:NAS").getAttribute("aria-expanded"), "true");
+  f.button("group:NAS").click();
+  await f.flush();
+  assert.equal(f.button("first"), null);
+  assert.equal(f.settings.activeService, "first");
+  f.events.get("service-unread")({
+    payload: {
+      revision: 1,
+      services: { first: { hasUnread: true } },
+      aggregate: { hasUnread: true },
+    },
+  });
+  f.button("filter").click();
+  await f.flush();
+  assert.equal(f.button("second"), null);
+  f.button("group:NAS").click();
+  await f.flush();
+  assert.equal(f.button("first").classList.contains("has-unread"), true);
+  assert.equal(
+    f.calls.some((c) =>
+      [
+        "activate_service",
+        "reload_active_service",
+        "mark_service_read",
+      ].includes(c.command),
+    ),
+    false,
+  );
+});
+
+test("Quick Switch keyboard search reaches collapsed services, workspaces and actions without clearing unread", async () => {
+  const f = await contextFixture();
+  f.events.get("service-unread")({
+    payload: {
+      revision: 1,
+      services: { second: { hasUnread: true } },
+      aggregate: { hasUnread: true },
+    },
+  });
+  f.events.get("quick-switch")({});
+  const search = f.document.querySelector(".sidebar-panel input[type=search]");
+  assert.equal(f.document.activeElement, search);
+  const find = (text) => {
+    search.value = text;
+    f.dispatch(search, "input");
+  };
+  find("unread");
+  assert(f.document.querySelector('[data-choice="service:second"]'));
+  assert(f.document.querySelector('[data-choice="next"]'));
+  find("https");
+  assert.equal(f.document.querySelectorAll(".switch-results button").length, 0);
+  find("Second service");
+  f.dispatch(search, "keydown", { key: "Enter" });
+  await f.flush();
+  assert.equal(f.document.querySelector(".sidebar-panel"), null);
+  assert.deepEqual(
+    f.calls
+      .filter((c) => c.command === "activate_service")
+      .map((c) => c.args.id),
+    ["second"],
+  );
+  assert.equal(f.button("second").classList.contains("has-unread"), true);
+  for (const [key, command] of [
+    ["reload", "reload_active_service"],
+    ["center", "open_settings"],
+    ["dnd", "toggle_do_not_disturb"],
+  ]) {
+    f.button("sidebar:quick").click();
+    f.document.querySelector(`[data-choice="${key}"]`).click();
+    await f.flush();
+    assert.equal(f.calls.at(-1).command, command);
+  }
+  f.button("sidebar:quick").click();
+  f.dispatch(f.document.activeElement, "keydown", { key: "Escape" });
+  assert.equal(f.document.activeElement, f.button("sidebar:quick"));
+});
+
+test("arrow navigation and connection events leave selection and service nodes intact", async () => {
+  const f = await contextFixture();
+  f.button("first").focus();
+  f.dispatch(f.button("first"), "keydown", { key: "ArrowDown" });
+  const button = f.button("second");
+  assert.equal(f.document.activeElement, button);
+  f.events.get("service-connection-changed")({
+    payload: { id: "second", connection: "error" },
+  });
+  assert.equal(f.button("second"), button);
+  assert.match(button.title, /Error/);
+  assert.equal(
+    f.calls.filter((c) => c.command === "activate_service").length,
+    0,
+  );
 });

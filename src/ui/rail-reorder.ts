@@ -1,7 +1,6 @@
 const HOLD_MS = 1000;
-const RAIL_WIDTH = 56;
 
-// Swiph3l: Native provider views begin at x=56; keep the entire gesture in the rail.
+// The measured list changes with the sidebar width and the host DPI.
 export function bindRailReorder(
   list: HTMLElement,
   options: {
@@ -10,7 +9,10 @@ export function bindRailReorder(
     busy: () => boolean;
   },
 ) {
-  const buttons = [...list.querySelectorAll<HTMLButtonElement>("button")];
+  const buttons = [
+    ...list.querySelectorAll<HTMLButtonElement>("button[data-service]"),
+  ];
+  let peers = buttons;
   const marker = document.createElement("span");
   marker.className = "rail-drop-marker";
   marker.setAttribute("aria-hidden", "true");
@@ -38,10 +40,12 @@ export function bindRailReorder(
   let hold: number | undefined;
   let scroll: number | undefined;
   let suppressed: string | undefined;
-  const ids = () => buttons.map((button) => button.dataset.railKey!);
+  const ids = () => peers.map((button) => button.dataset.railKey!);
   const inside = (x: number, y: number) => {
     const rect = list.getBoundingClientRect();
-    return x >= 0 && x < RAIL_WIDTH && y >= rect.top && y <= rect.bottom;
+    return (
+      x >= rect.left && x < rect.right && y >= rect.top && y <= rect.bottom
+    );
   };
   const clearMarker = () => {
     marker.hidden = true;
@@ -62,7 +66,7 @@ export function bindRailReorder(
       "--rail-drag-offset",
       `${top - naturalTop}px`,
     );
-    const remaining = buttons.filter((button) => button !== gesture!.button);
+    const remaining = peers.filter((button) => button !== gesture!.button);
     gesture.index = remaining.findIndex((button) => {
       const rect = button.getBoundingClientRect();
       return gesture!.y < (rect.top + rect.bottom) / 2;
@@ -174,6 +178,10 @@ export function bindRailReorder(
       )
         return;
       finish(false);
+      peers = buttons.filter(
+        (peer) => peer.dataset.bucket === button.dataset.bucket,
+      );
+      if (peers.length < 2) return;
       suppressed = undefined;
       const rect = button.getBoundingClientRect();
       gesture = {
@@ -191,7 +199,7 @@ export function bindRailReorder(
         scrollTop: list.scrollTop,
         maxScroll: Math.max(0, list.scrollHeight - list.clientHeight),
         armed: false,
-        index: buttons.indexOf(button),
+        index: peers.indexOf(button),
       };
       try {
         button.setPointerCapture?.(event.pointerId);

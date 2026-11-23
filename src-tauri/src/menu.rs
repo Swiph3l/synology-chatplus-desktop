@@ -15,6 +15,7 @@ use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Open,
+    QuickSwitch,
     Settings,
     Reload,
     Quit,
@@ -45,6 +46,7 @@ impl Action {
     pub fn id(self) -> &'static str {
         match self {
             Self::Open => "file.open",
+            Self::QuickSwitch => "file.quick-switch",
             Self::Settings => "file.settings",
             Self::Reload => "file.reload",
             Self::Quit => "file.quit",
@@ -75,6 +77,7 @@ impl Action {
     pub fn all() -> Vec<Self> {
         vec![
             Self::Open,
+            Self::QuickSwitch,
             Self::Settings,
             Self::Reload,
             Self::Quit,
@@ -108,6 +111,7 @@ impl Action {
 }
 #[derive(Default)]
 pub struct MenuState {
+    quick_switch: Mutex<Option<(MenuItem<tauri::Wry>, crate::sidebar::Shortcut)>>,
     themes: Mutex<Vec<(Theme, CheckMenuItem<tauri::Wry>)>>,
     labels: Mutex<Vec<(String, MenuItem<tauri::Wry>)>>,
     submenus: Mutex<Vec<(String, Submenu<tauri::Wry>)>>,
@@ -505,6 +509,17 @@ pub fn refresh(app: &AppHandle) {
     if let Some(menu) = app.try_state::<MenuState>() {
         let settings = state::current(app);
         let selected = settings.theme;
+        if let Some((item, applied)) = menu
+            .quick_switch
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            let shortcut = settings.sidebar.shortcut;
+            if *applied != shortcut && item.set_accelerator(shortcut.accelerator()).is_ok() {
+                *applied = shortcut;
+            }
+        }
         for (theme, item) in menu.themes.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             let _ = item.set_checked(*theme == selected);
             let key = match theme {
@@ -539,12 +554,24 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         zoom: Mutex::new(1.),
         ..MenuState::default()
     });
+    let shortcut = state::current(app).sidebar.shortcut;
+    let quick_switch = item(
+        app,
+        Action::QuickSwitch,
+        "Quick Switch",
+        shortcut.accelerator(),
+    )?;
+    *app.state::<MenuState>()
+        .quick_switch
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((quick_switch.clone(), shortcut));
     let file = Submenu::with_items(
         app,
         "File",
         true,
         &[
             &item(app, Action::Open, "Open Chat+", Some("CmdOrCtrl+O"))?,
+            &quick_switch,
             &item(app, Action::Settings, "Settings", Some("CmdOrCtrl+,"))?,
             &item(app, Action::Reload, "Reload Chat+", Some("CmdOrCtrl+R"))?,
             &PredefinedMenuItem::separator(app)?,
@@ -690,6 +717,14 @@ fn content(app: &AppHandle) -> Result<tauri::Window, String> {
 pub fn dispatch(app: &AppHandle, action: Action) -> Result<(), String> {
     match action {
         Action::Open => window::open(app),
+        Action::QuickSwitch => {
+            let shell = app.get_webview("main").ok_or("Open Chat+ first.")?;
+            window::focus(&shell.window()).map_err(|_| "Could not focus Chat+.")?;
+            shell.set_focus().map_err(|_| "Could not focus Chat+.")?;
+            shell
+                .emit_to("main", "quick-switch", ())
+                .map_err(|_| "Could not open Quick Switch.".into())
+        }
         Action::Settings => shell::settings(app).map_err(|_| "Could not open Settings.".into()),
         Action::About => {
             shell::settings_section(app, "about").map_err(|_| "Could not open About.".into())
