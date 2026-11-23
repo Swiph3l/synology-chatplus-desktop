@@ -2,12 +2,14 @@
 
 import ctypes
 from ctypes import wintypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 
@@ -48,10 +50,10 @@ def bounds(window, host):
     return origin.x, origin.y, rect.right, rect.bottom
 
 
-def assert_workspace(host):
+def assert_workspace(host, rail_width=56):
     _, _, width, height = bounds(host, host)
     dpi = user32.GetDpiForWindow(host)
-    rail = (56 * dpi + 48) // 96
+    rail = (rail_width * dpi + 48) // 96
     footer = (30 * dpi + 48) // 96
     expected = (rail, 0, width - rail, height - footer)
     controllers = [
@@ -63,12 +65,49 @@ def assert_workspace(host):
     print(f"Host {width}x{height}, {dpi} DPI, service {expected}")
 
 
-def test_geometry(binary, profile, maximized, tray=False):
+def test_monitor_move(host):
+    monitors = []
+    callback_type = ctypes.WINFUNCTYPE(
+        wintypes.BOOL, wintypes.HANDLE, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM
+    )
+    @callback_type
+    def collect(monitor, _, rect, __):
+        area = rect.contents
+        monitors.append((monitor, area.left, area.top, area.right - area.left, area.bottom - area.top))
+        return True
+    assert user32.EnumDisplayMonitors(None, None, collect, 0)
+    if len(monitors) < 2:
+        print("Multi-monitor move skipped on a single display.")
+        return
+    user32.MonitorFromWindow.restype = wintypes.HANDLE
+    scales = []
+    for monitor, x, y, width, height in monitors:
+        assert user32.SetWindowPos(host, None, x + 12, y + 12, min(width - 24, 1100),
+                                   min(height - 24, 720), 0x14)  # NOZORDER | NOACTIVATE
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            if user32.MonitorFromWindow(host, 2) == monitor:
+                try:
+                    assert_workspace(host)
+                    scales.append(user32.GetDpiForWindow(host))
+                    break
+                except AssertionError:
+                    pass
+            time.sleep(0.03)
+        else:
+            raise AssertionError("Child bounds did not follow the host to another monitor")
+    print(f"Verified physical child bounds on {len(scales)} monitors, DPI {scales}.")
+
+
+def test_geometry(binary, profile, maximized, tray=False, services=None, exercise=None, sidebar=None):
     # An unreachable fixture also covers startup before the provider is ready.
     service = dict(id="fixture", provider="synology-chatplus", name="Fixture",
                    url="http://127.0.0.1:9/", enabled=True)
-    settings = dict(onboardingCompleted=True, serviceSchema=1, activeService="fixture",
-                    services=[service], automaticUpdates=False, closeToTray=False)
+    services = services or [service]
+    settings = dict(onboardingCompleted=True, serviceSchema=1, activeService=services[0]["id"],
+                    services=services, automaticUpdates=False, closeToTray=False, language="en")
+    if sidebar is not None:
+        settings["sidebar"] = sidebar
     (profile / "settings.json").write_text(json.dumps({"settings": settings}))
     state = dict(width=920, height=610, x=30, y=30, prev_x=30, prev_y=30,
                  maximized=maximized, visible=True, decorated=True, fullscreen=False)
@@ -111,7 +150,11 @@ def test_geometry(binary, profile, maximized, tray=False):
             time.sleep(0.01)
         assert host, "Timed out waiting for the first visible workspace"
         assert bool(user32.IsZoomed(host)) == maximized
-        assert_workspace(host)
+        if exercise:
+            exercise(host)
+            assert app.poll() is None, f"Fixture host unexpectedly exited with {app.returncode}"
+        else:
+            assert_workspace(host, sidebar["width"] if sidebar and sidebar["expanded"] else 56)
     finally:
         if host:
             user32.PostMessageW(host, 0x0010, 0, 0)
@@ -120,6 +163,142 @@ def test_geometry(binary, profile, maximized, tray=False):
         except subprocess.TimeoutExpired:
             app.terminate()
             app.wait()
+
+
+def test_switcher(host):
+    assert_workspace(host)
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.SetForegroundWindow(host)
+    focus_deadline = time.monotonic() + 4
+    while user32.GetForegroundWindow() != host and time.monotonic() < focus_deadline:
+        time.sleep(0.05)
+    can_send_keys = user32.GetForegroundWindow() == host
+    # WebView2 handles accelerated key events at its focused child controller.
+    # Send the real desktop chord only while this unique test host owns focus.
+    def chord():
+        if user32.GetForegroundWindow() != host:
+            raise AssertionError("Fixture lost foreground focus")
+        for key, flags in [(0x11, 0), (0x4B, 0), (0x4B, 2), (0x11, 2)]:
+            user32.keybd_event(key, 0, flags, 0)
+    deadline = time.monotonic() + 8
+    while True:
+        if can_send_keys:
+            chord()
+        else:
+            invoke_menu(host, "Quick Switch")
+        time.sleep(0.25)
+        try:
+            assert_workspace(host, 240)
+            break
+        except AssertionError:
+            if time.monotonic() >= deadline:
+                raise
+    if not can_send_keys:
+        print("Desktop did not grant fixture foreground focus. File > Quick Switch verified; keyboard input skipped.")
+        return
+    if user32.GetForegroundWindow() != host:
+        raise AssertionError("Fixture lost foreground focus")
+    user32.keybd_event(0x1B, 0, 0, 0)
+    user32.keybd_event(0x1B, 0, 2, 0)
+    while True:
+        time.sleep(0.05)
+        try:
+            assert_workspace(host)
+            break
+        except AssertionError:
+            if time.monotonic() >= deadline:
+                raise
+
+
+def invoke_menu(host, title):
+    user32.GetMenu.restype = wintypes.HMENU
+    user32.GetSubMenu.argtypes = [wintypes.HMENU, ctypes.c_int]
+    user32.GetSubMenu.restype = wintypes.HMENU
+    user32.GetMenuItemCount.argtypes = [wintypes.HMENU]
+    user32.GetMenuItemID.argtypes = [wintypes.HMENU, ctypes.c_int]
+    user32.GetMenuStringW.argtypes = [
+        wintypes.HMENU, wintypes.UINT, wintypes.LPWSTR, ctypes.c_int, wintypes.UINT
+    ]
+    def find(menu):
+        for i in range(user32.GetMenuItemCount(menu)):
+            label = ctypes.create_unicode_buffer(256)
+            user32.GetMenuStringW(menu, i, label, len(label), 0x400)  # MF_BYPOSITION
+            if label.value.replace("&", "").startswith(title):
+                return user32.GetMenuItemID(menu, i)
+            child = user32.GetSubMenu(menu, i)
+            if child:
+                command = find(child)
+                if command is not None:
+                    return command
+        return None
+    command = find(user32.GetMenu(host))
+    assert command is not None, f"Missing File > {title} menu item"
+    assert user32.PostMessageW(host, 0x0111, command, 0)  # WM_COMMAND
+
+
+def test_recovery(binary, profile, local_profile):
+    requests = {}
+    ready = threading.Event()
+    observed = threading.Condition()
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            with observed:
+                requests[self.path] = requests.get(self.path, 0) + 1
+                observed.notify_all()
+            status = {"/login/": 401, "/deep/": 503, "/redirect/": 302,
+                      "/outage/": 200 if ready.is_set() else 503}.get(self.path, 200)
+            self.send_response(status)
+            if status == 302:
+                self.send_header("Location", "/deep/")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<title>Local service fixture</title>")
+
+        def log_message(self, *args):
+            pass
+
+    def wait_for(path, count):
+        with observed:
+            assert observed.wait_for(lambda: requests.get(path, 0) >= count, timeout=35), (path, requests)
+
+    # This profile belongs to the freshly generated application identifier.
+    # A file where the WebView expects a directory forces actual child creation failure.
+    blocked = local_profile / "services" / "active"
+    blocked.parent.mkdir(parents=True, exist_ok=True)
+    blocked.write_text("fixture")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        services = [dict(id=name, name=name, provider="synology-chatplus",
+                         url=f"http://127.0.0.1:{server.server_port}/{name}/", enabled=True)
+                    for name in ("active", "outage", "login", "redirect")]
+
+        def exercise(host):
+            wait_for("/outage/", 1)
+            assert "/active/" not in requests
+            assert presented(host)
+            blocked.unlink()
+            invoke_menu(host, "Reload Chat+")
+            wait_for("/active/", 1)
+            wait_for("/deep/", 1)
+            wait_for("/outage/", 5)
+            time.sleep(2)  # Allow the final response and completion callback.
+            assert requests["/outage/"] == 5
+            ready.set()
+            # Inject the actual resume notification into only this fixture HWND.
+            assert user32.PostMessageW(host, 0x0218, 18, 0)
+            wait_for("/outage/", 6)
+            assert user32.PostMessageW(host, 0x0218, 18, 0)
+            time.sleep(2)
+            assert [requests[p] for p in ("/active/", "/login/", "/redirect/", "/deep/", "/outage/")] == [1, 1, 1, 1, 6], requests
+            assert user32.IsWindow(host), "The originating workspace closed during recovery"
+            print("Manual profile recovery succeeded; four entry retries and one resume retry, no active, 401 or redirected document reload.")
+
+        try:
+            test_geometry(binary, profile, True, services=services, exercise=exercise)
+        finally:
+            server.shutdown()
 
 
 if __name__ == "__main__":
@@ -139,6 +318,12 @@ if __name__ == "__main__":
             for maximized in (True, False):
                 test_geometry(binary, profile, maximized)
             test_geometry(binary, profile, True, tray=True)
+            sidebar = dict(expanded=True, width=264, unreadOnly=False, workspace="", collapsed=[],
+                           entries={}, shortcut="primary-k")
+            test_geometry(binary, profile, True, sidebar=sidebar)
+            test_recovery(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
+            test_geometry(binary, profile, False, exercise=test_monitor_move)
+            test_geometry(binary, profile, False, exercise=test_switcher)
         finally:
             # Only the fresh identifier generated above belongs to this run.
             for location in ("APPDATA", "LOCALAPPDATA"):
@@ -149,8 +334,11 @@ if __name__ == "__main__":
                         try:
                             shutil.rmtree(path)
                             break
-                        except PermissionError:
-                            # WebView2 can briefly retain profile handles after host exit.
-                            if attempt == 24:
+                        except OSError as error:
+                            # WebView2 can finish writing caches and retain file
+                            # handles briefly after the final host exits.
+                            if not path.exists():
+                                break
+                            if error.winerror not in (2, 3, 5, 32, 145) or attempt == 24:
                                 raise
                             time.sleep(0.2)

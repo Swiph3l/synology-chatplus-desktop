@@ -176,7 +176,9 @@ fn main() {
             app.manage(notification_center::Center::default());
             app.manage(authentication_diagnostics::History::default());
             app.manage(services::Lifecycle::default());
-            app.manage(service_layout::Layout::default());
+            app.manage(service_layout::Layout::with_rail(
+                state::current(app.handle()).sidebar.initial_width(),
+            ));
             app.manage(external_links::Service::default());
             app.manage(desktop_notifications::Service::default());
             #[cfg(target_os = "linux")]
