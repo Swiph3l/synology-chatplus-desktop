@@ -65,8 +65,9 @@ the next usable rectangle. Normal resizing never navigates the document.
 The local grid owns the rail and footer dimensions. Its stable service cell
 reports the logical space occupied by surrounding controls via ResizeObserver.
 The shell sends one measurement at a time and skips identical chrome. Initial
-creation uses the standard 56-pixel rail and 30-pixel footer until the shell
-reports its first layout. The native calculator rounds the edges at the current
+creation seeds the rail from the saved compact or expanded sidebar width,
+and reserves a 30-pixel footer until the shell reports its first layout.
+The native calculator rounds the edges at the current
 monitor scale, then subtracts them from physical client dimensions. It compares
 the resulting parent-relative rectangle with each controller before calling
 `set_bounds`. Hidden controllers stay at their staging position during

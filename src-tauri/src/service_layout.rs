@@ -28,6 +28,18 @@ impl Default for Insets {
 #[derive(Default)]
 pub(crate) struct Layout(Mutex<State>);
 
+impl Layout {
+    pub(crate) fn with_rail(width: u16) -> Self {
+        Self(Mutex::new(State {
+            insets: Insets {
+                left: f64::from(width),
+                ..Insets::default()
+            },
+            ..State::default()
+        }))
+    }
+}
+
 #[derive(Default)]
 struct State {
     insets: Insets,
