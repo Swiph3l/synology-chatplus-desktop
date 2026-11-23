@@ -6,7 +6,7 @@ There is no provider credential automation, copied server bundle or private API 
 
 ## Native and frontend structure
 
-The native main window hosts a local `main` WebView for the 56-pixel service rail and
+The native main window hosts a local `main` WebView for the service sidebar and
 30-pixel status footer. Provider child views are `service-<id>`, sized around those
 local controls. Settings, About, license and update windows use bundled local pages.
 Use `get_window("main")` for the host: a multi-WebView window is not necessarily a
@@ -24,6 +24,20 @@ The bundled services page measures the margins around its grid cell. Native code
 uses the current host client size and scale to set child controller bounds in
 physical pixels. The same calculation applies when a saved maximized window is
 restored and when the rail or footer changes.
+
+The sidebar starts at 56 logical pixels in compact mode. Select the Chat+ logo
+to expand it. **Organize sidebar** saves its width (180–360 logical pixels) and
+lets each configured instance use a workspace, group, pin and short text or
+emoji icon. Saved order is retained within each visible group. Workspace,
+collapse and unread filters change only the buttons presented by the shell.
+The WebView and its authenticated profile keep the same service ID.
+
+**File > Quick Switch** searches configured names, workspaces and local actions.
+Ctrl+K on Windows/Linux and Cmd+K on macOS are app menu shortcuts. The sidebar
+organizer offers the shifted binding and an Off option for provider conflicts.
+Windows also routes the binding from the focused WebView2 controller. Quick
+Switch temporarily expands the measured rail and Escape restores its saved size.
+Recent service IDs live only in shell memory. Search never reads conversations.
 
 Configuration and session transitions use the native lifecycle lock. Creation
 reserves a specific service identity and generation before dispatching WebView

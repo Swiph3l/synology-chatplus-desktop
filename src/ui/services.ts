@@ -19,6 +19,27 @@ import {
 } from "../app/downloads";
 import { bindRailReorder } from "./rail-reorder";
 import { observeServiceViewport } from "./service-viewport";
+import { observeNetworkRecovery } from "./service-recovery";
+import {
+  defaultSidebar,
+  entryFor,
+  isSidebar,
+  mergeOrder,
+  serviceBuckets,
+  workspaces,
+  type Sidebar,
+} from "../app/sidebar";
+import { organizer, quickSwitch, textButton } from "./sidebar-tools";
+import type { TranslationKey } from "../i18n";
+
+const connectionLabels = {
+  connecting: "common.connecting",
+  connected: "common.connected",
+  unknown: "common.unknown",
+  offline: "common.offline",
+  error: "common.error",
+} as const satisfies Record<string, TranslationKey>;
+type Connection = keyof typeof connectionLabels;
 
 function showServiceUnread(
   button: HTMLButtonElement,
@@ -79,7 +100,7 @@ export async function renderServices() {
   viewport.className = "service-viewport";
   viewport.setAttribute("aria-hidden", "true");
   app.append(viewport);
-  observeServiceViewport(app, viewport);
+  observeNetworkRecovery();
   await bindShellTheme();
   let unread: UnreadSnapshot = {
     revision: -1,
@@ -87,6 +108,14 @@ export async function renderServices() {
     aggregate: { hasUnread: false },
   };
   let settings = await getSettings();
+  const setSidebarWidth = (width: number, expanded: boolean) =>
+    app.style.setProperty(
+      "--sidebar-width",
+      expanded ? `min(${width}px, 65vw)` : "56px",
+    );
+  const initialSidebar = settings.sidebar ?? defaultSidebar;
+  setSidebarWidth(initialSidebar.width, initialSidebar.expanded);
+  observeServiceViewport(app, viewport);
   setLanguage(settings.language ?? "en");
   const version = await invoke<string>("get_current_version").catch(() => "");
   const footer = createFooter(version ?? "");
@@ -97,6 +126,74 @@ export async function renderServices() {
   let deferredRender = false;
   let settingsRevision = 0;
   let settingsObserved = false;
+  const recent: string[] = [];
+  const remember = (id: string | null) => {
+    if (!id || recent[0] === id) return;
+    const index = recent.indexOf(id);
+    if (index >= 0) recent.splice(index, 1);
+    recent.unshift(id);
+    recent.length = Math.min(12, recent.length);
+  };
+  remember(settings.activeService);
+  const connections = new Map<string, Connection>();
+  const sidebar = () => settings.sidebar ?? defaultSidebar;
+  let pane: ReturnType<typeof quickSwitch> | undefined;
+  let paneKey = "";
+  let savingSidebar = false;
+  const saveSidebar = async (value: Sidebar, expected = sidebar()) => {
+    if (savingSidebar) return false;
+    if (
+      !isSidebar(value, new Set(settings.services.map((service) => service.id)))
+    ) {
+      footer.report(t("errors.save"));
+      return false;
+    }
+    savingSidebar = true;
+    const revision = settingsRevision;
+    try {
+      const saved = await invoke<Settings>("save_sidebar", {
+        sidebar: value,
+        expected,
+      });
+      if (revision === settingsRevision) {
+        settings = saved;
+        settingsObserved = true;
+        render();
+      }
+      return true;
+    } catch {
+      footer.report(t("errors.save"));
+      return false;
+    } finally {
+      savingSidebar = false;
+    }
+  };
+  const closePane = () => {
+    const key = "sidebar:" + paneKey;
+    pane?.element.remove();
+    pane = undefined;
+    render();
+    app.querySelector<HTMLButtonElement>(`[data-rail-key="${key}"]`)?.focus();
+  };
+  const openPane = (key: "quick" | "organize") => {
+    if (pane && paneKey === key) {
+      pane.focus();
+      return;
+    }
+    reorder?.cancel();
+    pane?.element.remove();
+    paneKey = key;
+    const snapshot = () => ({ settings, unread, recent });
+    pane =
+      key === "quick"
+        ? quickSwitch(snapshot, saveSidebar, closePane, footer.report)
+        : organizer(snapshot, saveSidebar, closePane, (width) =>
+            setSidebarWidth(width, true),
+          );
+    render();
+    app.append(pane.element);
+    pane.focus();
+  };
   const persistOrder = async (ids: string[]) => {
     if (reorderSaving) return;
     reorderSaving = true;
@@ -117,6 +214,8 @@ export async function renderServices() {
     }
   };
   let contextRequest = 0;
+  let muteExpiry: number | undefined;
+  window.addEventListener("pagehide", () => window.clearTimeout(muteExpiry));
   const openContextMenu = async (
     button: HTMLButtonElement,
     id: string,
@@ -146,6 +245,16 @@ export async function renderServices() {
       return;
     }
     deferredRender = false;
+    window.clearTimeout(muteExpiry);
+    const now = Date.now();
+    const expiries = Object.values(settings.notificationPolicy?.services ?? {})
+      .map((item) => item.muteUntil ?? 0)
+      .filter((time) => time > now);
+    if (expiries.length)
+      muteExpiry = window.setTimeout(
+        render,
+        Math.min(2_147_483_647, Math.min(...expiries) - now),
+      );
     const scrollTop =
       app.querySelector<HTMLElement>(".rail-services")?.scrollTop ?? 0;
     reorder?.dispose();
@@ -157,88 +266,211 @@ export async function renderServices() {
         ? focused?.dataset.railKey
         : undefined;
     const rail = document.createElement("nav");
+    const prefs = sidebar();
+    const expanded = prefs.expanded || !!pane;
+    setSidebarWidth(prefs.width, expanded);
     rail.className = "service-rail";
+    rail.classList.toggle("expanded", expanded);
+    rail.hidden = !!pane;
     rail.setAttribute("aria-label", t("rail.services"));
-    const brand = document.createElement("div");
+    const brand = document.createElement("button");
+    brand.type = "button";
     brand.className = "rail-brand";
-    brand.title = t("rail.navigation");
-    brand.setAttribute("aria-label", "Chat+ Desktop");
+    brand.dataset.railKey = "expand";
+    brand.title = t(expanded ? "sidebar.compact" : "sidebar.expand");
+    brand.setAttribute("aria-label", brand.title);
+    brand.setAttribute("aria-expanded", String(expanded));
+    brand.addEventListener(
+      "click",
+      () => void saveSidebar({ ...prefs, expanded: !expanded }),
+    );
     const mark = document.createElement("img");
     mark.src = "/chatplus.png";
     mark.alt = "";
     mark.width = 28;
     mark.height = 28;
     brand.append(mark);
+    if (expanded) brand.append(document.createTextNode("Chat+"));
     rail.append(brand);
+    if (expanded) {
+      const controls = document.createElement("div");
+      controls.className = "sidebar-controls";
+      const work = document.createElement("select");
+      work.setAttribute("aria-label", t("sidebar.workspace"));
+      for (const name of ["", ...workspaces(settings.services, prefs)]) {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name || t("sidebar.all");
+        opt.selected = prefs.workspace === name;
+        work.append(opt);
+      }
+      work.dataset.railKey = "workspace";
+      work.addEventListener(
+        "change",
+        () => void saveSidebar({ ...prefs, workspace: work.value }),
+      );
+      const filter = textButton(
+        t("sidebar.unreadOnly"),
+        () => void saveSidebar({ ...prefs, unreadOnly: !prefs.unreadOnly }),
+      );
+      filter.dataset.railKey = "filter";
+      filter.setAttribute("aria-pressed", String(prefs.unreadOnly));
+      controls.append(work, filter);
+      rail.append(controls);
+    }
     const services = document.createElement("div");
     services.className = "rail-services";
-    for (const service of settings.services.filter((s) => s.enabled)) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.railKey = service.id;
-      applyNotificationColor(button, service);
-      button.setAttribute("aria-haspopup", "menu");
-      const provider = providers[service.provider];
-      button.append(providerIcon(service.provider));
-      button.title = `${service.name} · ${provider.name}${provider.experimental ? ` (${t("rail.experimental")})` : ""}`;
-      const muted = provider.notifications && service.notifications === false;
-      button.classList.toggle("notifications-muted", muted);
-      if (muted) button.title += ` · ${t("services.notificationsOff")}`;
-      button.dataset.baseTitle = button.title;
-      button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
-      showServiceUnread(button, unread.services[service.id]);
-      button.setAttribute(
-        "aria-pressed",
-        String(service.id === settings.activeService),
-      );
-      button.addEventListener("click", (event) => {
-        if (railReorder.consumeClick(service.id, event)) return;
-        void invoke("activate_service", { id: service.id }).catch(() => {
-          footer.report(t("rail.openError"));
-        });
-      });
-      button.addEventListener("contextmenu", (event) => {
-        event.preventDefault();
-        const rect = button.getBoundingClientRect();
-        const keyboard = event.clientX === 0 && event.clientY === 0;
-        void openContextMenu(
-          button,
-          service.id,
-          keyboard ? rect.right : event.clientX,
-          keyboard ? rect.top : event.clientY,
+    const buckets = serviceBuckets(settings.services, prefs, unread);
+    const appendServices = (items: Settings["services"], bucket: string) => {
+      for (const service of items) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.railKey = service.id;
+        button.dataset.service = service.id;
+        button.dataset.bucket = bucket;
+        applyNotificationColor(button, service);
+        button.setAttribute("aria-haspopup", "menu");
+        const provider = providers[service.provider];
+        const entry = entryFor(prefs, service.id);
+        if (entry.icon) {
+          const icon = document.createElement("span");
+          icon.className = "rail-custom-icon";
+          icon.textContent = entry.icon;
+          icon.setAttribute("aria-hidden", "true");
+          button.append(icon);
+        } else button.append(providerIcon(service.provider));
+        button.title = `${service.name} · ${provider.name}${provider.experimental ? ` (${t("rail.experimental")})` : ""}`;
+        const muted =
+          provider.notifications &&
+          (service.notifications === false ||
+            (settings.notificationPolicy?.services[service.id]?.muteUntil ??
+              0) > now);
+        button.classList.toggle("notifications-muted", muted);
+        if (provider.notifications)
+          button.title += ` · ${t(muted ? "services.notificationsOff" : "services.notificationsOn")}`;
+        const connection = t(
+          connectionLabels[connections.get(service.id) ?? "unknown"],
         );
-      });
-      button.addEventListener("keydown", (event) => {
-        if (
-          event.altKey &&
-          (event.key === "ArrowUp" || event.key === "ArrowDown")
-        ) {
-          event.preventDefault();
-          if (reorderSaving || railReorder.interacting()) return;
-          const ids = settings.services
-            .filter((item) => item.enabled)
-            .map((item) => item.id);
-          const index = ids.indexOf(service.id);
-          const target = index + (event.key === "ArrowUp" ? -1 : 1);
-          if (index < 0 || target < 0 || target >= ids.length) return;
-          [ids[index], ids[target]] = [ids[target], ids[index]];
-          void persistOrder(ids);
-          return;
+        if (entry.pinned) button.title += ` · ${t("sidebar.pinned")}`;
+        button.dataset.serviceTitle = button.title;
+        button.dataset.baseTitle = button.title + " · " + connection;
+        if (expanded) {
+          const label = document.createElement("span");
+          label.className = "rail-service-label";
+          label.textContent = service.name;
+          const status = document.createElement("small");
+          status.className = "rail-service-status";
+          status.textContent = connection;
+          label.append(status);
+          button.append(label);
         }
-        if (
-          event.key !== "ContextMenu" &&
-          !(event.shiftKey && event.key === "F10")
-        )
-          return;
-        event.preventDefault();
-        const rect = button.getBoundingClientRect();
-        void openContextMenu(button, service.id, rect.right, rect.top);
-      });
-      services.append(button);
+        button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
+        showServiceUnread(button, unread.services[service.id]);
+        button.setAttribute(
+          "aria-pressed",
+          String(service.id === settings.activeService),
+        );
+        button.addEventListener("click", (event) => {
+          if (railReorder.consumeClick(service.id, event)) return;
+          void invoke("activate_service", { id: service.id }).catch(() => {
+            footer.report(t("rail.openError"));
+          });
+        });
+        button.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+          const rect = button.getBoundingClientRect();
+          const keyboard = event.clientX === 0 && event.clientY === 0;
+          void openContextMenu(
+            button,
+            service.id,
+            keyboard ? rect.right : event.clientX,
+            keyboard ? rect.top : event.clientY,
+          );
+        });
+        button.addEventListener("keydown", (event) => {
+          if (
+            event.altKey &&
+            (event.key === "ArrowUp" || event.key === "ArrowDown")
+          ) {
+            event.preventDefault();
+            if (reorderSaving || railReorder.interacting()) return;
+            const ids = items.map((item) => item.id);
+            const index = ids.indexOf(service.id);
+            const target = index + (event.key === "ArrowUp" ? -1 : 1);
+            if (index < 0 || target < 0 || target >= ids.length) return;
+            [ids[index], ids[target]] = [ids[target], ids[index]];
+            void persistOrder(mergeOrder(settings.services, ids));
+            return;
+          }
+          if (
+            !event.ctrlKey &&
+            !event.altKey &&
+            !event.metaKey &&
+            ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
+          ) {
+            event.preventDefault();
+            const peers = [
+              ...services.querySelectorAll<HTMLButtonElement>("button"),
+            ];
+            const i = peers.indexOf(button);
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? peers.length - 1
+                  : (i + (event.key === "ArrowDown" ? 1 : -1) + peers.length) %
+                    peers.length;
+            peers[next]?.focus();
+            return;
+          }
+          if (
+            event.key !== "ContextMenu" &&
+            !(event.shiftKey && event.key === "F10")
+          )
+            return;
+          event.preventDefault();
+          const rect = button.getBoundingClientRect();
+          void openContextMenu(button, service.id, rect.right, rect.top);
+        });
+        services.append(button);
+      }
+    };
+    appendServices(buckets.pinned, "pin");
+    appendServices(buckets.ungrouped, "default");
+    for (const [group, items] of buckets.groups) {
+      const collapsed = prefs.collapsed.includes(group);
+      const heading = textButton(
+        group,
+        () =>
+          void saveSidebar({
+            ...prefs,
+            collapsed: collapsed
+              ? prefs.collapsed.filter((g) => g !== group)
+              : [...prefs.collapsed, group],
+          }),
+      );
+      heading.dataset.railKey = "group:" + group;
+      heading.title = group;
+      heading.setAttribute("aria-label", group);
+      heading.setAttribute("aria-expanded", String(!collapsed));
+      heading.className = "rail-group";
+      services.append(heading);
+      if (!collapsed) appendServices(items, "group:" + group);
+    }
+    if (
+      prefs.unreadOnly &&
+      !buckets.pinned.length &&
+      !buckets.ungrouped.length &&
+      !buckets.groups.size &&
+      expanded
+    ) {
+      const empty = document.createElement("p");
+      empty.textContent = t("sidebar.noUnread");
+      services.append(empty);
     }
     const railReorder = bindRailReorder(services, {
       busy: () => reorderSaving,
-      commit: (ids) => void persistOrder(ids),
+      commit: (ids) => void persistOrder(mergeOrder(settings.services, ids)),
       end: () => {
         // Swiph3l: Keep the original click target alive until its pointerup/click sequence ends.
         if (deferredRender) window.setTimeout(render, 0);
@@ -248,6 +480,34 @@ export async function renderServices() {
     rail.append(services);
     const actions = document.createElement("div");
     actions.className = "rail-actions";
+    for (const [key, label, action] of [
+      ["quick", t("sidebar.quick"), () => openPane("quick")],
+      [
+        "center",
+        t("center.title"),
+        () =>
+          void invoke("open_settings", {
+            section: "notification-center",
+          }).catch(() => footer.report(t("rail.settingsError"))),
+      ],
+      ...(expanded
+        ? [
+            [
+              "organize",
+              t("sidebar.organize"),
+              () => openPane("organize"),
+            ] as const,
+          ]
+        : []),
+    ] as const) {
+      const button = textButton("", action);
+      button.append(railIcon(key));
+      if (expanded) button.append(document.createTextNode(label));
+      button.dataset.railKey = "sidebar:" + key;
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      actions.append(button);
+    }
     for (const [kind, title] of [
       ["add", t("rail.add")],
       ["settings", t("rail.settings")],
@@ -256,6 +516,7 @@ export async function renderServices() {
       button.type = "button";
       button.dataset.railKey = kind;
       button.append(railIcon(kind));
+      if (expanded) button.append(document.createTextNode(title));
       button.title = title;
       button.setAttribute("aria-label", title);
       button.addEventListener("click", () => {
@@ -295,21 +556,61 @@ export async function renderServices() {
     services.scrollTop = scrollTop;
     if (focusKey) {
       const target = [
-        ...app.querySelectorAll<HTMLButtonElement>("button"),
+        ...app.querySelectorAll<HTMLElement>("[data-rail-key]"),
       ].find((button) => button.dataset.railKey === focusKey);
       (target ?? actions.querySelector("button"))?.focus({
         preventScroll: true,
       });
     }
   };
-  const refreshUnread = () => {
+  const refreshUnread = (previous: UnreadSnapshot) => {
+    pane?.refresh();
+    const prefs = sidebar();
+    if (
+      prefs.unreadOnly &&
+      settings.services.some(
+        (s) =>
+          s.enabled &&
+          (!prefs.workspace ||
+            prefs.workspace === entryFor(prefs, s.id).workspace) &&
+          !!previous.services[s.id]?.hasUnread !==
+            !!unread.services[s.id]?.hasUnread,
+      )
+    ) {
+      render();
+      return;
+    }
     // Swiph3l: An arrival should not replace the hovered or keyboard-focused button.
     for (const button of app.querySelectorAll<HTMLButtonElement>(
-      ".rail-services button",
+      ".rail-services button[data-service]",
     )) {
       showServiceUnread(button, unread.services[button.dataset.railKey!]);
     }
   };
+  await listen("quick-switch", () => openPane("quick"));
+  const setConnection = (id: string, value: Connection) => {
+    if (
+      !Object.hasOwn(connectionLabels, value) ||
+      !settings.services.some((s) => s.id === id)
+    )
+      return;
+    connections.set(id, value);
+    const button = [
+      ...app.querySelectorAll<HTMLButtonElement>(
+        ".rail-services button[data-service]",
+      ),
+    ].find((b) => b.dataset.service === id);
+    if (!button) return;
+    const status = t(connectionLabels[value]);
+    button.dataset.baseTitle = button.dataset.serviceTitle + " · " + status;
+    const badge = button.querySelector(".rail-service-status");
+    if (badge) badge.textContent = status;
+    showServiceUnread(button, unread.services[id]);
+  };
+  await listen<{ id: string; connection: Connection }>(
+    "service-connection-changed",
+    ({ payload }) => setConnection(payload.id, payload.connection),
+  );
   await listen<Settings>("services-changed", ({ payload }) => {
     settingsObserved = true;
     settingsRevision++;
@@ -323,7 +624,11 @@ export async function renderServices() {
     )
       reorder?.cancel();
     settings = payload;
+    for (const id of connections.keys())
+      if (!settings.services.some((s) => s.id === id)) connections.delete(id);
+    remember(settings.activeService);
     setLanguage(settings.language ?? "en");
+    pane?.refresh();
     footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
     footer.refresh();
     render();
@@ -331,10 +636,11 @@ export async function renderServices() {
   let unreadObserved = false;
   await listen<typeof unread>("service-unread", ({ payload }) => {
     unreadObserved = true;
+    const previous = unread;
     const nextUnread = acceptUnreadSnapshot(unread, payload);
     if (nextUnread === unread) return;
     unread = nextUnread;
-    refreshUnread();
+    refreshUnread(previous);
   });
   let updateObserved = false;
   let connectionObserved = false;
@@ -366,13 +672,19 @@ export async function renderServices() {
   // Swiph3l: Subscribe before reading snapshots so startup checks and transport
   // events cannot disappear between mounting the footer and its first refresh.
   // A later event also takes precedence over an older in-flight snapshot reply.
-  const [update, connection, initialUnread, initialSettings] =
-    await Promise.allSettled([
-      updates.getState(),
-      invoke<string>("get_connection_state"),
-      invoke<typeof unread>("get_unread_state"),
-      getSettings(),
-    ]);
+  const [
+    update,
+    connection,
+    initialUnread,
+    initialSettings,
+    serviceConnections,
+  ] = await Promise.allSettled([
+    updates.getState(),
+    invoke<string>("get_connection_state"),
+    invoke<typeof unread>("get_unread_state"),
+    getSettings(),
+    invoke<Record<string, Connection>>("get_service_connections"),
+  ]);
   if (!updateObserved && update.status === "fulfilled" && update.value)
     footer.setUpdate(update.value);
   if (
@@ -393,7 +705,12 @@ export async function renderServices() {
     initialUnread.status === "fulfilled" &&
     initialUnread.value
   ) {
+    const previous = unread;
     unread = acceptUnreadSnapshot(unread, initialUnread.value);
-    refreshUnread();
+    refreshUnread(previous);
+  }
+  if (serviceConnections.status === "fulfilled" && serviceConnections.value) {
+    for (const [id, value] of Object.entries(serviceConnections.value))
+      if (!connections.has(id)) setConnection(id, value);
   }
 }

@@ -56,6 +56,23 @@ fn dispatch_repeat(action: Action, was_key_down: bool) -> bool {
 }
 
 #[cfg(windows)]
+fn quick_switch(modifiers: Modifiers, binding: crate::sidebar::Shortcut) -> Option<Action> {
+    if modifiers.control
+        && !modifiers.alt
+        && !modifiers.windows
+        && matches!(
+            (binding, modifiers.shift),
+            (crate::sidebar::Shortcut::PrimaryK, false)
+                | (crate::sidebar::Shortcut::PrimaryShiftK, true)
+        )
+    {
+        Some(Action::QuickSwitch)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
 pub fn attach(app: &tauri::AppHandle, view: &tauri::Webview) -> tauri::Result<()> {
     use webview2_com::{
         AcceleratorKeyPressedEventHandler,
@@ -93,7 +110,20 @@ pub fn attach(app: &tauri::AppHandle, view: &tauri::Webview) -> tauri::Result<()
                     windows: GetKeyState(i32::from(VK_LWIN.0)) < 0
                         || GetKeyState(i32::from(VK_RWIN.0)) < 0,
                 };
-                let Some(action) = shortcut(key, modifiers) else {
+                let action = if key == u32::from(b'K') && modifiers.control {
+                    use tauri::Manager;
+                    let state = app.state::<crate::state::AppState>();
+                    let binding = state
+                        .0
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .sidebar
+                        .shortcut;
+                    quick_switch(modifiers, binding)
+                } else {
+                    shortcut(key, modifiers)
+                };
+                let Some(action) = action else {
                     return Ok(());
                 };
                 // Stop WebView2's default handling before doing anything else.
@@ -168,6 +198,45 @@ mod tests {
         );
         assert_eq!(shortcut(u32::from(VK_R.0), control()), Some(Action::Reload));
         assert_eq!(shortcut(u32::from(VK_F11.0), control()), None);
+    }
+
+    #[test]
+    fn palette_honors_disabled_alternate_and_system_chords() {
+        use crate::sidebar::Shortcut::*;
+        assert_eq!(quick_switch(control(), PrimaryK), Some(Action::QuickSwitch));
+        assert_eq!(quick_switch(control(), PrimaryShiftK), None);
+        assert_eq!(quick_switch(control(), Off), None);
+        assert_eq!(
+            quick_switch(
+                Modifiers {
+                    shift: true,
+                    ..control()
+                },
+                PrimaryShiftK
+            ),
+            Some(Action::QuickSwitch)
+        );
+        assert_eq!(
+            quick_switch(
+                Modifiers {
+                    alt: true,
+                    ..control()
+                },
+                PrimaryK
+            ),
+            None
+        );
+        assert_eq!(
+            quick_switch(
+                Modifiers {
+                    windows: true,
+                    ..control()
+                },
+                PrimaryK
+            ),
+            None
+        );
+        assert!(!dispatch_repeat(Action::QuickSwitch, true));
     }
 
     #[test]
