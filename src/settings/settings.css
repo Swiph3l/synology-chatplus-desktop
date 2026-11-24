@@ -1044,3 +1044,13 @@
   justify-content: flex-end;
   margin-inline-start: auto;
 }
+
+#configuration-backup pre {
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#configuration-backup li {
+  overflow-wrap: anywhere;
+}

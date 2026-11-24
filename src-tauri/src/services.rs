@@ -734,6 +734,20 @@ pub fn save_preferences(app: &AppHandle, mut settings: state::Settings) -> Resul
     })
 }
 
+pub fn restore_configuration(
+    app: &AppHandle,
+    text: &str,
+    expected: &serde_json::Value,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _guard = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let old = state::current(app);
+    let restored = crate::config_backup::restore(text, expected, &old)?;
+    state::persist(app, restored)?;
+    reconcile_current(app, &old)
+        .map_err(|_| "Settings saved. Restart to apply service changes.".into())
+}
+
 pub fn complete_onboarding(app: &AppHandle) -> Result<state::Settings, String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());

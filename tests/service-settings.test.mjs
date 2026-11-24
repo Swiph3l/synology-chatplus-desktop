@@ -42,7 +42,11 @@ function service(id = "first", provider = "synology-chatplus") {
   };
 }
 
-function fixture(initial = [service()], fixtureServiceIds = [], userAgent = "") {
+function fixture(
+  initial = [service()],
+  fixtureServiceIds = [],
+  userAgent = "",
+) {
   const { window, document } = parseHTML(
     '<html><body><div class="settings-content"><div id="editor"></div></div><button id="add-service">Add service</button></body></html>',
   );
@@ -242,8 +246,14 @@ test("audio and system spell checking follow platform and isolated profile capab
   ]) {
     const f = fixture([service(id)], [], platform);
     f.manager.edit(id);
-    assert.equal(!!f.document.getElementById("service-dialog-muteAudio"), audio);
-    assert.equal(!!f.document.getElementById("service-dialog-spellCheck"), spell);
+    assert.equal(
+      !!f.document.getElementById("service-dialog-muteAudio"),
+      audio,
+    );
+    assert.equal(
+      !!f.document.getElementById("service-dialog-spellCheck"),
+      spell,
+    );
     if (audio) setServiceField(f, "muteAudio", true);
     if (spell) setServiceField(f, "spellCheck", true);
     applyServiceDialog(f);
