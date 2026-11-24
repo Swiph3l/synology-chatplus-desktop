@@ -5,6 +5,11 @@
   font-family: "MS Sans Serif", Tahoma, Arial, sans-serif;
   color: #000;
   background: #c0c0c0;
+  --canvas: #c0c0c0;
+  --text: #000;
+  --sidebar: #c0c0c0;
+  --warning: #683800;
+  --success: #175122;
   --surface: #c0c0c0;
   --surface-subtle: #dfdfdf;
   --border: #808080;
