@@ -284,6 +284,7 @@ pub struct WebPreferences {
     pub block_external_links: bool,
     pub hide_unread: bool,
     pub mute_audio: bool,
+    pub hide_badge_on_open: bool,
     pub spell_check: bool,
     pub load_on_demand: bool,
 }
@@ -296,6 +297,7 @@ impl Default for WebPreferences {
             hide_unread: false,
             mute_audio: false,
             spell_check: false,
+            hide_badge_on_open: false,
             load_on_demand: false,
         }
     }

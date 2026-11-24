@@ -136,6 +136,7 @@ pub struct Snapshot {
 #[derive(Default)]
 struct Tracking {
     observations: HashMap<String, Unread>,
+    hidden_on_open: HashMap<String, BadgeEvidence>,
     discord_activity: HashMap<String, DiscordActivity>,
     dismissed_discord_activity: HashMap<String, DiscordActivity>,
     read_generations: HashMap<String, ReadProof>,
@@ -189,6 +190,7 @@ pub fn remove(app: &AppHandle, id: &str) {
 }
 
 fn forget_service_state(tracking: &mut Tracking, id: &str) {
+    tracking.hidden_on_open.remove(id);
     tracking.discord_activity.remove(id);
     tracking.dismissed_discord_activity.remove(id);
     tracking.observations.remove(id);
@@ -259,12 +261,52 @@ fn project_discord(
     state.total_unread_count = None;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BadgeEvidence {
+    generation: u64,
+    arrival: u64,
+    discord: Option<DiscordActivity>,
+}
+
+fn badge_evidence(tracking: &Tracking, id: &str) -> Option<BadgeEvidence> {
+    Some(BadgeEvidence {
+        generation: tracking.observations.get(id)?.generation,
+        arrival: tracking
+            .incoming_generations
+            .get(id)
+            .copied()
+            .unwrap_or_default(),
+        discord: tracking.discord_activity.get(id).copied(),
+    })
+}
+
+pub(crate) fn hide_selected_badge(app: &AppHandle, id: &str) {
+    let service = app.state::<Service>();
+    let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(evidence) = badge_evidence(&tracking, id) {
+        tracking.hidden_on_open.insert(id.to_owned(), evidence);
+        tracking.revision += 1;
+        drop(tracking);
+        refresh(app);
+    }
+}
+
 fn project(tracking: &Tracking, settings: &crate::state::Settings) -> Snapshot {
     let services: HashMap<_, _> = settings
         .services
         .iter()
         .filter(|service| service.enabled && !service.web.hide_unread)
         .filter_map(|service| {
+            if service.web.hide_badge_on_open
+                && tracking
+                    .hidden_on_open
+                    .get(&service.id)
+                    .is_some_and(|hidden| {
+                        badge_evidence(tracking, &service.id).as_ref() == Some(hidden)
+                    })
+            {
+                return None;
+            }
             tracking.observations.get(&service.id).map(|state| {
                 let mut visible = state.clone();
                 if service.provider == crate::providers::ProviderId::Discord {
@@ -441,7 +483,9 @@ pub(crate) fn provider_tracks_browser_arrivals(provider: crate::providers::Provi
     // attention counter. Browser events deliver banners, not either unread scope.
     !matches!(
         provider,
-        crate::providers::ProviderId::Discord | crate::providers::ProviderId::Whatsapp | crate::providers::ProviderId::CustomWeb
+        crate::providers::ProviderId::Discord
+            | crate::providers::ProviderId::Whatsapp
+            | crate::providers::ProviderId::CustomWeb
     )
 }
 
@@ -3480,13 +3524,47 @@ mod tests {
             "services":[{"id":"work","provider":"synology-chat","name":"NAS","url":"https://nas.internal/","enabled":true,"hideUnread":true}]
         })).unwrap();
         let mut tracking = Tracking::default();
-        tracking.observations.insert("work".into(), Unread { has_unread: true, ..Default::default() });
+        tracking.observations.insert(
+            "work".into(),
+            Unread {
+                has_unread: true,
+                ..Default::default()
+            },
+        );
         assert!(!project(&tracking, &settings).aggregate.has_unread);
         settings.services[0].web.hide_unread = false;
         assert!(project(&tracking, &settings).services["work"].has_unread);
-        assert!(!provider_tracks_browser_arrivals(crate::providers::ProviderId::CustomWeb));
+        assert!(!provider_tracks_browser_arrivals(
+            crate::providers::ProviderId::CustomWeb
+        ));
     }
 
+    #[test]
+    fn switch_preference_hides_only_matching_local_evidence_until_another_arrival() {
+        let mut settings: crate::state::Settings = serde_json::from_value(serde_json::json!({
+            "services":[{"id":"work","provider":"synology-chat","name":"NAS","url":"https://nas.internal/","enabled":true,"hideBadgeOnOpen":true}]
+        })).unwrap();
+        let mut tracking = Tracking::default();
+        tracking.observations.insert(
+            "work".into(),
+            Unread {
+                has_unread: true,
+                ..Default::default()
+            },
+        );
+        let evidence = badge_evidence(&tracking, "work").unwrap();
+        tracking.hidden_on_open.insert("work".into(), evidence);
+        assert!(!project(&tracking, &settings).aggregate.has_unread);
+        assert!(tracking.observations["work"].has_unread);
+        assert!(tracking.read_generations.is_empty());
+        settings.services[0].web.hide_badge_on_open = false;
+        assert!(project(&tracking, &settings).aggregate.has_unread);
+        settings.services[0].web.hide_badge_on_open = true;
+        tracking.incoming_generations.insert("work".into(), 1);
+        assert!(project(&tracking, &settings).aggregate.has_unread);
+        forget_service_state(&mut tracking, "work");
+        assert!(tracking.hidden_on_open.is_empty());
+    }
     fn assert_presentations(tracking: &Tracking, settings: &crate::state::Settings) {
         let snapshot = project(tracking, settings);
         for service in settings.services.iter().filter(|service| service.enabled) {

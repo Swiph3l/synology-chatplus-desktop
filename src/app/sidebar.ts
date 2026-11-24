@@ -144,3 +144,19 @@ export function nextUnread(
     if (unread.services[service.id]?.hasUnread) return service;
   }
 }
+
+/** Number of services with observed activity in each workspace. */
+export function workspaceUnread(
+  services: ServiceConfig[],
+  prefs: Sidebar,
+  unread: UnreadSnapshot,
+) {
+  const counts = new Map<string, number>();
+  for (const service of services) {
+    if (!service.enabled || !unread.services[service.id]?.hasUnread) continue;
+    const workspace = entryFor(prefs, service.id).workspace;
+    counts.set("", (counts.get("") ?? 0) + 1);
+    if (workspace) counts.set(workspace, (counts.get(workspace) ?? 0) + 1);
+  }
+  return counts;
+}
