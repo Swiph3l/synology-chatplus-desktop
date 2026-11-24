@@ -22,6 +22,7 @@ import {
   type Language,
 } from "../i18n";
 import { serviceEditor } from "./services";
+import { mountBackup } from "./backup";
 import { renderOnboarding } from "./onboarding";
 import {
   providers,
@@ -82,6 +83,7 @@ export async function renderSettings() {
         )}</select></div></div><small id="language-help">${t("settings.languageHelp")}</small><div id="retro-options" hidden><small>${t("settings.retroHelp")}</small><button id="preview-retro-sound" type="button" class="secondary">${t("settings.retroSound")}</button><small id="retro-sound-status" role="status" aria-live="polite"></small></div></fieldset>
       <fieldset><legend>${t("settings.startup")}</legend><label class="toggle"><input id="autostart" type="checkbox">${/Windows/i.test(navigator.userAgent) ? t("settings.startWindows") : t("settings.startLogin")}</label></fieldset>
       <fieldset><legend>${t("settings.window")}</legend><label class="toggle"><input id="minimize" type="checkbox">${t("settings.minimizeTray")}</label><label class="toggle"><input id="close" type="checkbox">${t("settings.closeTray")}</label><label class="toggle"><input id="external" type="checkbox">${t("settings.externalLinks")}</label></fieldset>
+      <fieldset id="configuration-backup"></fieldset>
       <div class="settings-support" id="settings-support"></div>
       </div>
       <div data-panel="notifications" hidden>
@@ -1051,6 +1053,23 @@ export async function renderSettings() {
       location.reload();
     }
   });
+  mountBackup(
+    document.getElementById("configuration-backup")!,
+    () =>
+      !persistencePending &&
+      !permissionPending &&
+      !externalConflict &&
+      !serviceManager?.isDialogOpen() &&
+      settingsKey(readDraft()) === settingsKey(original),
+    (pending) => {
+      setPersistencePending(pending);
+      if (!pending && pendingSettings) {
+        acceptExternalSettings(pendingSettings);
+        pendingSettings = undefined;
+      }
+    },
+    () => window.location.reload(),
+  );
   readyToSave = true;
   updateDirty();
   if (

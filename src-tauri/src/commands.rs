@@ -295,6 +295,34 @@ pub async fn save_settings(
         .map_err(|_| "Settings saved, but Settings could not be focused.".into())
 }
 #[tauri::command]
+pub fn export_configuration(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<serde_json::Value, String> {
+    local(&window, &["settings"])?;
+    crate::config_backup::export(&state::current(&app))
+}
+#[tauri::command]
+pub fn preview_configuration(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    text: String,
+) -> Result<crate::config_backup::Preview, String> {
+    local(&window, &["settings"])?;
+    crate::config_backup::preview(&text, &state::current(&app))
+}
+#[tauri::command]
+pub async fn import_configuration(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+    text: String,
+    expected: serde_json::Value,
+) -> Result<(), String> {
+    local(&window, &["settings"])?;
+    crate::services::restore_configuration(&app, &text, &expected)?;
+    window::apply_theme(&app).map_err(|_| "Settings saved. Restart to apply the theme.".into())
+}
+#[tauri::command]
 pub async fn complete_onboarding(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,

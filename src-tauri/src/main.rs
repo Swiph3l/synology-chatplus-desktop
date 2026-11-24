@@ -2,6 +2,7 @@
 mod authentication_diagnostics;
 mod build_metadata;
 mod commands;
+mod config_backup;
 mod connection;
 mod desktop_notifications;
 mod diagnostics;
@@ -22,9 +23,9 @@ mod provider_read;
 mod providers;
 mod resource_diagnostics;
 mod service_layout;
-mod sidebar;
 mod services;
 mod shell;
+mod sidebar;
 mod single_instance;
 #[cfg(windows)]
 mod startup_guard;
@@ -138,6 +139,9 @@ fn main() {
             commands::request_notification_permission,
             commands::get_status,
             commands::save_settings,
+            commands::export_configuration,
+            commands::preview_configuration,
+            commands::import_configuration,
             commands::complete_onboarding,
             commands::get_about_info,
             commands::sample_resources,
