@@ -586,8 +586,9 @@ fn select_service(settings: &mut state::Settings, id: &str) -> Result<bool, Stri
     if !settings.services.iter().any(|s| s.id == id && s.enabled) {
         return Err("Choose an enabled configured service.".into());
     }
+    let workspace_changed = settings.sidebar.reveal_workspace(id);
     if settings.active_service.as_deref() == Some(id) {
-        return Ok(false);
+        return Ok(workspace_changed);
     }
     settings.active_service = Some(id.into());
     Ok(true)
@@ -599,10 +600,16 @@ pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
     let mut settings = state::current(app);
     // Swiph3l: A second click still restores focus and can recreate a missing view.
     // The atomic settings file and autostart entry need no write for that click.
-    if select_service(&mut settings, id)? {
+    let switched = select_service(&mut settings, id)?;
+    let hide_badge = switched && settings.active().is_some_and(|s| s.web.hide_badge_on_open);
+    if switched {
         state::persist(app, settings)?;
     }
-    show(app)
+    show(app)?;
+    if hide_badge && active(app).is_some() {
+        crate::unread::hide_selected_badge(app, id);
+    }
+    Ok(())
 }
 
 /// Activate only the existing session that produced a retained notification.
@@ -638,8 +645,7 @@ pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(
         .get_window("main")
         .ok_or("Desktop window unavailable.")?;
     crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
-    if settings.active_service.as_deref() != Some(service.id.as_str()) {
-        settings.active_service = Some(service.id.clone());
+    if select_service(&mut settings, &service.id)? {
         state::persist(app, settings)?;
     }
     // The authoritative identity and existing view stay protected by the

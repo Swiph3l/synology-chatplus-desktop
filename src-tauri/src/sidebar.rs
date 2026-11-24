@@ -61,6 +61,19 @@ fn label(value: &str, limit: usize) -> bool {
 }
 
 impl Sidebar {
+    pub fn reveal_workspace(&mut self, id: &str) -> bool {
+        let destination = self
+            .entries
+            .get(id)
+            .map(|entry| entry.workspace.as_str())
+            .unwrap_or_default();
+        if self.workspace.is_empty() || self.workspace == destination {
+            return false;
+        }
+        self.workspace = destination.to_owned();
+        true
+    }
+
     pub(crate) fn initial_width(&self) -> u16 {
         if self.expanded {
             self.width
@@ -114,6 +127,26 @@ mod tests {
         assert_eq!(settings.sidebar.shortcut.accelerator(), Some("CmdOrCtrl+K"));
         assert!(serde_json::from_str::<Shortcut>("\"primary-r\"").is_err());
     }
+    #[test]
+    fn activation_reveals_other_or_unassigned_workspace_and_preserves_all_filter() {
+        let mut sidebar = Sidebar::default();
+        sidebar.entries.insert(
+            "work".into(),
+            Entry {
+                workspace: "Office".into(),
+                ..Default::default()
+            },
+        );
+        assert!(!sidebar.reveal_workspace("work"));
+        assert_eq!(sidebar.workspace, "");
+        sidebar.workspace = "Home".into();
+        assert!(sidebar.reveal_workspace("work"));
+        assert_eq!(sidebar.workspace, "Office");
+        assert!(!sidebar.reveal_workspace("work"));
+        assert!(sidebar.reveal_workspace("unassigned"));
+        assert_eq!(sidebar.workspace, "");
+    }
+
     #[test]
     fn invalid_sizes_text_and_stale_instances_are_rejected() {
         let mut sidebar = Sidebar {

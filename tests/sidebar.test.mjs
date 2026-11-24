@@ -19,6 +19,7 @@ const {
   mergeOrder,
   serviceBuckets,
   nextUnread,
+  workspaceUnread,
 } = context.model;
 const ids = new Set(["a", "b", "c", "d"]);
 const services = [...ids].map((id) => ({ id, enabled: id !== "d" }));
@@ -81,4 +82,25 @@ test("visible bucket order preserves hidden slots; next unread wraps past disabl
   assert.equal(nextUnread(services, unread, "a").id, "c");
   assert.equal(nextUnread(services, unread, "c").id, "a");
   assert.equal(nextUnread(services, { services: {} }, "a"), undefined);
+});
+
+test("workspace indicators count only enabled services with observed unread activity", () => {
+  const sidebar = {
+    ...defaultSidebar,
+    entries: {
+      a: { ...defaultEntry, workspace: "NAS" },
+      c: { ...defaultEntry, workspace: "NAS" },
+    },
+  };
+  const observations = {
+    services: {
+      ...unread.services,
+      b: { certainty: "unknown" },
+      a: { hasUnread: true, totalUnreadCount: 8 },
+    },
+  };
+  const counts = workspaceUnread(services, sidebar, observations);
+  assert.equal(counts.size, 2);
+  assert.equal(counts.get(""), 2);
+  assert.equal(counts.get("NAS"), 2);
 });
