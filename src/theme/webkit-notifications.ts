@@ -34,6 +34,7 @@ export function sessionId(host: WebkitNotificationHost): string {
 export function installWebkitNotifications(host: WebkitNotificationHost) {
   const session = sessionId(host);
   let next = 0;
+  const live = new Map<number, ChatPlusNotification>();
 
   class ChatPlusNotification extends EventTarget {
     // Granting here only lets providers create notifications; the shell drops
@@ -61,6 +62,8 @@ export function installWebkitNotifications(host: WebkitNotificationHost) {
     readonly icon: string;
     readonly data: unknown;
     readonly silent: boolean | null;
+    readonly lang: string;
+    readonly dir: NotificationDirection;
     readonly timestamp = Date.now();
     onclick: ((event: Event) => void) | null = null;
     onshow: ((event: Event) => void) | null = null;
@@ -82,7 +85,15 @@ export function installWebkitNotifications(host: WebkitNotificationHost) {
       this.icon = text(options.icon, 2048);
       this.data = options.data ?? null;
       this.silent = typeof options.silent === "boolean" ? options.silent : null;
+      this.lang = text(options.lang, 128);
+      this.dir =
+        options.dir === "rtl" || options.dir === "ltr" ? options.dir : "auto";
       this.#id = ++next;
+      for (const type of ["click", "show", "close", "error"] as const) {
+        this.addEventListener(type, (event) =>
+          this[`on${type}`]?.call(this, event),
+        );
+      }
       let sent = false;
       const bridge = nativeBridge(host);
       if (bridge) {
@@ -99,31 +110,38 @@ export function installWebkitNotifications(host: WebkitNotificationHost) {
             }),
           );
           sent = true;
+          if (live.size >= 128) live.delete(live.keys().next().value!);
+          live.set(this.#id, this);
         } catch {
           // A navigating view can revoke the bridge; report the failure like a browser would.
         }
       }
-      queueMicrotask(() => this.#fire(sent ? "show" : "error"));
+      // Handing a packet to the outbox does not prove OS delivery.
+      if (!sent) queueMicrotask(() => this.dispatchEvent(new Event("error")));
     }
 
     close() {
       if (this.#closed) return;
       this.#closed = true;
-      queueMicrotask(() => this.#fire("close"));
-    }
-
-    #fire(type: "show" | "close" | "error") {
-      const event = new Event(type);
-      const handler = this[`on${type}`];
-      try {
-        if (typeof handler === "function") handler.call(this, event);
-      } catch {
-        // Provider handler errors stay inside the provider, as with native events.
-      }
-      this.dispatchEvent(event);
+      live.delete(this.#id);
+      queueMicrotask(() => this.dispatchEvent(new Event("close")));
     }
   }
 
+  Object.defineProperty(host, "__chatplusNotificationEvent", {
+    configurable: true,
+    value: (documentSession: string, id: number, event: string) => {
+      if (documentSession !== session || /^0+$/.test(session)) return false;
+      const notice = live.get(id);
+      if (!notice || !["show", "click", "close"].includes(event)) return false;
+      if (event === "close") notice.close();
+      else {
+        if (event === "click") live.delete(id);
+        notice.dispatchEvent(new Event(event));
+      }
+      return true;
+    },
+  });
   Object.defineProperty(host, "Notification", {
     configurable: true,
     writable: true,

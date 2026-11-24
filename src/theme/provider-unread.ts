@@ -14,6 +14,7 @@ export interface ProviderHostWindow extends NativeBridgeHost {
     generation: number,
     incomingSequence?: number,
   ) => void;
+  __chatplusNotificationConversation?: (tag: string) => string | null;
   __chatplusIsViewingNotification?: (
     notification: ProviderNotification,
   ) => boolean;
@@ -657,6 +658,10 @@ export function installUnreadAdapter(
     if (incomingSequence <= through) arrivalOverflow = false;
     lastKey = undefined;
   };
+  if (adapter.notificationConversation) {
+    host.__chatplusNotificationConversation = (tag) =>
+      disposed ? null : adapter.notificationConversation!(tag);
+  }
   host.__chatplusIsViewingNotification = (notification) => {
     if (disposed) return false;
     const arrival = notification.arrival;
@@ -823,6 +828,7 @@ export function installUnreadAdapter(
     document.removeEventListener("visibilitychange", presentationChanged, true);
     delete host.__chatplusExtendedActivity;
     delete host.__chatplusSetForeground;
+    delete host.__chatplusNotificationConversation;
     delete host.__chatplusIsViewingNotification;
     delete host.__chatplusAcceptRead;
     delete host.__chatplusCompleteArrival;

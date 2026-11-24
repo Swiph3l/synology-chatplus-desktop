@@ -49,6 +49,8 @@ pub struct ServicePolicy {
     pub mute_until: Option<i64>,
     pub sound: bool,
     pub preview: Option<NotificationPreview>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub priority: bool,
 }
 
 impl Default for ServicePolicy {
@@ -57,11 +59,18 @@ impl Default for ServicePolicy {
             mute_until: None,
             sound: true,
             preview: None,
+            priority: false,
         }
     }
 }
 
 impl Policy {
+    pub fn priority(&self, id: &str) -> bool {
+        self.services
+            .get(id)
+            .is_some_and(|service| service.priority)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if let Some(hours) = self.quiet_hours {
             hours.validate()?;
@@ -121,6 +130,10 @@ pub enum PolicyChange {
         id: String,
         enabled: bool,
     },
+    Priority {
+        id: String,
+        enabled: bool,
+    },
     Preview {
         id: String,
         preview: Option<NotificationPreview>,
@@ -168,6 +181,9 @@ pub fn apply_change(
         }
         PolicyChange::Sound { id, enabled } => service_override(settings, id)?.sound = enabled,
         PolicyChange::Preview { id, preview } => service_override(settings, id)?.preview = preview,
+        PolicyChange::Priority { id, enabled } => {
+            service_override(settings, id)?.priority = enabled
+        }
         PolicyChange::Reset { id } => {
             settings.notification_policy.services.remove(&id);
         }
@@ -182,10 +198,13 @@ pub struct Notice {
     service_id: String,
     time: i64,
     read: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conversation_group: Option<u64>,
 }
 
 struct Entry {
     notice: Notice,
+    conversation: Option<u64>,
     provider: crate::providers::ProviderId,
     url: String,
 }
@@ -206,7 +225,7 @@ pub struct History {
 }
 
 impl History {
-    fn record(&mut self, service: &ServiceConfig, time: i64) {
+    fn record(&mut self, service: &ServiceConfig, time: i64) -> u64 {
         self.next_id += 1;
         if self.entries.len() == HISTORY_LIMIT {
             self.entries.pop_back();
@@ -217,10 +236,38 @@ impl History {
                 service_id: service.id.clone(),
                 time,
                 read: false,
+                conversation_group: None,
             },
+            conversation: None,
             provider: service.provider,
             url: service.url.clone(),
         });
+        self.next_id
+    }
+
+    fn group(&mut self, service: &ServiceConfig, id: u64, conversation: u64) -> bool {
+        if service.provider != crate::providers::ProviderId::Discord {
+            return false;
+        }
+        let group = self
+            .entries
+            .iter()
+            .find(|e| e.matches(service) && e.conversation == Some(conversation))
+            .and_then(|e| e.notice.conversation_group)
+            .unwrap_or(id);
+        let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.matches(service) && e.notice.id == id)
+        else {
+            return false;
+        };
+        if entry.conversation.is_some() {
+            return false;
+        }
+        entry.conversation = Some(conversation);
+        entry.notice.conversation_group = Some(group);
+        true
     }
 
     fn retain_configured(&mut self, services: &[ServiceConfig]) {
@@ -257,22 +304,38 @@ fn changed(app: &AppHandle) {
 }
 
 /// Called once per distinct, validated provider event, before OS delivery policy.
-pub fn record(app: &AppHandle, service: &ServiceConfig, first: bool) {
+pub fn record(app: &AppHandle, service: &ServiceConfig, first: bool) -> Option<u64> {
     if !first {
-        return;
+        return None;
     }
     let state = app.state::<crate::state::AppState>();
     let settings = state.0.lock().unwrap_or_else(|e| e.into_inner());
     if !crate::services::configured_identity(&settings, service) {
-        return;
+        return None;
     }
-    app.state::<Center>()
+    let id = app
+        .state::<Center>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .record(service, chrono::Utc::now().timestamp_millis());
     drop(settings);
     changed(app);
+    Some(id)
+}
+
+pub fn group(app: &AppHandle, service: &ServiceConfig, id: Option<u64>, conversation: Option<u64>) {
+    if let (Some(id), Some(conversation)) = (id, conversation) {
+        let changed_group = app
+            .state::<Center>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .group(service, id, conversation);
+        if changed_group {
+            changed(app);
+        }
+    }
 }
 
 pub fn retain_configured(app: &AppHandle, services: &[ServiceConfig]) {

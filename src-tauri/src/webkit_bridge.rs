@@ -356,7 +356,7 @@ async fn run(
                     continue;
                 }
                 let (token, first) = history.observe(incoming.identity(service.provider));
-                crate::notification_center::record(app, service, first);
+                let center_id = crate::notification_center::record(app, service, first);
                 let generation = crate::unread::begin_incoming_for(
                     app,
                     &service.id,
@@ -369,7 +369,12 @@ async fn run(
                     service,
                     bridge,
                     &view,
-                    super::viewing_query(&incoming.tag, &incoming.title, generation.read),
+                    super::observation_script(
+                        service,
+                        &incoming.tag,
+                        &incoming.title,
+                        generation.read,
+                    ),
                 )
                 .await;
                 // A conservative completion never invents a read when evaluation
@@ -390,8 +395,14 @@ async fn run(
                     view.url()
                         .is_ok_and(|url| current_document(&batch, value, &url))
                 });
-                let viewed =
-                    document_current && viewing.as_ref().is_ok_and(|value| value == "true");
+                let (viewed, conversation) = viewing
+                    .as_ref()
+                    .map(|value| super::observation(value))
+                    .unwrap_or_default();
+                if document_current {
+                    crate::notification_center::group(app, service, center_id, conversation);
+                }
+                let viewed = document_current && viewed;
                 let owns_unread = crate::unread::provider_tracks_browser_arrivals(service.provider);
                 if owns_unread
                     && crate::unread::acknowledged_after(app, &service.id, generation.read)
@@ -420,9 +431,16 @@ async fn run(
                 {
                     crate::unread::accept_read_for(app, &service.id, &[generation.read]);
                 }
-                crate::desktop_notifications::deliver_for(
+                let target = crate::desktop_notifications::WebkitTarget {
+                    document: batch.document_id.clone(),
+                    session: incoming.session.clone(),
+                    id: incoming.id,
+                };
+                let delivered = crate::desktop_notifications::deliver_for(
                     app,
                     crate::desktop_notifications::NotificationDelivery {
+                        #[cfg(target_os = "linux")]
+                        webkit_target: &target,
                         service,
                         bridge_id: bridge,
                         title: &incoming.title,
@@ -435,6 +453,11 @@ async fn run(
                         provider_silent: incoming.silent,
                     },
                 );
+                if delivered {
+                    if let Some(script) = target.script(service, "show") {
+                        let _ = view.eval(script);
+                    }
+                }
                 if verification.is_err() || !document_current {
                     return;
                 }

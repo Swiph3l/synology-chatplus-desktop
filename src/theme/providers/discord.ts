@@ -707,6 +707,13 @@ export function createDiscordAdapter(
         ? viewport.channel
         : null;
     },
+    notificationConversation(tag) {
+      if (!new RegExp(`^${snowflake}$`).test(tag)) return null;
+      const channel = conversationChannel(document);
+      if (!channel) return null;
+      const row = document.getElementById(`chat-messages-${channel}-${tag}`);
+      return row?.closest('[data-list-id="chat-messages"]') ? channel : null;
+    },
     isViewingNotification(notification: ProviderNotification) {
       if (!new RegExp(`^${snowflake}$`).test(notification.tag)) return false;
       const viewport = conversationViewport(document, true);

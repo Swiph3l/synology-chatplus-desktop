@@ -441,6 +441,55 @@ fn viewing_query(tag: &str, title: &str, arrival: u64) -> String {
     format!("(()=>{{try{{return window.__chatplusIsViewingNotification?.({payload})===true}}catch{{return false}}}})()")
 }
 
+fn observation_script(
+    service: &crate::providers::ServiceConfig,
+    tag: &str,
+    title: &str,
+    arrival: u64,
+) -> String {
+    let Ok(url) = url::Url::parse(&service.url) else {
+        return "false".into();
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return "false".into();
+    }
+    let origin = serde_json::json!(url.origin().ascii_serialization());
+    let viewed = viewing_query(tag, title, arrival);
+    let result = if service.provider == crate::providers::ProviderId::Discord {
+        let tag = serde_json::json!(bounded_notification_tag(tag));
+        format!("{{viewed,conversation:window.__chatplusNotificationConversation?.({tag})??null}}")
+    } else {
+        "viewed".into()
+    };
+    // The top-level page can navigate after the native event's sender was validated.
+    format!("(()=>{{if(location.origin!=={origin})return false; const viewed={viewed}; return {result};}})()")
+}
+
+fn observation(value: &str) -> (bool, Option<u64>) {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Evidence {
+        viewed: bool,
+        conversation: Option<String>,
+    }
+    if value.len() > 128 {
+        return (false, None);
+    }
+    if let Ok(evidence) = serde_json::from_str::<Evidence>(value) {
+        let channel = evidence
+            .conversation
+            .filter(|s| {
+                (17..=20).contains(&s.len())
+                    && !s.starts_with('0')
+                    && s.bytes().all(|b| b.is_ascii_digit())
+            })
+            .and_then(|s| s.parse().ok());
+        (evidence.viewed, channel)
+    } else {
+        (serde_json::from_str::<bool>(value).unwrap_or(false), None)
+    }
+}
+
 fn bounded_notification_tag(tag: &str) -> &str {
     // Swiph3l: Opaque correlation evidence must stay exact. A clipped prefix
     // could match a different event, so oversized tags remain unknown.
@@ -566,6 +615,7 @@ impl<T> PendingQueries<T> {
 #[cfg(windows)]
 #[derive(Clone)]
 struct PendingNotification {
+    center_id: Option<u64>,
     service: crate::providers::ServiceConfig,
     title: String,
     body: String,
@@ -1028,6 +1078,27 @@ fn finish_attention_query(app: &tauri::AppHandle, token: u64, succeeded: bool, v
 }
 
 #[cfg(windows)]
+pub fn report_user_dismissal(app: &tauri::AppHandle, id: &str, identity: &str, generation: u64) {
+    let context = NOTIFICATION_ACTIVATIONS.with(|contexts| {
+        let mut contexts = contexts.borrow_mut();
+        let i = contexts.iter().position(|c| {
+            c.service.id == id && c.identity == identity && c.generation == generation
+        })?;
+        contexts.remove(i)
+    });
+    if let Some(context) = context {
+        if crate::services::configured(app, &context.service)
+            && current_bridge(app, id, context.bridge_id)
+            && context.lifetime.state.borrow_mut().close()
+        {
+            unsafe {
+                let _ = context.lifetime.notification.ReportClosed();
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, generation: u64) {
     let context = NOTIFICATION_ACTIVATIONS.with(|contexts| {
         let mut contexts = contexts.borrow_mut();
@@ -1255,12 +1326,23 @@ fn finish_query(
     app: &tauri::AppHandle,
     token: u64,
     provider_viewed: bool,
+    conversation: Option<u64>,
     reason: crate::diagnostics::NotificationReason,
 ) {
     let query = NOTIFICATION_QUERIES.with(|queries| queries.borrow_mut().take(token));
     let Some(query) = query else {
         return;
     };
+    if current_bridge(app, &query.pending.service.id, query.pending.bridge_id)
+        && crate::services::configured(app, &query.pending.service)
+    {
+        crate::notification_center::group(
+            app,
+            &query.pending.service,
+            query.pending.center_id,
+            conversation,
+        );
+    }
     // Swiph3l: Callback, synchronous failure and timeout compete for one record;
     // only the winner may deliver, report shown and complete the native deferral.
     query
@@ -1306,7 +1388,8 @@ fn query_notification_view(
         return;
     }
     let completed = Arc::new(AtomicBool::new(false));
-    let script = HSTRING::from(viewing_query(
+    let script = HSTRING::from(observation_script(
+        &pending.service,
         &pending.tag,
         &pending.title,
         pending.generation,
@@ -1334,6 +1417,7 @@ fn query_notification_view(
                 &timer_app,
                 token,
                 false,
+                None,
                 crate::diagnostics::NotificationReason::ViewingQueryTimeout,
             );
         });
@@ -1341,8 +1425,16 @@ fn query_notification_view(
     let callback_app = app.clone();
     let handler =
         webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |status, value| {
-            let (viewed, reason) = viewing_outcome(status.is_ok(), &value);
-            finish_query(&callback_app, token, viewed, reason);
+            let (viewed, conversation) = observation(&value);
+            let (_, reason) =
+                viewing_outcome(status.is_ok(), if viewed { "true" } else { "false" });
+            finish_query(
+                &callback_app,
+                token,
+                status.is_ok() && viewed,
+                status.is_ok().then_some(conversation).flatten(),
+                reason,
+            );
             Ok(())
         }));
     if unsafe { core.ExecuteScript(&script, &handler) }.is_err() {
@@ -1350,6 +1442,7 @@ fn query_notification_view(
             app,
             token,
             false,
+            None,
             crate::diagnostics::NotificationReason::ViewingQueryFailed,
         );
     }
@@ -1499,11 +1592,6 @@ pub fn attach(
                     let Some(args) = args else {
                         return Ok(());
                     };
-                    // Swiph3l: Own even muted/suppressed events or WebView2 also displays an unfiltered duplicate toast.
-                    args.SetHandled(true).map_err(|error| {
-                        bridge_status(&notify_app, &notify_service.id, crate::diagnostics::NotificationReason::BridgeEventFailed);
-                        error
-                    })?;
                     let mut origin = PWSTR::null();
                     args.SenderOrigin(&mut origin).map_err(|error| {
                         bridge_status(&notify_app, &notify_service.id, crate::diagnostics::NotificationReason::BridgeEventFailed);
@@ -1527,7 +1615,7 @@ pub fn attach(
                     })?;
                     let (token, first_observation) =
                         seen.observe(notification.cast::<windows::core::IUnknown>()?);
-                    crate::notification_center::record(&notify_app, &notify_service, first_observation);
+                    let center_id = crate::notification_center::record(&notify_app, &notify_service, first_observation);
                     let identity = format!("{bridge_id}:{token}");
                     // Swiph3l: Duplicate callbacks must not resurrect acknowledged unread; native retry reservations remain a separate lifecycle.
                     let generation = crate::unread::begin_incoming_for(
@@ -1545,6 +1633,14 @@ pub fn attach(
                             return Ok(());
                         }
                     };
+                    // Handled is irreversible. Leave browser ownership intact on a
+                    // setup failure, and begin native delivery only after cancellation
+                    // is observable on this exact source and browser object.
+                    if let Err(error) = args.SetHandled(true) {
+                        crate::unread::complete_incoming_for(&notify_app, &notify_service.id, generation.read, first_observation);
+                        bridge_status(&notify_app, &notify_service.id, crate::diagnostics::NotificationReason::BridgeEventFailed);
+                        return Err(error);
+                    }
                     if !first_observation {
                         crate::diagnostics::notification(
                             &notify_app,
@@ -1569,6 +1665,7 @@ pub fn attach(
                         &crate::i18n::t(&notify_app, "notification.newMessage"),
                     );
                     let pending = PendingNotification {
+                        center_id,
                         service: notify_service.clone(),
                         title: content.title,
                         body: content.body,
@@ -2879,6 +2976,27 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn notification_observation_checks_the_live_origin_before_invoking_either_provider_hook() {
+        use crate::providers::ProviderId;
+        let mut service = whatsapp_permission_settings().services.remove(0);
+        service.url = "https://chat.example:8443/work/".into();
+        for provider in [ProviderId::Whatsapp, ProviderId::Discord] {
+            service.provider = provider;
+            let query = observation_script(&service, "tag", "sender", 7);
+            assert!(query.starts_with(r#"(()=>{if(location.origin!=="https://chat.example:8443")return false; const viewed="#));
+            assert!(query.contains("__chatplusIsViewingNotification"));
+            assert_eq!(
+                query.contains("__chatplusNotificationConversation"),
+                provider == ProviderId::Discord
+            );
+        }
+        for invalid in ["", "about:blank"] {
+            service.url = invalid.into();
+            assert_eq!(observation_script(&service, "tag", "sender", 7), "false");
+        }
+    }
+
     #[test]
     fn explicit_provider_permission_scope_uses_clicked_instance_without_changing_preferences() {
         let settings = whatsapp_permission_settings();

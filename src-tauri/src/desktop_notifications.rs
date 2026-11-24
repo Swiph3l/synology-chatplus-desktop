@@ -20,6 +20,7 @@ pub struct Tracking {
     pub bridges: HashMap<String, (u64, bool)>,
     duplicates: HashMap<u64, Instant>,
     retryable: HashMap<u64, Instant>,
+    bursts: HashMap<String, std::collections::VecDeque<Instant>>,
     pub last_status: String,
     pub last_send_succeeded: Option<bool>,
     last_permission: Option<NativeState>,
@@ -54,6 +55,31 @@ struct WebkitActivation {
     service: crate::providers::ServiceConfig,
     bridge_id: u64,
     arrival_generation: u64,
+    target: WebkitTarget,
+}
+
+#[cfg(any(not(windows), test))]
+#[derive(Clone, Debug)]
+pub(crate) struct WebkitTarget {
+    pub document: String,
+    pub session: String,
+    pub id: u64,
+}
+
+#[cfg(any(not(windows), test))]
+impl WebkitTarget {
+    pub fn script(
+        &self,
+        service: &crate::providers::ServiceConfig,
+        event: &'static str,
+    ) -> Option<String> {
+        let origin = url::Url::parse(&service.url)
+            .ok()?
+            .origin()
+            .ascii_serialization();
+        Some(format!("(location.origin === {} && window.__chatplusWebkitBridge?.documentId === {} && window.__chatplusNotificationEvent?.({}, {}, {}) === true)",
+            serde_json::json!(origin), serde_json::json!(self.document), serde_json::json!(self.session), self.id, serde_json::json!(event)))
+    }
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -86,18 +112,18 @@ pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result
         if action.action_id() != "tap" || id <= 0 {
             return;
         }
+        let route = handle
+            .state::<Service>()
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .activations
+            .take(id);
+        let Some(route) = route else {
+            return;
+        };
         let app = handle.clone();
         let _ = handle.run_on_main_thread(move || {
-            let route = app
-                .state::<Service>()
-                .0
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .activations
-                .take(id);
-            let Some(route) = route else {
-                return;
-            };
             let service_id = &route.service.id;
             if !crate::services::configured(&app, &route.service)
                 || !crate::notification_bridge::current_bridge(&app, service_id, route.bridge_id)
@@ -105,6 +131,34 @@ pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result
                 return;
             }
             let succeeded = crate::window::activate_notification_for(&app, &route.service).is_ok();
+            if succeeded {
+                if let (Some(view), Some(script)) = (
+                    app.get_webview(&crate::services::label(service_id)),
+                    route.target.script(&route.service, "click"),
+                ) {
+                    let callback_app = app.clone();
+                    let id = service_id.clone();
+                    let generation = route.arrival_generation;
+                    if view
+                        .eval_with_callback(script, move |result| {
+                            notification(
+                                &callback_app,
+                                &id,
+                                Event::ProviderActivated,
+                                if result == "true" {
+                                    Reason::ProviderActivation
+                                } else {
+                                    Reason::ProviderActivationFallback
+                                },
+                                generation,
+                            );
+                        })
+                        .is_ok()
+                    {
+                        return;
+                    }
+                }
+            }
             if !succeeded {
                 let _ = app.emit_to("main", "notification-issue", ());
             }
@@ -436,6 +490,8 @@ fn suppression_reason(
     }
 }
 pub(crate) struct NotificationDelivery<'a> {
+    #[cfg(target_os = "linux")]
+    pub webkit_target: &'a WebkitTarget,
     pub service: &'a crate::providers::ServiceConfig,
     pub bridge_id: u64,
     pub title: &'a str,
@@ -450,6 +506,8 @@ pub(crate) struct NotificationDelivery<'a> {
 
 pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -> bool {
     let NotificationDelivery {
+        #[cfg(target_os = "linux")]
+        webkit_target,
         service,
         bridge_id,
         title,
@@ -494,15 +552,23 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     // only exact native event identity deduplicates delivery, never a cooldown.
     let duplicate = event_key(&format!("{id}:{identity}"));
     let at = Instant::now();
-    let reserved = {
+    let decision = {
         let service = app.state::<Service>();
         let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
-        reserve_delivery(&mut tracking, duplicate, at, first_observation)
+        if !reserve_delivery(&mut tracking, duplicate, at, first_observation) {
+            Some(Reason::DuplicateEvent)
+        } else if first_observation
+            && !admit_burst(&mut tracking.bursts, id, policy.priority(id), at)
+        {
+            Some(Reason::BurstLimited)
+        } else {
+            None
+        }
     };
     // Swiph3l: Diagnostics can query the native window; release delivery tracking
     // before crossing that UI boundary so another callback cannot deadlock on it.
-    if !reserved {
-        return suppress(Reason::DuplicateEvent);
+    if let Some(reason) = decision {
+        return suppress(reason);
     }
     let presentation = crate::notification_presentation::prepare(
         Some(config),
@@ -521,6 +587,8 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
             && !provider_silent,
         Some(config),
         Some(ToastEvent {
+            #[cfg(target_os = "linux")]
+            webkit_target,
             identity,
             bridge_id,
             arrival_generation,
@@ -561,6 +629,35 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
         arrival_generation,
     );
     result.is_ok()
+}
+
+// Limit OS interruptions per account while preserving every validated arrival
+// in the bounded local center and the independently maintained unread state.
+fn admit_burst(
+    bursts: &mut HashMap<String, std::collections::VecDeque<Instant>>,
+    id: &str,
+    priority: bool,
+    at: Instant,
+) -> bool {
+    let window = Duration::from_secs(10);
+    bursts.retain(|_, seen| {
+        while seen
+            .front()
+            .is_some_and(|then| at.saturating_duration_since(*then) >= window)
+        {
+            seen.pop_front();
+        }
+        !seen.is_empty()
+    });
+    if bursts.len() >= 12 && !bursts.contains_key(id) {
+        return false;
+    }
+    let seen = bursts.entry(id.to_owned()).or_default();
+    if seen.len() >= if priority { 10 } else { 5 } {
+        return false;
+    }
+    seen.push_back(at);
+    true
 }
 
 fn reserve_delivery(
@@ -646,6 +743,8 @@ pub(crate) fn withdraw_for(id: &str, identity: &str, generation: u64) -> bool {
 
 #[derive(Clone, Copy)]
 struct ToastEvent<'a> {
+    #[cfg(target_os = "linux")]
+    webkit_target: &'a WebkitTarget,
     #[cfg_attr(not(windows), allow(dead_code))]
     identity: &'a str,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -670,6 +769,7 @@ fn show(
     let event_identity = event.map(|event| event.identity.to_owned());
     let arrival_generation = event.map_or(0, |event| event.arrival_generation);
     let dismissal_service = service_id.clone();
+    let dismissal_identity = event_identity.clone();
     let presentation_service = service_id.clone();
     let icon = crate::notification_presentation::icon_path(app, service).ok();
     let key = service_id
@@ -685,9 +785,22 @@ fn show(
         // Record only fixed lifecycle outcomes; dismissal never acknowledges read.
         if let Some(id) = dismissal_service.clone() {
             let app = dismissal_app.clone();
+            let identity = dismissal_identity.clone();
+            let user_dismissed =
+                reason == Some(windows::UI::Notifications::ToastDismissalReason::UserCanceled);
             let reason = dismissal_reason(reason);
             let dispatcher = app.clone();
             let _ = dispatcher.run_on_main_thread(move || {
+                if user_dismissed {
+                    if let Some(identity) = identity {
+                        crate::notification_bridge::report_user_dismissal(
+                            &app,
+                            &id,
+                            &identity,
+                            arrival_generation,
+                        );
+                    }
+                }
                 crate::diagnostics::notification(
                     &app,
                     &id,
@@ -789,6 +902,7 @@ fn show(
             .unwrap_or_else(|error| error.into_inner())
             .activations
             .retain(WebkitActivation {
+                target: event.webkit_target.clone(),
                 service: service.clone(),
                 bridge_id: event.bridge_id,
                 arrival_generation: event.arrival_generation,
@@ -802,6 +916,34 @@ fn show(
     #[cfg(target_os = "linux")]
     {
         builder = builder.id(id.unwrap_or(0));
+        if let Some(id) = id {
+            let handle = app.clone();
+            builder = builder.on_close(move || {
+                let route = handle
+                    .state::<Service>()
+                    .0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .activations
+                    .take(id);
+                if let Some(route) = route {
+                    if crate::services::configured(&handle, &route.service)
+                        && crate::notification_bridge::current_bridge(
+                            &handle,
+                            &route.service.id,
+                            route.bridge_id,
+                        )
+                    {
+                        if let (Some(view), Some(script)) = (
+                            handle.get_webview(&crate::services::label(&route.service.id)),
+                            route.target.script(&route.service, "close"),
+                        ) {
+                            let _ = view.eval(script);
+                        }
+                    }
+                }
+            });
+        }
     }
     if sound {
         builder = builder.sound("message-new-instant");
@@ -894,9 +1036,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn storm_budgets_are_scoped_bounded_and_expire_at_ten_seconds() {
+        let start = Instant::now();
+        let mut bursts = HashMap::new();
+        for _ in 0..5 {
+            assert!(admit_burst(&mut bursts, "work", false, start));
+        }
+        assert!(!admit_burst(&mut bursts, "work", false, start));
+        for _ in 0..10 {
+            assert!(admit_burst(&mut bursts, "home", true, start));
+        }
+        assert!(!admit_burst(&mut bursts, "home", true, start));
+        assert!(!admit_burst(
+            &mut bursts,
+            "work",
+            false,
+            start + Duration::from_secs(9)
+        ));
+        assert!(admit_burst(
+            &mut bursts,
+            "work",
+            false,
+            start + Duration::from_secs(10)
+        ));
+        assert_eq!(bursts.len(), 1);
+    }
+
+    #[test]
     fn webkit_click_ids_consume_their_own_bridge_and_service_once() {
         let mut activations = WebkitActivations::default();
         let route = |id: &str, bridge_id| WebkitActivation {
+            target: WebkitTarget {
+                document: "document".into(),
+                session: "session".into(),
+                id: 1,
+            },
             service: crate::providers::ServiceConfig {
                 id: id.into(),
                 provider: crate::providers::ProviderId::Discord,
