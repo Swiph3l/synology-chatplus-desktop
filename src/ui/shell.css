@@ -2,8 +2,24 @@
   font-family: "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.45;
-  color: #24292f;
-  background: #f6f7f9;
+  color: var(--text);
+  background: var(--canvas);
+  --text: #202632;
+  --canvas: #f6f7f9;
+  --sidebar: #edeff3;
+  --success: #246a47;
+  --warning: #855412;
+  --control-height: 32px;
+  --control-radius: 5px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --icon-size: 16px;
+  --focus-width: 2px;
+  --motion-fast: 110ms;
+  --motion-easing: ease-out;
   color-scheme: light;
   --surface: #fff;
   --surface-subtle: #f1f3f5;
@@ -22,8 +38,12 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  color: #e7ebf0;
-  background: #161a20;
+  --text: #e1e6ed;
+  --canvas: #161a20;
+  --sidebar: #1c2026;
+  --success: #8ed3aa;
+  --warning: #f4c783;
+
   --surface: #1c2128;
   --surface-subtle: #222830;
   --border: #3b434f;
@@ -42,8 +62,12 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    color: #e7ebf0;
-    background: #161a20;
+    --text: #e1e6ed;
+    --canvas: #161a20;
+    --sidebar: #1c2026;
+    --success: #8ed3aa;
+    --warning: #f4c783;
+
     --surface: #1c2128;
     --surface-subtle: #222830;
     --border: #3b434f;
@@ -58,6 +82,19 @@
     --accent-foreground: #fff;
     --danger: #ff8992;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+  }
+}
+:root[data-reduced-motion="true"] {
+  --motion-fast: 0ms;
+}
+:root[data-reduced-motion="true"]
+  :is(button, input, select, #save-feedback, .sidebar-panel) {
+  transition-duration: 0s;
 }
 
 * {
@@ -115,7 +152,7 @@ body.services-page {
   height: 100%;
   padding: 8px 7px;
   border-right: 1px solid var(--border);
-  background: var(--surface-subtle);
+  background: var(--sidebar);
   grid-column: 1;
   grid-row: 1;
   min-height: 0;
@@ -858,7 +895,7 @@ button:disabled {
   min-height: 16px;
   margin-top: 8px;
   font-size: 12px;
-  color: #2e9f47;
+  color: var(--success);
   opacity: 0;
   transform: translateY(-2px);
   transition:
