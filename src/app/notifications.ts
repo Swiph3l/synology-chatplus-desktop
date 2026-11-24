@@ -6,11 +6,17 @@ export interface NotificationPolicy {
   quietHours: QuietHours | null;
   services: Record<
     string,
-    { muteUntil: number | null; sound: boolean; preview: Preview | null }
+    {
+      muteUntil: number | null;
+      sound: boolean;
+      preview: Preview | null;
+      priority?: boolean;
+    }
   >;
 }
 export interface Notice {
   id: number;
+  conversationGroup?: number;
   serviceId: string;
   time: number;
   read: boolean;

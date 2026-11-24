@@ -86,7 +86,36 @@ test("WebKit notification shim submits bounded events without native command acc
   let shown = 0;
   message.onshow = () => ++shown;
   tasks.splice(0).forEach((fn) => fn());
+  assert.equal(
+    shown,
+    0,
+    "queueing alone cannot report a displayed OS notification",
+  );
+  assert.equal(
+    host.__chatplusNotificationEvent(sent.session, sent.id, "show"),
+    true,
+  );
   assert.equal(shown, 1);
+  const clicks = [];
+  message.onclick = function (event) {
+    clicks.push(this === message && event.currentTarget === message);
+  };
+  message.addEventListener("click", (event) =>
+    clicks.push(event.target === message),
+  );
+  assert.equal(
+    host.__chatplusNotificationEvent("other", sent.id, "click"),
+    false,
+  );
+  assert.equal(
+    host.__chatplusNotificationEvent(sent.session, sent.id, "click"),
+    true,
+  );
+  assert.deepEqual(clicks, [true, true]);
+  assert.equal(
+    host.__chatplusNotificationEvent(sent.session, sent.id, "click"),
+    false,
+  );
   message.close();
   tasks.splice(0).forEach((fn) => fn());
   assert.equal(bridge.drain().messages.length, 0);

@@ -47,6 +47,7 @@ export interface ProviderUnreadAdapter {
   tracksNotificationArrivals?: boolean;
   onReadAccepted?(arrivals: number[], completeThrough?: number): void;
   onNotificationObserved?(notification: ProviderNotification): void;
+  notificationConversation?(tag: string): string | null;
   isViewingNotification(notification: ProviderNotification): boolean;
   onHostForegroundChanged?(
     foreground: boolean,
