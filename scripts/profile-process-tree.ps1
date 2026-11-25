@@ -8,6 +8,7 @@ param(
     [ValidateRange(1, 3600)][int]$SampleIntervalSeconds = 5,
     [ValidateSet('unconfirmed', 'startup-observation', 'idle', 'single-account', 'multi-account', 'multi-service', 'tray', 'switching', 'closed-service', 'extended')][string]$Scenario = 'unconfirmed',
     [ValidateSet('unconfirmed', 'foreground', 'background', 'minimized', 'tray')][string]$WindowState = 'unconfirmed',
+    [ValidateSet('performance', 'balanced', 'eco', 'custom')][string]$PerformanceProfile,
     [ValidateRange(0, 100)][int]$ServiceCount = 0,
     [ValidateRange(0, 100)][int]$AccountCount = 0,
     [ValidateRange(0, 100)][int]$SynologyChatPlusCount = 0,
@@ -17,6 +18,7 @@ param(
     [ValidateRange(0, 100)][int]$MessengerCount = 0,
     [ValidateRange(0, 100)][int]$MattermostCount = 0,
     [ValidateRange(0, 100)][int]$SlackCount = 0,
+    [ValidateRange(0, 100)][int]$CustomWebCount = 0,
     [ValidateRange(0, 1000000)][int]$SwitchesPerformed = 0,
     [switch]$IncludePrivateWorkingSet
 )
@@ -31,10 +33,10 @@ $collectorProvenance = [ordered]@{
 Import-Module $modulePath -Force
 if ([Environment]::OSVersion.Platform -ne 'Win32NT') { throw 'Windows is required.' }
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Output directory must be new.' }
-$declaredProviders = $SynologyChatPlusCount + $SynologyChatCount + $DiscordCount + $WhatsAppCount + $MessengerCount + $MattermostCount + $SlackCount
+$declaredProviders = $SynologyChatPlusCount + $SynologyChatCount + $DiscordCount + $WhatsAppCount + $MessengerCount + $MattermostCount + $SlackCount + $CustomWebCount
 if ($PSBoundParameters.ContainsKey('ServiceCount') -and $declaredProviders -gt $ServiceCount) { throw 'Provider declarations exceed declared service count.' }
 $workload = [ordered]@{}
-foreach ($parameterName in @('ServiceCount', 'AccountCount', 'SynologyChatPlusCount', 'SynologyChatCount', 'DiscordCount', 'WhatsAppCount', 'MessengerCount', 'MattermostCount', 'SlackCount', 'SwitchesPerformed')) {
+foreach ($parameterName in @('ServiceCount', 'AccountCount', 'SynologyChatPlusCount', 'SynologyChatCount', 'DiscordCount', 'WhatsAppCount', 'MessengerCount', 'MattermostCount', 'SlackCount', 'CustomWebCount', 'SwitchesPerformed')) {
     $workload[$parameterName] = if ($PSBoundParameters.ContainsKey($parameterName)) { [int](Get-Variable -Name $parameterName -ValueOnly) } else { $null }
 }
 
@@ -180,7 +182,7 @@ $metadata = [ordered]@{
     requestedDurationSeconds = $DurationSeconds; observedDurationSeconds = [math]::Round($clock.Elapsed.TotalSeconds, 3); sampleIntervalSeconds = $SampleIntervalSeconds
     root = [ordered]@{ identity = $rootIdentity; pid = $RootProcessId; createdUtc = ([datetime]$root.CreationDate).ToUniversalTime().ToString('o'); executableSha256 = $rootHash; fileVersion = $rootVersion; ageAtObservationSeconds = [math]::Round(($startedUtc - ([datetime]$root.CreationDate).ToUniversalTime()).TotalSeconds, 3) }
     environment = [ordered]@{ osVersion = $os.Version; osBuild = $os.BuildNumber; osArchitecture = $os.OSArchitecture; logicalProcessors = $logicalProcessors; physicalMemoryBytes = [double]$computer.TotalPhysicalMemory; powershellVersion = $PSVersionTable.PSVersion.ToString(); webview2Versions = @($versions.Keys | Sort-Object) }
-    declarations = [ordered]@{ scenario = $Scenario; windowState = $WindowState; workload = $workload; status = 'operator-declared-unverified' }
+    declarations = [ordered]@{ scenario = $Scenario; windowState = $WindowState; performanceProfile = $(if ($PerformanceProfile) { $PerformanceProfile.ToLowerInvariant() } else { $null }); workload = $workload; status = 'operator-declared-unverified' }
     limitations = @('Attach observation is not startup latency.', 'Working-set sums include shared pages more than once; private bytes are the primary additive memory metric.', 'PSS and unique resident memory are not measured.', 'A first CPU observation has no delta; CPU is normalized by logical CPU count.', 'Private working set is optional and PERF age matching may leave it unavailable.', 'Unobserved descendants that orphan before the first snapshot cannot be attributed.', 'Collection has observer overhead; match cadence and environment between runs.')
     sampleCount = $samples.Count; completeSampleCount = @($samples | Where-Object { $_.total.complete }).Count
 }

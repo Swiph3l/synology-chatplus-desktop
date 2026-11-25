@@ -9,6 +9,8 @@ export interface ReportEnvironment {
 }
 
 export interface ResourceSnapshot extends ReportEnvironment {
+  groupPrivateResidentBytes: number | null;
+  groupCpuPercent: number | null;
   uptimeSeconds: number;
   mainResidentBytes: number | null;
   mainPrivateResidentBytes: number | null;
