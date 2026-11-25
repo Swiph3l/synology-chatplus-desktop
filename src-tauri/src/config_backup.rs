@@ -22,6 +22,7 @@ const FIELDS: &[&str] = &[
     "unreadTray",
     "sidebar",
     "notificationPolicy",
+    "performance",
 ];
 const SERVICE_FIELDS: &[&str] = &[
     "id",
@@ -34,6 +35,8 @@ const SERVICE_FIELDS: &[&str] = &[
     "discordIndicator",
     "zoomPercent",
     "hideUnread",
+    "hideBadgeOnOpen",
+    "backgroundPolicy",
     "blockExternalLinks",
     "loadOnDemand",
     "muteAudio",
@@ -60,7 +63,7 @@ pub fn export(settings: &Settings) -> Result<Value, String> {
             .map(|s| select(s, SERVICE_FIELDS))
             .collect(),
     );
-    let result = json!({"format": "chatplus-settings", "version": 1, "configuration": portable});
+    let result = json!({"format": "chatplus-settings", "version": 2, "configuration": portable});
     if serde_json::to_string_pretty(&result)
         .map_err(|_| INVALID)?
         .len()
@@ -81,7 +84,7 @@ fn parse(text: &str) -> Result<Settings, String> {
         .and_then(Value::as_object)
         .ok_or(INVALID)?;
     if file.get("format") != Some(&json!("chatplus-settings"))
-        || file.get("version") != Some(&json!(1))
+        || !matches!(file.get("version").and_then(Value::as_u64), Some(1 | 2))
     {
         return Err(INVALID.into());
     }
@@ -92,9 +95,39 @@ fn parse(text: &str) -> Result<Settings, String> {
     }
     settings.service_schema = 1;
     settings.migrate_services().map_err(|_| INVALID)?;
-    // Reject unknown keys, invalid references, and silent legacy coercions. V1 accepts
-    // the canonical configuration that this version can actually restore.
-    if export(&settings)? != file {
+    let mut canonical = export(&settings)?;
+    if file["version"] == 1 {
+        canonical["version"] = json!(1);
+        let config = canonical["configuration"].as_object_mut().ok_or(INVALID)?;
+        config.remove("performance");
+        let original = file["configuration"]["services"]
+            .as_array()
+            .ok_or(INVALID)?;
+        for (service, previous) in config
+            .get_mut("services")
+            .ok_or(INVALID)?
+            .as_array_mut()
+            .ok_or(INVALID)?
+            .iter_mut()
+            .zip(original)
+        {
+            let service = service.as_object_mut().ok_or(INVALID)?;
+            service.remove("hideBadgeOnOpen");
+            service.remove("backgroundPolicy");
+            if previous.get("spellCheck").is_none() {
+                service.remove("spellCheck");
+            }
+        }
+        for policy in config.get_mut("notificationPolicy").ok_or(INVALID)?["services"]
+            .as_object_mut()
+            .ok_or(INVALID)?
+            .values_mut()
+        {
+            policy.as_object_mut().ok_or(INVALID)?.remove("priority");
+        }
+    }
+    // Compare the entire normalized file including its keys and references.
+    if canonical != file {
         return Err(INVALID.into());
     }
     Ok(settings)
@@ -257,11 +290,29 @@ mod tests {
         assert!(restore(&text, &file, &local).is_err());
     }
     #[test]
+    fn phase_two_exports_migrate_with_neutral_profile_and_badge_defaults() {
+        let local = sample();
+        let mut file = export(&local).unwrap();
+        file["version"] = json!(1);
+        let config = file["configuration"].as_object_mut().unwrap();
+        config.remove("performance");
+        for service in config.get_mut("services").unwrap().as_array_mut().unwrap() {
+            let fields = service.as_object_mut().unwrap();
+            fields.remove("hideBadgeOnOpen");
+            fields.remove("backgroundPolicy");
+        }
+        let restored = parse(&file.to_string()).unwrap();
+        assert_eq!(restored.services[0].web.zoom_percent, 140);
+        assert!(!restored.services[0].web.hide_badge_on_open);
+        file["configuration"]["services"][0]["hideBadgeOnOpen"] = json!(true);
+        assert!(parse(&file.to_string()).is_err());
+    }
+    #[test]
     fn invalid_or_private_input_cannot_replace_settings_or_rebind_an_account() {
         let local = sample();
         let file = export(&local).unwrap();
         for (path, value) in [
-            ("/version", json!(2)),
+            ("/version", json!(99)),
             (
                 "/configuration/services/0/url",
                 json!("https://nas.internal/?token=secret"),

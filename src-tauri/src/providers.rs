@@ -280,11 +280,12 @@ impl DiscordIndicator {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WebPreferences {
+    pub background_policy: crate::performance::BackgroundPolicy,
     pub zoom_percent: u16,
     pub block_external_links: bool,
     pub hide_unread: bool,
-    pub mute_audio: bool,
     pub hide_badge_on_open: bool,
+    pub mute_audio: bool,
     pub spell_check: bool,
     pub load_on_demand: bool,
 }
@@ -292,12 +293,13 @@ pub struct WebPreferences {
 impl Default for WebPreferences {
     fn default() -> Self {
         Self {
+            background_policy: Default::default(),
             zoom_percent: 100,
             block_external_links: false,
             hide_unread: false,
+            hide_badge_on_open: false,
             mute_audio: false,
             spell_check: false,
-            hide_badge_on_open: false,
             load_on_demand: false,
         }
     }

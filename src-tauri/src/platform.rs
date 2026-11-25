@@ -76,7 +76,7 @@ pub fn prompt_sound(theme: &crate::state::Theme) {
 mod recovery;
 #[cfg(windows)]
 pub(crate) use recovery::{
-    connectivity_returned, observe_connection, Sessions as RecoverySessions,
+    connectivity_returned, observe_connection, recovering, Sessions as RecoverySessions,
 };
 
 #[cfg(not(windows))]

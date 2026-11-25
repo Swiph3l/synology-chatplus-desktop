@@ -3,6 +3,7 @@ import type { ServiceConfig } from "./providers";
 import type { Language } from "../i18n";
 export type Theme = "system" | "light" | "dark" | "retro";
 export interface Settings {
+  performance?: import("./performance").PerformancePreferences;
   sidebar?: import("./sidebar").Sidebar;
   onboardingCompleted: boolean;
   serverUrl: string;

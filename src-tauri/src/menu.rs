@@ -757,6 +757,7 @@ pub fn dispatch(app: &AppHandle, action: Action) -> Result<(), String> {
             // Swiph3l: Native events can coalesce during a rapid hide/restore;
             // revoke read gestures immediately rather than relying on a later focus event.
             crate::unread::sync_presentation(app);
+            crate::performance::request(app);
             Ok(())
         }
         Action::Github => project::open(app, Link::Github),

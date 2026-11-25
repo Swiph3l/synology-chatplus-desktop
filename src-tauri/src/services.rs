@@ -69,11 +69,61 @@ impl LoadTicket {
             .unwrap_or_else(|error| error.into_inner())
             .current(self)
     }
+    fn activity(&self, app: &AppHandle, change: impl FnOnce(&mut Activity)) {
+        let lifecycle = app.state::<Lifecycle>();
+        let mut startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
+        if !startup.current(self) {
+            return;
+        }
+        let Some(load) = startup.loads.get_mut(&self.identity.id) else {
+            return;
+        };
+        let old = load.activity;
+        change(&mut load.activity);
+        let changed = old != load.activity;
+        drop(startup);
+        if changed {
+            crate::performance::request(app);
+        }
+    }
+
+    pub(crate) fn audio_quiet(&self, app: &AppHandle, quiet: bool) {
+        self.activity(app, |a| a.audio_quiet = quiet);
+    }
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct Activity {
+    audio_quiet: bool,
+    transfers: usize,
+}
+
+#[cfg(windows)]
+pub(crate) struct ActiveTransfer(AppHandle, LoadTicket);
+
+#[cfg(windows)]
+pub(crate) fn protect_transfer(app: &AppHandle, service: &ServiceConfig) -> Option<ActiveTransfer> {
+    let (ticket, _, _) = memory_state(app, service)?;
+    ticket.activity(app, |a| a.transfers += 1);
+    Some(ActiveTransfer(app.clone(), ticket))
+}
+
+#[cfg(windows)]
+impl Drop for ActiveTransfer {
+    fn drop(&mut self) {
+        self.1
+            .activity(&self.0, |a| a.transfers = a.transfers.saturating_sub(1));
+    }
 }
 
 struct StartupLoad {
     ticket: LoadTicket,
     document: Document,
+    #[cfg(windows)]
+    low_memory: Option<bool>,
+    #[cfg(windows)]
+    activity: Activity,
 }
 
 #[derive(PartialEq, Eq)]
@@ -116,6 +166,10 @@ impl Startup {
             StartupLoad {
                 ticket: ticket.clone(),
                 document: Document::Loading,
+                #[cfg(windows)]
+                low_memory: None,
+                #[cfg(windows)]
+                activity: Activity::default(),
             },
         );
         ticket
@@ -391,6 +445,7 @@ fn run_startup(app: &AppHandle, mut previous: Option<LoadTicket>) {
                         let _ = view.set_focus();
                     }
                     crate::unread::sync_presentation(&handle);
+                    crate::performance::request(&handle);
                 });
             } else {
                 // Do not open Settings, focus a window or include account URLs in logs.
@@ -513,6 +568,39 @@ pub(crate) fn load_status(app: &AppHandle, service: &ServiceConfig) -> &'static 
         None => "unknown",
     }
 }
+#[cfg(windows)]
+pub(crate) fn memory_state(
+    app: &AppHandle,
+    service: &ServiceConfig,
+) -> Option<(LoadTicket, Option<bool>, bool)> {
+    let lifecycle = app.state::<Lifecycle>();
+    let startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
+    let load = startup.loads.get(&service.id)?;
+    (startup.current(&load.ticket)
+        && !startup.reserved(&service.id)
+        && load.ticket.identity == SessionIdentity::from(service))
+    .then(|| {
+        (
+            load.ticket.clone(),
+            load.low_memory,
+            load.activity.audio_quiet && load.activity.transfers == 0,
+        )
+    })
+}
+
+#[cfg(windows)]
+pub(crate) fn record_memory(app: &AppHandle, ticket: &LoadTicket, actual: Option<bool>) -> bool {
+    let lifecycle = app.state::<Lifecycle>();
+    let mut startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
+    if !startup.current(ticket) {
+        return false;
+    }
+    let Some(load) = startup.loads.get_mut(&ticket.identity.id) else {
+        return false;
+    };
+    std::mem::replace(&mut load.low_memory, actual) != actual
+}
+
 pub fn show(app: &AppHandle) -> Result<(), String> {
     present_selected(app, true)
 }
@@ -569,6 +657,7 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
         }
     }
     crate::service_layout::request(app, "activation");
+    crate::performance::request(app);
     crate::unread::sync_presentation(app);
     let _ = app.emit_to("main", "services-changed", &settings);
     crate::unread::refresh(app);

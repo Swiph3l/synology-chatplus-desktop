@@ -185,6 +185,7 @@ pub fn normalize_notification_cooldown_seconds(value: u16) -> u16 {
 // before decoding, without maintaining a second copy of the settings schema.
 #[serde(remote = "Self", rename_all = "camelCase", default)]
 pub struct Settings {
+    pub performance: crate::performance::Preferences,
     pub sidebar: crate::sidebar::Sidebar,
     pub onboarding_completed: bool,
     pub server_url: String,
@@ -214,6 +215,7 @@ impl Default for Settings {
         Self {
             onboarding_completed: false,
             sidebar: Default::default(),
+            performance: Default::default(),
             server_url: String::new(),
             services: Vec::new(),
             active_service: None,
@@ -487,11 +489,18 @@ pub fn persist(app: &AppHandle, mut settings: Settings) -> Result<(), String> {
         }
         return Err(error);
     }
+    let new_policy = old.performance != settings.performance
+        || settings.services.iter().any(|s| {
+            old.notification_policy.priority(&s.id) != settings.notification_policy.priority(&s.id)
+        });
     {
         let state = app.state::<AppState>();
         let mut current = state.0.lock().unwrap_or_else(|e| e.into_inner());
         crate::notification_center::retain_configured(app, &settings.services);
         *current = settings;
+    }
+    if new_policy {
+        crate::performance::request(app);
     }
     crate::tray::refresh(app);
     crate::menu::refresh(app);

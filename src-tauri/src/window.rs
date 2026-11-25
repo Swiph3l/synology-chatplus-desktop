@@ -101,6 +101,7 @@ pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
     }
     if window.label() == "main" {
         crate::service_layout::request(window.app_handle(), "focus-or-restore");
+        crate::performance::request(window.app_handle());
         if let Some(view) = crate::services::active(window.app_handle()) {
             view.set_focus()?;
         }
@@ -213,6 +214,7 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
         .map_err(|_| "Could not register desktop shortcuts.")?;
     let handle = app.clone();
     let event_window = window.clone();
+    let was_minimized = std::sync::atomic::AtomicBool::new(false);
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
             let _ = handle.save_window_state(StateFlags::all());
@@ -220,6 +222,7 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
                 if event_window.hide().is_ok() {
                     api.prevent_close();
                     crate::unread::sync_presentation(&handle);
+                    crate::performance::request(&handle);
                 }
             } else {
                 handle.exit(0);
@@ -231,13 +234,23 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
         {
             let _ = event_window.hide();
             crate::unread::sync_presentation(&handle);
+            crate::performance::request(&handle);
         }
         WindowEvent::Resized(_) => {
             crate::service_layout::request(&handle, "resize");
             crate::unread::sync_presentation(&handle);
+            if let Ok(minimized) = event_window.is_minimized() {
+                if was_minimized.swap(minimized, std::sync::atomic::Ordering::Relaxed) != minimized
+                {
+                    crate::performance::request(&handle);
+                }
+            }
         }
         WindowEvent::ScaleFactorChanged { .. } => crate::service_layout::request(&handle, "dpi"),
-        WindowEvent::Focused(_) => crate::unread::sync_presentation(&handle),
+        WindowEvent::Focused(_) => {
+            crate::unread::sync_presentation(&handle);
+            crate::performance::request(&handle);
+        }
         WindowEvent::ThemeChanged(theme)
             if matches!(state::current(&handle).theme, Theme::System) =>
         {
