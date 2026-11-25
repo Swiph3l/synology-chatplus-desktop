@@ -306,13 +306,19 @@ body.services-page {
 }
 .expanded .rail-actions {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  grid-template-columns: 1fr;
   gap: 2px;
 }
 .expanded .rail-actions button {
   height: auto;
-  min-height: 30px;
+  min-height: 26px;
+  line-height: 1.25;
   font-size: 12px;
+}
+.expanded .rail-actions .rail-icon,
+.expanded .rail-actions .rail-icon svg {
+  width: 16px;
+  height: 16px;
 }
 .sidebar-controls {
   display: flex;
@@ -398,12 +404,44 @@ body.services-page {
   margin-top: 8px;
   gap: 2px;
 }
+.switch-results h3 {
+  margin: 8px 4px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
 .switch-results button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  line-height: 1.35;
   text-align: left;
   overflow-wrap: anywhere;
   background: transparent;
   color: inherit;
   padding: 5px;
+}
+.switch-results :is(.provider-icon, .rail-icon, .rail-icon svg, .switch-glyph) {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  text-align: center;
+}
+.switch-unread {
+  width: 7px;
+  height: 7px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--rail-marker);
+}
+.switch-keys {
+  display: block;
+  margin-top: 12px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
 }
 .switch-results button:hover,
 .switch-results button:focus-visible {

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import { providerIcon, railIcon } from "./rail-icons";
+import { providers, type ProviderId } from "../app/providers";
 import {
   defaultSidebar,
   entryFor,
@@ -193,20 +195,31 @@ export function quickSwitch(
   const element = panel(t("sidebar.quick"), close);
   const search = document.createElement("input");
   search.type = "search";
-  search.placeholder = t("sidebar.search");
-  search.setAttribute("aria-label", search.placeholder);
+  search.placeholder = t("sidebar.quickSearch");
+  search.setAttribute("aria-label", t("sidebar.search"));
   search.className = "service-control";
   const list = document.createElement("div");
   list.className = "switch-results";
   const empty = document.createElement("p");
   empty.textContent = t("sidebar.noResults");
-  element.append(search, list, empty);
+  const help = document.createElement("small");
+  help.className = "switch-keys";
+  help.textContent = t("sidebar.quickKeys");
+  search.setAttribute("aria-describedby", "switch-keys");
+  help.id = "switch-keys";
+  element.append(search, list, empty, help);
   type Choice = {
     id: string;
     label: string;
     tags?: string;
+    group?: string;
+    provider?: ProviderId;
+    glyph?: string;
+    unread?: boolean;
     run: () => Promise<unknown>;
   };
+  let rendered = "";
+  let actions = new Map<string, Choice>();
   const refresh = () => {
     const { settings, unread, recent } = snapshot();
     const sidebar = settings.sidebar ?? defaultSidebar;
@@ -219,6 +232,12 @@ export function quickSwitch(
     const choices: Choice[] = ordered.map((s) => ({
       id: "service:" + s.id,
       label: s.name,
+      provider: s.provider,
+      glyph: entryFor(sidebar, s.id).icon,
+      unread: unread.services[s.id]?.hasUnread,
+      group: recent.includes(s.id)
+        ? t("sidebar.recent")
+        : entryFor(sidebar, s.id).workspace || t("common.services"),
       tags: [
         unread.services[s.id]?.hasUnread ? t("rail.unread") : "",
         recent.includes(s.id) ? t("sidebar.recent") : "",
@@ -232,6 +251,7 @@ export function quickSwitch(
       choices.push({
         id: "ws:" + ws,
         label: ws,
+        group: t("sidebar.workspace"),
         tags: t("sidebar.workspace"),
         run: async () => {
           if (!(await save({ ...sidebar, expanded: true, workspace: ws })))
@@ -276,30 +296,71 @@ export function quickSwitch(
     const token = search.value.trim().toLocaleLowerCase();
     const active = (document.activeElement as HTMLElement | null)?.dataset
       .choice;
+    const filtered = choices.filter((choice) =>
+      [
+        choice.label,
+        choice.tags,
+        choice.provider && providers[choice.provider].name,
+        choice.group,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(token),
+    );
+    actions = new Map(filtered.map((choice) => [choice.id, choice]));
+    // Repeated native snapshots often produce identical visible results.
+    const signature = JSON.stringify(filtered);
+    if (rendered === signature) return;
+    rendered = signature;
     list.replaceChildren();
     let restored: HTMLButtonElement | undefined;
-    for (const choice of choices) {
-      if (
-        ![choice.label, choice.tags]
-          .join(" ")
-          .toLocaleLowerCase()
-          .includes(token)
-      )
-        continue;
-      const button = textButton(choice.label, () => {
+    const groups = new Map<string, HTMLElement>();
+    for (const choice of filtered) {
+      const title = choice.group ?? t("sidebar.commands");
+      const key = (choice.provider ? "service:" : "action:") + title;
+      let group = groups.get(key);
+      if (!group) {
+        group = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        group.append(heading);
+        list.append(group);
+        groups.set(key, group);
+      }
+      const button = textButton("", () => {
+        const action = actions.get(choice.id);
+        if (!action) return;
         close();
-        void choice.run().catch(() => report(t("sidebar.actionError")));
+        void action.run().catch(() => report(t("sidebar.actionError")));
       });
       button.dataset.choice = choice.id;
-      if (choice.tags) {
+      if (choice.glyph) {
+        const glyph = document.createElement("span");
+        glyph.setAttribute("aria-hidden", "true");
+        glyph.className = "switch-glyph";
+        glyph.textContent = choice.glyph;
+        button.append(glyph);
+      } else if (choice.provider) button.append(providerIcon(choice.provider));
+      else if (choice.id.startsWith("ws:")) button.append(railIcon("organize"));
+      const label = document.createElement("span");
+      label.textContent = choice.label;
+      button.append(label);
+      if (choice.unread) {
+        const dot = document.createElement("span");
+        dot.className = "switch-unread";
+        dot.setAttribute("aria-label", t("rail.unread"));
+        button.append(dot);
+      } else if (choice.id === "dnd") {
         const detail = document.createElement("small");
-        detail.textContent = choice.tags;
+        detail.textContent = choice.tags ?? "";
         button.append(detail);
       }
-      list.append(button);
+      button.title = [choice.label, choice.tags].filter(Boolean).join(" · ");
+      group.append(button);
       if (active === choice.id) restored = button;
     }
-    empty.hidden = list.childElementCount > 0;
+    empty.hidden = filtered.length > 0;
     if (active && document.hasFocus()) (restored ?? search).focus();
   };
   search.addEventListener("input", refresh);

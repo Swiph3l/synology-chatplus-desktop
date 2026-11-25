@@ -27,6 +27,7 @@ import {
   mergeOrder,
   serviceBuckets,
   workspaces,
+  workspaceUnread,
   type Sidebar,
 } from "../app/sidebar";
 import { organizer, quickSwitch, textButton } from "./sidebar-tools";
@@ -239,6 +240,17 @@ export async function renderServices() {
       }
     }
   };
+  const updateWorkspaceBadges = (select: HTMLSelectElement) => {
+    const counts = workspaceUnread(settings.services, sidebar(), unread);
+    for (const option of select.querySelectorAll("option")) {
+      const name = option.value || t("sidebar.all");
+      const count = counts.get(option.value);
+      const label = count
+        ? t("sidebar.workspaceUnread", { name, count })
+        : name;
+      if (option.textContent !== label) option.textContent = label;
+    }
+  };
   const render = () => {
     if (reorder?.interacting()) {
       deferredRender = true;
@@ -304,6 +316,7 @@ export async function renderServices() {
         opt.selected = prefs.workspace === name;
         work.append(opt);
       }
+      updateWorkspaceBadges(work);
       work.dataset.railKey = "workspace";
       work.addEventListener(
         "change",
@@ -565,6 +578,10 @@ export async function renderServices() {
   };
   const refreshUnread = (previous: UnreadSnapshot) => {
     pane?.refresh();
+    const workspace = app.querySelector<HTMLSelectElement>(
+      '[data-rail-key="workspace"]',
+    );
+    if (workspace) updateWorkspaceBadges(workspace);
     const prefs = sidebar();
     if (
       prefs.unreadOnly &&
