@@ -516,7 +516,8 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
         let state_app = app.clone();
         let state_service = pending.service.clone();
         let state_path = destination.clone();
-        let reservation = std::cell::RefCell::new(Some(reservation));
+        let transfer = crate::services::protect_transfer(app, &pending.session);
+        let reservation = std::cell::RefCell::new(Some((reservation, transfer)));
         operation.add_StateChanged(
             &StateChangedEventHandler::create(Box::new(move |operation, _| {
                 let Some(operation) = operation else {

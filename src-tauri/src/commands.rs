@@ -334,6 +334,31 @@ pub async fn complete_onboarding(
     Ok(state::current(&app))
 }
 #[tauri::command]
+pub fn get_reduced_motion(window: tauri::Webview, app: tauri::AppHandle) -> Result<bool, String> {
+    local_view(
+        &window,
+        &[
+            "main",
+            "settings",
+            "about",
+            "license",
+            "update",
+            "external-link",
+            "fixture",
+        ],
+    )?;
+    Ok(crate::performance::reduced_motion(&app))
+}
+
+#[tauri::command]
+pub async fn get_performance_state(
+    window: tauri::Webview,
+) -> Result<crate::performance::Snapshot, String> {
+    local_view(&window, &["settings"])?;
+    Ok(crate::performance::snapshot(&window).await)
+}
+
+#[tauri::command]
 pub async fn sample_resources(
     window: tauri::WebviewWindow,
     app: tauri::AppHandle,

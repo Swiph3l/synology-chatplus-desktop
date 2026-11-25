@@ -15,6 +15,7 @@ mod navigation;
 mod notification_bridge;
 mod notification_center;
 mod notification_presentation;
+mod performance;
 mod platform;
 mod popups;
 mod problem_report;
@@ -145,6 +146,8 @@ fn main() {
             commands::complete_onboarding,
             commands::get_about_info,
             commands::sample_resources,
+            commands::get_performance_state,
+            commands::get_reduced_motion,
             commands::get_report_environment,
             commands::export_problem_report,
             commands::copy_problem_report,
@@ -180,6 +183,7 @@ fn main() {
             app.manage(notification_center::Center::default());
             app.manage(authentication_diagnostics::History::default());
             app.manage(services::Lifecycle::default());
+            app.manage(performance::Engine::default());
             app.manage(service_layout::Layout::with_rail(
                 state::current(app.handle()).sidebar.initial_width(),
             ));

@@ -16,7 +16,7 @@ export function mountBackup(
   host.innerHTML = `<legend>${t("backup.title")}</legend>
     <p>${t("backup.privacy")}</p>
     <button type="button" class="secondary" data-export>${t("backup.export")}</button>
-    <a data-download hidden download="chatplus-settings-v1.json">${t("backup.download")}</a>
+    <a data-download hidden download="chatplus-settings-v2.json">${t("backup.download")}</a>
     <label>${t("backup.import")}<input type="file" accept=".json,application/json" data-file></label>
     <div data-preview hidden><p>${t("backup.replace")}</p><ul></ul>
     <details><summary>${t("backup.inspect")}</summary><pre></pre></details>

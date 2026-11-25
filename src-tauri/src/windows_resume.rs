@@ -3,7 +3,9 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{PBT_APMRESUMEAUTOMATIC, WM_NCDESTROY, WM_POWERBROADCAST},
+        WindowsAndMessaging::{
+            PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC, WM_NCDESTROY, WM_POWERBROADCAST,
+        },
     },
 };
 
@@ -36,8 +38,12 @@ unsafe extern "system" fn on_message(
         let handle = (*app).clone();
         tauri::async_runtime::spawn(async move {
             crate::service_layout::request(&handle, "system-resume");
+            crate::performance::request(&handle);
             crate::platform::connectivity_returned(&handle);
         });
+    } else if message == WM_POWERBROADCAST && wparam.0 == PBT_APMPOWERSTATUSCHANGE as usize {
+        let handle = (*app).clone();
+        tauri::async_runtime::spawn(async move { crate::performance::request(&handle) });
     } else if message == WM_NCDESTROY {
         // Installation transfers one Box to the subclass until final teardown.
         let _ = RemoveWindowSubclass(hwnd, Some(on_message), id);

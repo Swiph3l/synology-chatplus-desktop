@@ -74,6 +74,7 @@ pub fn set_for(app: &AppHandle, id: &str, value: Connection) {
         value,
     );
     if changed {
+        crate::performance::changed(app);
         let _ = app.emit_to(
             "main",
             "service-connection-changed",

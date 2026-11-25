@@ -751,6 +751,8 @@ pub fn report(app: &tauri::AppHandle) -> String {
         .unwrap_or_else(|| serde_json::json!({"provider":"none selected"}));
     report.push_str("\nSelected provider diagnostics:\n");
     report.push_str(&serde_json::to_string_pretty(&summary).unwrap_or_default());
+    report.push_str("\nPerformance policy and observed service totals:\n");
+    report.push_str(&crate::performance::diagnostic(app));
     if let Some(layout) = crate::service_layout::diagnostic(app) {
         report.push('\n');
         report.push_str(&layout);

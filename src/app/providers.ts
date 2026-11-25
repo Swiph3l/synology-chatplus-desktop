@@ -30,9 +30,11 @@ export interface ServiceConfig {
   zoomPercent?: number;
   blockExternalLinks?: boolean;
   hideUnread?: boolean;
+  hideBadgeOnOpen?: boolean;
   muteAudio?: boolean;
   spellCheck?: boolean;
   loadOnDemand?: boolean;
+  backgroundPolicy?: import("./performance").BackgroundPolicy;
   discordIndicator?:
     "direct-messages" | "direct-messages-and-mentions" | "all" | "disabled";
 }

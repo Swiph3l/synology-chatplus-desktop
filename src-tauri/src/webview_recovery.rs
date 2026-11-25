@@ -116,6 +116,18 @@ struct Session {
 #[derive(Default)]
 pub(crate) struct Sessions(Mutex<HashMap<String, Weak<Session>>>);
 
+pub(crate) fn recovering(app: &AppHandle, id: &str) -> bool {
+    let registry = app.state::<Sessions>();
+    let session = registry
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(id)
+        .and_then(Weak::upgrade);
+    session
+        .is_some_and(|s| s.live() && s.recovery.lock().unwrap_or_else(|e| e.into_inner()).pending)
+}
+
 pub(crate) fn connectivity_returned(app: &AppHandle) {
     let registry = app.state::<Sessions>();
     let live: Vec<_> = registry
@@ -199,6 +211,33 @@ pub(crate) fn observe_connection(
         let Ok(core) = webview.controller().CoreWebView2() else {
             return;
         };
+        if let Ok(audio) = core.cast::<ICoreWebView2_8>() {
+            let owner = session.clone();
+            let observe = |audio: &ICoreWebView2_8, owner: &Session| {
+                let mut playing = Default::default();
+                let quiet =
+                    audio.IsDocumentPlayingAudio(&mut playing).is_ok() && !playing.as_bool();
+                owner.ticket.audio_quiet(&owner.app, quiet);
+            };
+            if audio
+                .add_IsDocumentPlayingAudioChanged(
+                    &webview2_com::IsDocumentPlayingAudioChangedEventHandler::create(Box::new(
+                        move |source, _| {
+                            if let Some(source) =
+                                source.and_then(|s| s.cast::<ICoreWebView2_8>().ok())
+                            {
+                                observe(&source, &owner);
+                            }
+                            Ok(())
+                        },
+                    )),
+                    &mut 0,
+                )
+                .is_ok()
+            {
+                observe(&audio, &session);
+            }
+        }
         let starting = session.clone();
         let track_navigation = core
             .add_NavigationStarting(
