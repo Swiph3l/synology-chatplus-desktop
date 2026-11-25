@@ -22,6 +22,25 @@ impl Lifecycle {
 
 const STARTUP_GAP: Duration = Duration::from_millis(750);
 const STARTUP_LOAD_LIMIT: Duration = Duration::from_secs(8);
+const CRITICAL_STARTUP_LOAD_LIMIT: Duration = Duration::from_secs(2);
+
+fn startup_priority(settings: &state::Settings, service: &ServiceConfig) -> u8 {
+    if !settings.performance.smart_startup {
+        return 2;
+    }
+    if settings.notification_policy.priority(&service.id)
+        || service.web.background_policy == crate::performance::BackgroundPolicy::AlwaysActive
+    {
+        0
+    } else if settings.desktop_notifications
+        && service.notifications
+        && service.supports_notifications()
+    {
+        1
+    } else {
+        2
+    }
+}
 
 pub(crate) fn provider_background_color(
     theme: &state::Theme,
@@ -271,6 +290,16 @@ impl Startup {
         let elapsed = now.saturating_duration_since(ticket.started);
         let limit = match load.document {
             Document::Finished | Document::CreationFailed => STARTUP_GAP,
+            Document::Loading
+                if settings.services.iter().any(|s| {
+                    s.enabled
+                        && !s.web.load_on_demand
+                        && !self.loads.contains_key(&s.id)
+                        && startup_priority(settings, s) < 2
+                }) =>
+            {
+                CRITICAL_STARTUP_LOAD_LIMIT
+            }
             Document::Loading => STARTUP_LOAD_LIMIT,
         };
         limit.saturating_sub(elapsed)
@@ -284,12 +313,16 @@ impl Startup {
         if self.stopping {
             return None;
         }
-        let next = settings.services.iter().find(|service| {
-            service.enabled
-                && !service.web.load_on_demand
-                && !exists(&service.id)
-                && !self.attempted.contains(&SessionIdentity::from(*service))
-        })?;
+        let next = settings
+            .services
+            .iter()
+            .filter(|service| {
+                service.enabled
+                    && !service.web.load_on_demand
+                    && !exists(&service.id)
+                    && !self.attempted.contains(&SessionIdentity::from(*service))
+            })
+            .min_by_key(|s| startup_priority(settings, s))?;
         self.attempted.push(next.into());
         Some(next.clone())
     }
@@ -1020,6 +1053,31 @@ mod removal_tests {
         assert!(!configured_identity(&replacement, &captured));
         replacement.services.remove(0);
         assert!(!configured_identity(&replacement, &captured));
+    }
+
+    #[test]
+    fn smart_startup_promotes_critical_entries_stably_and_leaves_explicit_on_demand_dormant() {
+        let mut settings = settings();
+        let first = settings.services[0].id.clone();
+        settings.desktop_notifications = true;
+        settings.services[0].notifications = false;
+        let mut must_start = settings.services[0].clone();
+        must_start.id = "always".into();
+        must_start.web.background_policy = crate::performance::BackgroundPolicy::AlwaysActive;
+        settings.services.push(must_start.clone());
+        let mut startup = Startup::default();
+        let selected = startup.register(&settings.services[1], Instant::now());
+        assert_eq!(
+            startup.remaining(&selected, &settings, selected.started),
+            CRITICAL_STARTUP_LOAD_LIMIT
+        );
+        assert_eq!(startup.next(&settings, |_| false).unwrap().id, "always");
+        settings.services.last_mut().unwrap().web.load_on_demand = true;
+        settings.performance.smart_startup = false;
+        let mut startup = Startup::default();
+        assert_eq!(startup.next(&settings, |_| false).unwrap().id, first);
+        assert_eq!(startup.next(&settings, |_| false).unwrap().id, "second");
+        assert!(startup.next(&settings, |_| false).is_none());
     }
 
     #[test]
