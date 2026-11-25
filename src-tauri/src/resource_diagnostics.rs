@@ -7,6 +7,8 @@ use tauri::Manager;
 pub struct StartupClock {
     started: Instant,
     cpu_seconds: Option<f64>,
+    #[cfg(windows)]
+    last_group: std::sync::Mutex<Option<platform::CpuSample>>,
 }
 
 impl StartupClock {
@@ -14,6 +16,8 @@ impl StartupClock {
         Self {
             started: Instant::now(),
             cpu_seconds: platform::cpu_seconds(),
+            #[cfg(windows)]
+            last_group: Default::default(),
         }
     }
 }
@@ -45,6 +49,8 @@ pub struct Snapshot {
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WebviewMemory {
+    group_private_resident_bytes: Option<u64>,
+    group_cpu_percent: Option<f64>,
     webview_processes: Option<usize>,
     app_webview_private_resident_bytes: Option<u64>,
     service_webview_private_resident_bytes: Option<u64>,
@@ -188,14 +194,39 @@ mod platform {
         }
     }
 
-    fn private_at_sample(pid: u32, cutoff: u64) -> Option<u64> {
+    fn counters_at_sample(pid: u32, cutoff: u64) -> Option<(u64, u64, Option<u64>)> {
         let process =
             unsafe { Owned::new(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?) };
-        let (created, _) = process_times(*process)?;
+        let (created, cpu) = process_times(*process)?;
         if created > cutoff {
             return None;
         }
-        resident_memory(*process).map(|(_, private)| private)
+        Some((
+            created,
+            cpu,
+            resident_memory(*process).map(|(_, private)| private),
+        ))
+    }
+
+    pub(super) struct CpuSample {
+        time: Instant,
+        processes: HashMap<(u32, u64), u64>,
+    }
+
+    impl CpuSample {
+        fn percent_since(&self, before: &Self) -> Option<f64> {
+            let elapsed = self.time.checked_duration_since(before.time)?;
+            if elapsed < Duration::from_millis(250)
+                || elapsed > Duration::from_secs(30)
+                || self.processes.len() != before.processes.len()
+            {
+                return None;
+            }
+            let ticks = self.processes.iter().try_fold(0_u64, |sum, (id, value)| {
+                sum.checked_add(value.checked_sub(*before.processes.get(id)?)?)
+            })?;
+            Some(100. * ticks as f64 / 10_000_000. / elapsed.as_secs_f64())
+        }
     }
 
     fn environment_processes(
@@ -325,6 +356,7 @@ mod platform {
                 app.intersection(services),
                 &mut bytes,
             ),
+            ..WebviewMemory::default()
         }
     }
 
@@ -335,21 +367,69 @@ mod platform {
         let cutoff = ticks(unsafe { GetSystemTimePreciseAsFileTime() });
         let groups =
             own_directories(app).and_then(|directories| process_groups(views, &directories));
-        let Some((app, services)) = groups else {
+        let Some((shell, services)) = groups else {
             return WebviewMemory::default();
         };
-        summarize(&app, &services, |pid| private_at_sample(pid, cutoff))
+        use tauri::Manager;
+        let host = std::process::id();
+        let pids: HashSet<_> = shell.union(&services).copied().chain([host]).collect();
+        let observations: HashMap<_, _> = pids
+            .iter()
+            .map(|&pid| (pid, counters_at_sample(pid, cutoff)))
+            .collect();
+        let private = |pid| observations.get(&pid)?.as_ref()?.2;
+        let mut summary = summarize(&shell, &services, private);
+        summary.group_private_resident_bytes = pids
+            .iter()
+            .try_fold(0_u64, |sum, &pid| sum.checked_add(private(pid)?));
+        let next: Option<HashMap<_, _>> = observations
+            .into_iter()
+            .map(|(pid, entry)| entry.map(|(created, cpu, _)| ((pid, created), cpu)))
+            .collect();
+        let clock = app.state::<super::StartupClock>();
+        let mut last = clock.last_group.lock().unwrap_or_else(|e| e.into_inner());
+        let current = next.map(|processes| CpuSample {
+            time: Instant::now(),
+            processes,
+        });
+        summary.group_cpu_percent = current
+            .as_ref()
+            .and_then(|sample| sample.percent_since(last.as_ref()?));
+        *last = current;
+        summary
     }
 
     #[cfg(test)]
     #[test]
     fn replacement_process_cannot_supply_memory_for_an_earlier_snapshot() {
-        assert_eq!(private_at_sample(std::process::id(), 0), None);
+        assert_eq!(counters_at_sample(std::process::id(), 0), None);
         if let (_, Some(private)) = main_memory() {
             let now = ticks(unsafe { GetSystemTimePreciseAsFileTime() });
             assert!(private > 0);
-            assert!(private_at_sample(std::process::id(), now).is_some_and(|bytes| bytes > 0));
+            assert!(counters_at_sample(std::process::id(), now)
+                .and_then(|s| s.2)
+                .is_some_and(|bytes| bytes > 0));
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn group_cpu_requires_matching_process_lifetimes_and_adjacent_samples() {
+        let time = Instant::now();
+        let first = CpuSample {
+            time,
+            processes: HashMap::from([((8, 20), 10_000_000)]),
+        };
+        let mut next = CpuSample {
+            time: time + Duration::from_secs(2),
+            processes: HashMap::from([((8, 20), 15_000_000)]),
+        };
+        assert_eq!(next.percent_since(&first), Some(25.));
+        next.time = time + Duration::from_secs(60);
+        assert_eq!(next.percent_since(&first), None);
+        next.time = time + Duration::from_secs(2);
+        next.processes = HashMap::from([((8, 21), 15_000_000)]);
+        assert_eq!(next.percent_since(&first), None);
     }
 
     #[cfg(test)]
