@@ -22,6 +22,9 @@ import {
   type Language,
 } from "../i18n";
 import { serviceEditor } from "./services";
+import { bindSettingsSearch, navigationMarkup } from "./navigation";
+import { mountPerformance } from "./performance";
+import { defaultPerformance } from "../app/performance";
 import { mountBackup } from "./backup";
 import { renderOnboarding } from "./onboarding";
 import {
@@ -65,27 +68,42 @@ export async function renderSettings() {
     return;
   }
   const serviceDraft = structuredClone(original.services);
+  const performancePrefs = (saved: Settings) => ({
+    ...defaultPerformance,
+    ...saved.performance,
+  });
+  let performanceDraft = performancePrefs(original);
+  let performancePanel: ReturnType<typeof mountPerformance> | undefined;
   const notificationDraftEdits = new Set<string>();
   document.body.classList.remove("setup-page", "onboarding-page");
   app.innerHTML = `
-    <header class="page-header"><img class="brand" src="/chatplus.png" alt="" width="32" height="32"><h1>${t("common.settings")}</h1></header>
     <form id="settings">
-      <nav class="settings-tabs" role="tablist" aria-label="${t("settings.categories")}">${["general", "notifications", "updates", "services", "changelog", "about"].map((section, index) => `<button type="button" id="tab-${section}" role="tab" data-tab="${section}" aria-controls="panel-${section}" aria-selected="${index === 0}" aria-pressed="${index === 0}" tabindex="${index === 0 ? 0 : -1}">${t(`common.${section}` as "common.general")}</button>`).join("")}</nav>
+      ${navigationMarkup()}
       <div class="settings-content">
       <div data-panel="general">
       <fieldset class="server-section"><legend>${t("settings.server")}</legend><label for="server">${t("settings.serverUrl")}</label><input id="server" type="url" required placeholder="https://example.com/chat/" autocomplete="url" spellcheck="false"><small>${t("settings.serverHelp")}</small></fieldset>
-      <fieldset><legend>${t("settings.appearance")}</legend><div class="settings-appearance-controls"><div><label for="theme">${t("settings.theme")}</label><select id="theme"><option value="system">${t("settings.system")}</option><option value="light">${t("settings.light")}</option><option value="dark">${t("settings.dark")}</option><option value="retro">${t("settings.retro")}</option></select></div><div><label for="language">${t("settings.language")}</label><select id="language" aria-describedby="language-help">${Object.entries(
+      <fieldset><legend>${t("settings.startup")}</legend><label class="toggle"><input id="autostart" type="checkbox">${/Windows/i.test(navigator.userAgent) ? t("settings.startWindows") : t("settings.startLogin")}</label></fieldset>
+      <fieldset><legend>${t("settings.window")}</legend><label class="toggle"><input id="minimize" type="checkbox">${t("settings.minimizeTray")}</label><label class="toggle"><input id="close" type="checkbox">${t("settings.closeTray")}</label><label class="toggle"><input id="external" type="checkbox">${t("settings.externalLinks")}</label></fieldset>
+      </div>
+      <div data-panel="appearance" hidden>      <fieldset><legend>${t("settings.appearance")}</legend><div class="settings-appearance-controls"><div><label for="theme">${t("settings.theme")}</label><select id="theme"><option value="system">${t("settings.system")}</option><option value="light">${t("settings.light")}</option><option value="dark">${t("settings.dark")}</option><option value="retro">${t("settings.retro")}</option></select></div><div><label for="language">${t("settings.language")}</label><select id="language" aria-describedby="language-help">${Object.entries(
         languageNames,
       )
         .map(([code, name]) => `<option value="${code}">${name}</option>`)
         .join(
           "",
         )}</select></div></div><small id="language-help">${t("settings.languageHelp")}</small><div id="retro-options" hidden><small>${t("settings.retroHelp")}</small><button id="preview-retro-sound" type="button" class="secondary">${t("settings.retroSound")}</button><small id="retro-sound-status" role="status" aria-live="polite"></small></div></fieldset>
-      <fieldset><legend>${t("settings.startup")}</legend><label class="toggle"><input id="autostart" type="checkbox">${/Windows/i.test(navigator.userAgent) ? t("settings.startWindows") : t("settings.startLogin")}</label></fieldset>
-      <fieldset><legend>${t("settings.window")}</legend><label class="toggle"><input id="minimize" type="checkbox">${t("settings.minimizeTray")}</label><label class="toggle"><input id="close" type="checkbox">${t("settings.closeTray")}</label><label class="toggle"><input id="external" type="checkbox">${t("settings.externalLinks")}</label></fieldset>
-      <fieldset id="configuration-backup"></fieldset>
-      <div class="settings-support" id="settings-support"></div>
-      </div>
+</div>
+      <div data-panel="privacy" hidden><fieldset><legend>${t("notifications.preview")}</legend>          <label for="notification-preview">${t("notifications.preview")}</label>
+          <select id="notification-preview"><option value="full">${t("notifications.full")}</option><option value="sender">${t("notifications.sender")}</option><option value="generic">${t("notifications.generic")}</option></select>
+          <small>${t("notifications.privacyHelp")}</small>
+</fieldset><fieldset id="configuration-backup"></fieldset></div>
+      <div data-panel="diagnostics" hidden><div class="settings-support" id="settings-support"></div></div>
+      <div data-panel="unread" hidden>        <fieldset><legend>${t("notifications.unread")}</legend>
+          <label class="toggle"><input id="unread-title" type="checkbox">${t("notifications.title")}</label>
+          <label class="toggle"><input id="unread-tray" type="checkbox">${t("notifications.tray")}</label>
+        </fieldset>
+<p class="prefs-help">${t("prefs.readHelp")}</p></div>
+      <div data-panel="performance" hidden><div id="performance-settings"></div></div>
       <div data-panel="notifications" hidden>
         <details id="notification-center"><summary>${t("center.title")}</summary></details>
         <fieldset><legend>${t("common.notifications")}</legend>
@@ -93,16 +111,9 @@ export async function renderSettings() {
           <small id="notification-permission" role="status">${t("notifications.checkingPermission")}</small>
           <button id="enable-notifications" type="button" class="secondary">${t("notifications.enable")}</button>
           <button id="notification-settings" type="button" class="secondary" hidden>${t("notifications.windowsSettings")}</button>
-          <label for="notification-preview">${t("notifications.preview")}</label>
-          <select id="notification-preview"><option value="full">${t("notifications.full")}</option><option value="sender">${t("notifications.sender")}</option><option value="generic">${t("notifications.generic")}</option></select>
-          <small>${t("notifications.privacyHelp")}</small>
           <small>${t("notifications.serviceMuteHelp")}</small>
         </fieldset>
-        <fieldset><legend>${t("notifications.unread")}</legend>
-          <label class="toggle"><input id="unread-title" type="checkbox">${t("notifications.title")}</label>
-          <label class="toggle"><input id="unread-tray" type="checkbox">${t("notifications.tray")}</label>
           <label class="toggle"><input id="notification-sound" type="checkbox">${t("notifications.sound")}</label>
-        </fieldset>
         <button id="test-notification" type="button" class="secondary">${t("notifications.test")}</button>
       </div>
       <div data-panel="services" hidden>
@@ -124,6 +135,16 @@ export async function renderSettings() {
       <p id="status" role="status" aria-live="polite"></p>
       <div class="form-footer"><div class="settings-save-state" role="status" aria-live="polite" aria-atomic="true"><span id="draft-status"></span><p id="save-feedback" hidden></p></div><button id="close-settings" type="button" class="secondary">${t("common.close")}</button><button id="save" type="submit">${t("common.save")}</button></div>
     </form>`;
+  const finder = bindSettingsSearch(app);
+  for (const panel of app.querySelectorAll<HTMLElement>("[data-panel]")) {
+    const key = panel.dataset.panel!;
+    if (["services", "about", "changelog"].includes(key)) continue;
+    const h = document.createElement("h2");
+    h.className = "prefs-page-title";
+    h.tabIndex = -1;
+    h.textContent = app.querySelector(`#tab-${key}`)?.textContent ?? "";
+    panel.prepend(h);
+  }
   mountSupport(document.getElementById("settings-support")!);
   const center = mountNotificationCenter(
     document.getElementById("notification-center") as HTMLDetailsElement,
@@ -220,6 +241,7 @@ export async function renderSettings() {
       lockedControls.clear();
     }
     updateDirty();
+    performancePanel?.draw();
   };
   let saveFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
   const clearSaveFeedback = () => {
@@ -351,6 +373,7 @@ export async function renderSettings() {
   };
   const readDraft = (): Settings => ({
     ...original,
+    performance: structuredClone(performanceDraft),
     services: structuredClone(serviceDraft),
     serverUrl:
       serviceDraft.find((service) => service.id === original.activeService)
@@ -387,15 +410,18 @@ export async function renderSettings() {
       zoomPercent: service.zoomPercent ?? 100,
       blockExternalLinks: service.blockExternalLinks ?? false,
       hideUnread: service.hideUnread ?? false,
+      hideBadgeOnOpen: service.hideBadgeOnOpen ?? false,
       spellCheck: service.spellCheck ?? false,
       muteAudio: service.muteAudio ?? false,
       loadOnDemand: service.loadOnDemand ?? false,
+      backgroundPolicy: service.backgroundPolicy ?? "inherit",
       discordIndicator: service.discordIndicator ?? "direct-messages",
       notificationColor: normalizeNotificationColor(service.notificationColor),
     });
   const settingsKey = (settings: Settings) =>
     JSON.stringify({
       services: settings.services.map(serviceKey),
+      performance: performancePrefs(settings),
       theme: settings.theme,
       language: settings.language,
       autostart: settings.autostart,
@@ -440,6 +466,19 @@ export async function renderSettings() {
       updateDirty();
     });
   updateDirty();
+  performancePanel = mountPerformance(
+    document.getElementById("performance-settings")!,
+    () => performanceDraft,
+    (value) => {
+      performanceDraft = value;
+    },
+    () => serviceDraft,
+    () => {
+      updateDirty();
+      serviceManager?.refresh();
+    },
+    () => persistencePending,
+  );
   const tabs = [...document.querySelectorAll<HTMLButtonElement>("[data-tab]")];
   let updateSummary: HTMLElement | null = null;
   let updateFocusPending = false;
@@ -465,7 +504,7 @@ export async function renderSettings() {
       (tab) =>
         tab.dataset.tab ===
         (reporting
-          ? "general"
+          ? "diagnostics"
           : section === "notification-center"
             ? "notifications"
             : section),
@@ -501,6 +540,9 @@ export async function renderSettings() {
   );
   for (const tab of tabs) {
     tab.addEventListener("click", () => {
+      finder.select(tab.dataset.tab!);
+      const content = app.querySelector<HTMLElement>(".settings-content")!;
+      content.scrollTop = 0;
       for (const panel of document.querySelectorAll<HTMLElement>(
         "[data-panel]",
       )) {
@@ -509,6 +551,8 @@ export async function renderSettings() {
           panel.dispatchEvent(new window.Event("settings-panel-hidden"));
         panel.hidden = hide;
       }
+      if (tab.dataset.tab === "performance") performancePanel?.show();
+      else performancePanel?.hide();
       for (const button of document.querySelectorAll<HTMLElement>(
         "[data-tab]",
       )) {
@@ -520,9 +564,9 @@ export async function renderSettings() {
     tab.addEventListener("keydown", (event) => {
       const index = tabs.indexOf(tab);
       const next =
-        event.key === "ArrowRight"
+        event.key === "ArrowRight" || event.key === "ArrowDown"
           ? (index + 1) % tabs.length
-          : event.key === "ArrowLeft"
+          : event.key === "ArrowLeft" || event.key === "ArrowUp"
             ? (index + tabs.length - 1) % tabs.length
             : event.key === "Home"
               ? 0
@@ -616,9 +660,11 @@ export async function renderSettings() {
           "zoomPercent",
           "blockExternalLinks",
           "hideUnread",
+          "hideBadgeOnOpen",
           "spellCheck",
           "muteAudio",
           "loadOnDemand",
+          "backgroundPolicy",
         ] as const) {
           const beforeValue =
             key === "notificationColor"
@@ -669,7 +715,18 @@ export async function renderSettings() {
       } else if (original[key] !== payload[key] && local !== payload[key])
         externalConflict = true;
     }
+    for (const key of Object.keys(
+      defaultPerformance,
+    ) as (keyof typeof defaultPerformance)[]) {
+      const before = performancePrefs(original)[key];
+      const after = performancePrefs(payload)[key];
+      if (performanceDraft[key] === before)
+        Object.assign(performanceDraft, { [key]: after });
+      else if (before !== after && performanceDraft[key] !== after)
+        externalConflict = true;
+    }
     original = structuredClone(payload);
+    performancePanel?.draw();
     center.setSettings(original);
     input("server").value = payload.serverUrl;
     configureServerField(
@@ -948,6 +1005,7 @@ export async function renderSettings() {
     const acceptSaved = (saved: Settings) => {
       committed = true;
       original = structuredClone(saved);
+      performanceDraft = performancePrefs(saved);
       serviceDraft.splice(
         0,
         serviceDraft.length,
@@ -956,6 +1014,7 @@ export async function renderSettings() {
       notificationDraftEdits.clear();
       input("server").value = saved.serverUrl;
       hydratePreferences(saved);
+      performancePanel?.draw();
       serviceManager?.refresh();
     };
     const readSaved = async () => {

@@ -88,6 +88,11 @@ pub fn settings_section(app: &AppHandle, section: &str) -> tauri::Result<()> {
     let add_service = section == "services-add";
     let section = match section {
         "notification-center"
+        | "appearance"
+        | "unread"
+        | "performance"
+        | "privacy"
+        | "diagnostics"
         | "notifications"
         | "updates"
         | "services"

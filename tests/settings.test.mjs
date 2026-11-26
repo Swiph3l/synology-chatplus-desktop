@@ -412,12 +412,12 @@ function freshSettings(overrides = {}) {
   };
 }
 
-test("resource measurements need a click in General, Settings About and standalone About", async () => {
+test("resource measurements need a click in Diagnostics, Settings About and standalone About", async () => {
   for (const page of ["settings", "about"]) {
     const f = await fixture({ page });
     const samples = () =>
       f.calls.filter(({ command }) => command === "sample_resources").length;
-    const sections = page === "settings" ? ["general", "about"] : ["about"];
+    const sections = page === "settings" ? ["diagnostics", "about"] : ["about"];
     assert.equal(samples(), 0);
     for (const section of sections) {
       if (page === "settings")
@@ -1108,16 +1108,28 @@ test("the report shortcut opens a local draft once on startup or when Settings i
   );
 });
 
-test("six Settings sections keep keyboard navigation and route requests outside the scrolling content", async () => {
+test("desktop Settings sections support keyboard navigation outside the scrolling content", async () => {
   const f = await fixture();
   const tabs = [...f.document.querySelectorAll('[role="tab"]')];
   assert.deepEqual(
     tabs.map((tab) => tab.dataset.tab),
-    ["general", "notifications", "updates", "services", "changelog", "about"],
+    [
+      "general",
+      "appearance",
+      "services",
+      "notifications",
+      "unread",
+      "performance",
+      "privacy",
+      "diagnostics",
+      "updates",
+      "changelog",
+      "about",
+    ],
   );
   assert.ok(!f.document.querySelector(".settings-content").contains(tabs[0]));
   const arrow = new f.window.Event("keydown", { cancelable: true });
-  arrow.key = "ArrowRight";
+  arrow.key = "ArrowDown";
   tabs[0].dispatchEvent(arrow);
   assert.equal(tabs[1].getAttribute("aria-selected"), "true");
   assert.equal(f.document.activeElement, tabs[1]);
@@ -1130,6 +1142,33 @@ test("six Settings sections keep keyboard navigation and route requests outside 
   );
   assert.equal(f.document.getElementById("theme").value, "dark");
   assert.equal(f.document.querySelector(".server-section").hidden, true);
+});
+
+test("settings search reveals nested notification controls and keeps the current draft", async () => {
+  const f = await fixture();
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const start = f.document.getElementById("center-start");
+  const hours = start.closest("details");
+  const center = f.document.getElementById("notification-center");
+  center.open = false;
+  f.document.getElementById("tab-appearance").click();
+  f.document.getElementById("theme").value = "dark";
+  const search = f.document.getElementById("prefs-search");
+  search.value = start.closest("label").textContent.trim();
+  dispatch(f.window, search, "input");
+  const match = [...f.document.querySelectorAll("#prefs-results button")].find(
+    (button) => button.textContent === search.value,
+  );
+  assert.ok(match);
+  match.click();
+  assert.equal(f.document.getElementById("panel-notifications").hidden, false);
+  assert.equal(center.open, true);
+  assert.equal(hours.open, true);
+  assert.equal(f.document.activeElement, start);
+  assert.equal(f.document.getElementById("theme").value, "dark");
 });
 
 test("external Updates requests focus the named update summary and preserve unsaved settings", async () => {
@@ -1153,7 +1192,7 @@ test("external Updates requests focus the named update summary and preserve unsa
   updatesTab.dispatchEvent(arrow);
   assert.equal(
     f.document.activeElement,
-    f.document.getElementById("tab-notifications"),
+    f.document.getElementById("tab-diagnostics"),
   );
 });
 
