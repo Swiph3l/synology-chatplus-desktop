@@ -9,6 +9,7 @@ import { localizeError, t } from "../i18n";
 import { normalizeNotificationColor } from "../app/notification-colors";
 import { providerIcon } from "../ui/rail-icons";
 import { serviceEditor } from "./services";
+import { providerSearch } from "./provider-search";
 
 export function renderOnboarding(
   app: HTMLElement,
@@ -27,6 +28,7 @@ export function renderOnboarding(
     <div class="onboarding-content settings-content">
       <section id="onboarding-picker" aria-labelledby="onboarding-heading">
         <h2 id="onboarding-heading" tabindex="-1">${t("onboarding.chooseFirst")}</h2>
+        <p class="onboarding-intro">${t("onboarding.localIntro")}</p>
         <div class="onboarding-providers"></div>
       </section>
       <section id="onboarding-services" aria-labelledby="onboarding-services-heading" hidden>
@@ -50,6 +52,8 @@ export function renderOnboarding(
   const another = app.querySelector<HTMLButtonElement>("#add-service")!;
   const next = app.querySelector<HTMLButtonElement>("#onboarding-continue")!;
   const providerButtons: HTMLButtonElement[] = [];
+  const catalog = app.querySelector<HTMLElement>(".onboarding-providers")!;
+  catalog.before(providerSearch(catalog).box);
   const updateControls = () => {
     configured.hidden = services.length === 0;
     skip.hidden = services.length > 0 || dirty;
@@ -113,6 +117,7 @@ export function renderOnboarding(
           service.zoomPercent ?? 100,
           service.blockExternalLinks ?? false,
           service.hideUnread ?? false,
+          service.hideBadgeOnOpen ?? false,
           service.spellCheck ?? false,
           service.muteAudio ?? false,
           service.loadOnDemand ?? false,
@@ -154,6 +159,10 @@ export function renderOnboarding(
     button.type = "button";
     button.className = "secondary onboarding-provider";
     button.dataset.provider = id;
+    button.dataset.search =
+      id +
+      " " +
+      (id === "custom-web" ? t("services.customWeb") : definition.name);
     button.setAttribute("aria-haspopup", "dialog");
     button.setAttribute("aria-pressed", "false");
     const support = t(
@@ -193,7 +202,7 @@ export function renderOnboarding(
       manager.add(id);
     });
     providerButtons.push(button);
-    app.querySelector(".onboarding-providers")!.append(button);
+    catalog.append(button);
   }
   another.addEventListener("click", () => {
     if (pending || dirty) return;
