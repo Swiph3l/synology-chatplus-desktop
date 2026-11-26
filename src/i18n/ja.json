@@ -26,6 +26,7 @@
   "sidebar.noUnread": "未読のサービスはありません",
   "center.title": "通知センター",
   "center.retention": "このセッションでは直近の通知を128件まで保持し、サービス名と時刻のみを表示します。",
+  "center.priority": "優先サービス",
   "center.dnd": "通知を一時停止",
   "center.quiet": "通知を停止する時間帯",
   "center.from": "開始時刻",

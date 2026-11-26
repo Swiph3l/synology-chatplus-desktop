@@ -80,6 +80,15 @@ test("Notification Center groups by account, filters locally and routes only opa
     [...history.querySelectorAll("h3")].map((node) => node.textContent),
     ["Synology Chat · Home", "Synology Chat · Work"],
   );
+  const firstRow = history.querySelector('[data-notice-action="1-open"]');
+  firstRow.focus();
+  f.listeners.get("notification-center-changed")();
+  await f.flush();
+  assert.equal(
+    history.querySelector('[data-notice-action="1-open"]'),
+    firstRow,
+  );
+  assert.equal(f.document.activeElement, firstRow);
   const selected = f.document.getElementById("center-service");
   selected.value = "alpha";
   dispatch(f.window, selected, "change");

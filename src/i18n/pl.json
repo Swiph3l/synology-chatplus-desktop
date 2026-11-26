@@ -26,6 +26,7 @@
   "sidebar.noUnread": "Brak usług z nieprzeczytanymi",
   "center.title": "Centrum powiadomień",
   "center.retention": "W tej sesji przechowywanych jest do 128 ostatnich powiadomień. Widoczne są tylko usługa i czas.",
+  "center.priority": "Usługa priorytetowa",
   "center.dnd": "Nie przeszkadzać",
   "center.quiet": "Godziny ciszy",
   "center.from": "Początek",

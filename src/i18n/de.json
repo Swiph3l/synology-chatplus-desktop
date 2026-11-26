@@ -26,6 +26,7 @@
   "sidebar.noUnread": "Keine Dienste mit ungelesenen Nachrichten",
   "center.title": "Mitteilungszentrale",
   "center.retention": "Diese Sitzung speichert die letzten 128 Mitteilungen. Angezeigt werden nur Dienst und Uhrzeit.",
+  "center.priority": "Priorisierter Dienst",
   "center.dnd": "Nicht stören",
   "center.quiet": "Ruhezeiten",
   "center.from": "Beginn",
