@@ -26,6 +26,7 @@
   "sidebar.noUnread": "沒有未讀的服務",
   "center.title": "通知中心",
   "center.retention": "此工作階段最多保留最近 128 則通知，僅顯示服務和時間。",
+  "center.priority": "優先服務",
   "center.dnd": "勿擾模式",
   "center.quiet": "靜音時段",
   "center.from": "開始時間",

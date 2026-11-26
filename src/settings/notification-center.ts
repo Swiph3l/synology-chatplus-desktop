@@ -6,6 +6,7 @@ import type {
   QuietHours,
 } from "../app/notifications";
 import { providers, type ServiceConfig } from "../app/providers";
+import { providerIcon } from "../ui/rail-icons";
 import type { Settings } from "../app/settings";
 import { currentLanguage, t, type TranslationKey } from "../i18n";
 
@@ -59,76 +60,124 @@ export function mountNotificationCenter(
   const message = (key?: TranslationKey) => {
     byId("status").textContent = key ? t(key) : "";
   };
+  const groups = new Map<
+    string,
+    { section: HTMLElement; list: HTMLUListElement }
+  >();
+  const rows = new Map<number, HTMLLIElement>();
+  const formatter = new Intl.DateTimeFormat(currentLanguage(), {
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+  const empty = document.createElement("p");
+  empty.textContent = t("center.empty");
+
+  function place(parent: HTMLElement, node: HTMLElement, index: number) {
+    const next = parent.children[index];
+    if (next !== node) parent.insertBefore(node, next ?? null);
+  }
+
+  function createRow(notice: Notice) {
+    const row = document.createElement("li");
+    const time = document.createElement("time");
+    const date = new Date(notice.time);
+    time.dateTime = date.toISOString();
+    time.textContent = formatter.format(date);
+    row.append(time);
+    for (const [action, label] of [
+      ["open", "menu.open"],
+      ["read", "center.markRead"],
+      ["dismiss", "center.dismiss"],
+    ] as const) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = t(label);
+      button.dataset.noticeAction = `${notice.id}-${action}`;
+      button.onclick = () => {
+        void run(async () => {
+          if (action === "open")
+            await invoke("open_local_notice", { id: notice.id });
+          else {
+            await invoke("update_local_notice", { id: notice.id, action });
+            await refresh();
+          }
+        });
+      };
+      row.append(button);
+    }
+    return row;
+  }
+
   function renderNotices() {
-    const list = byId("history");
-    const focus = list.contains(document.activeElement)
-      ? (document.activeElement as HTMLElement).dataset.noticeAction
-      : undefined;
-    list.replaceChildren();
-    const grouped = new Map<string, Notice[]>();
+    const history = byId("history");
+    const focused = history.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : null;
+    const services = new Map(
+      settings.services.filter((s) => s.enabled).map((s) => [s.id, s]),
+    );
+    const retained = new Set<number>();
+    const positions = new Map<string, number>();
+    const filter = account();
+    const unreadOnly = check("unread").checked;
     for (const notice of notices) {
+      const service = services.get(notice.serviceId);
       if (
-        (account() && notice.serviceId !== account()) ||
-        (check("unread").checked && notice.read)
+        !service ||
+        (filter && service.id !== filter) ||
+        (unreadOnly && notice.read)
       )
         continue;
-      const entries = grouped.get(notice.serviceId) ?? [];
-      entries.push(notice);
-      grouped.set(notice.serviceId, entries);
-    }
-    const formatter = new Intl.DateTimeFormat(currentLanguage(), {
-      dateStyle: "short",
-      timeStyle: "short",
-    });
-    for (const [serviceId, entries] of grouped) {
-      const service = settings.services.find(
-        (s) => s.id === serviceId && s.enabled,
-      );
-      if (!service) continue;
-      const heading = document.createElement("h3");
-      heading.textContent = `${providers[service.provider].name} · ${service.name}`;
-      const items = document.createElement("ul");
-      for (const notice of entries) {
-        const row = document.createElement("li");
-        const time = document.createElement("time");
-        const date = new Date(notice.time);
-        time.dateTime = date.toISOString();
-        time.textContent = formatter.format(date);
-        row.append(time);
-        for (const [action, label] of [
-          ["open", "menu.open"],
-          ["read", "center.markRead"],
-          ["dismiss", "center.dismiss"],
-        ] as const) {
-          if (action === "read" && notice.read) continue;
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "secondary";
-          button.textContent = t(label);
-          button.dataset.noticeAction = `${notice.id}-${action}`;
-          button.onclick = () => {
-            void run(async () => {
-              if (action === "open")
-                await invoke("open_local_notice", { id: notice.id });
-              else {
-                await invoke("update_local_notice", { id: notice.id, action });
-                await refresh();
-              }
-            });
-          };
-          row.append(button);
-        }
-        items.append(row);
+      let group = groups.get(service.id);
+      if (!group) {
+        const section = document.createElement("section");
+        const heading = document.createElement("h3");
+        heading.append(
+          providerIcon(service.provider),
+          document.createTextNode(
+            `${providers[service.provider].name} · ${service.name}`,
+          ),
+        );
+        const list = document.createElement("ul");
+        section.append(heading, list);
+        group = { section, list };
+        groups.set(service.id, group);
       }
-      list.append(heading, items);
+      const position = positions.get(service.id) ?? 0;
+      if (position === 0) place(history, group.section, positions.size);
+      positions.set(service.id, position + 1);
+      const row = rows.get(notice.id) ?? createRow(notice);
+      rows.set(notice.id, row);
+      if (row.dataset.read !== String(notice.read)) {
+        row.dataset.read = String(notice.read);
+        row.querySelector<HTMLButtonElement>(
+          `[data-notice-action="${notice.id}-read"]`,
+        )!.hidden = notice.read;
+      }
+      place(group.list, row, position);
+      retained.add(notice.id);
     }
-    if (!list.childElementCount) list.textContent = t("center.empty");
-    if (focus)
+    for (const [id, row] of rows) {
+      if (!retained.has(id)) {
+        row.remove();
+        rows.delete(id);
+      }
+    }
+    for (const [id, group] of groups) {
+      if (!positions.has(id)) {
+        group.section.remove();
+        groups.delete(id);
+      }
+    }
+    if (positions.size) empty.remove();
+    else if (!history.contains(empty)) history.append(empty);
+    if (focused && (!history.contains(focused) || focused.hidden)) {
       (
-        list.querySelector<HTMLElement>(`[data-notice-action="${focus}"]`) ??
-        list.querySelector<HTMLElement>("button") ??
+        history.querySelector<HTMLElement>("button:not([hidden])") ??
         select("service")
       ).focus();
+    } else if (focused && document.activeElement !== focused) focused.focus();
   }
   async function refresh() {
     refreshNeeded = true;
@@ -175,6 +224,7 @@ export function mountNotificationCenter(
           }),
         })
       : "";
+    check("priority").checked = entry?.priority ?? false;
     check("sound").checked = entry?.sound ?? true;
     select("preview").value = entry?.preview ?? "";
   }
@@ -267,6 +317,7 @@ export function mountNotificationCenter(
       </details>
       <label for="center-service">${t("common.services")}</label><select id="center-service"></select>
       <div id="center-service-prefs" hidden>
+        <label class="toggle"><input id="center-priority" type="checkbox">${t("center.priority")}</label>
         <label class="toggle"><input id="center-sound" type="checkbox">${t("notifications.sound")}</label>
         <label for="center-preview">${t("notifications.preview")}</label><select id="center-preview"></select>
         <button type="button" id="center-mute" class="secondary"></button> <small id="center-until"></small>
@@ -311,6 +362,12 @@ export function mountNotificationCenter(
         type: "mute",
         id: account(),
         muted: byId("mute").dataset.muted !== "true",
+      });
+    check("priority").onchange = () =>
+      change({
+        type: "priority",
+        id: account(),
+        enabled: check("priority").checked,
       });
     check("sound").onchange = () =>
       change({ type: "sound", id: account(), enabled: check("sound").checked });

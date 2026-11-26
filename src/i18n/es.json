@@ -26,6 +26,7 @@
   "sidebar.noUnread": "No hay servicios con mensajes sin leer",
   "center.title": "Centro de notificaciones",
   "center.retention": "Esta sesión conserva los últimos 128 avisos y muestra solo el servicio y la hora.",
+  "center.priority": "Servicio prioritario",
   "center.dnd": "No molestar",
   "center.quiet": "Horario de silencio",
   "center.from": "Hora de inicio",
