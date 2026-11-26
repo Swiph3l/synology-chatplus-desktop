@@ -137,6 +137,26 @@ test("cards summarize services in draft order with provider icons, status and sa
   assert.ok(f.card("first").querySelector(".service-notification-dot"));
 });
 
+test("catalog search filters public providers and retaining the selection keeps the same draft ID", () => {
+  const f = fixture([]);
+  f.manager.add();
+  const search = f.document.querySelector(".provider-search input");
+  assert.equal(f.document.activeElement, search);
+  search.value = "custom";
+  dispatch(f.window, search, "input");
+  assert.deepEqual(
+    [...f.document.querySelectorAll(".service-provider-choice")]
+      .filter((row) => !row.hidden)
+      .map((row) => row.querySelector("input").value),
+    ["custom-web"],
+  );
+  chooseProvider(f, "custom-web");
+  setServiceField(f, "url", "https://nas.internal/");
+  applyServiceDialog(f);
+  assert.equal(f.services[0].id, "service-" + f.ids[0]);
+  assert.equal(f.services[0].provider, "custom-web");
+});
+
 test("custom web instances require HTTPS and preserve separate service IDs", () => {
   const f = fixture([]);
   for (const address of [
@@ -220,7 +240,7 @@ test("service zoom and launch preferences validate, merge external edits and res
   applyServiceDialog(f);
   assert.ok(f.manager.isDialogOpen());
   setServiceField(f, "zoom", "140");
-  setServiceField(f, "loadOnDemand", true);
+  f.services[0].loadOnDemand = true; // An external Performance panel edit.
   setServiceField(f, "hideUnread", true);
   f.services[0].blockExternalLinks = true;
   applyServiceDialog(f);

@@ -15,9 +15,10 @@ import {
 import { t, type TranslationKey } from "../i18n";
 import { providerIcon } from "../ui/rail-icons";
 import { confirmServiceRemoval } from "../ui/service-removal";
+import { providerSearch } from "./provider-search";
 
 type ServiceDialogMode =
-  | { type: "create" }
+  | { type: "create"; browse: boolean }
   | { type: "edit"; serviceId: string }
   | { type: "remove"; serviceId: string }
   | null;
@@ -599,12 +600,22 @@ export function serviceEditor(
     legend.textContent = t("services.provider");
     const providerChoices = document.createElement("div");
     providerChoices.className = "service-provider-choices";
-    providerField.append(legend, providerChoices);
+    const catalogSearch = providerSearch(providerChoices);
+    const changeProvider = document.createElement("details");
+    const selectedProvider = document.createElement("summary");
+    changeProvider.className = "provider-disclosure";
+    changeProvider.open = dialogMode.type === "create" && dialogMode.browse;
+    changeProvider.append(selectedProvider, catalogSearch.box, providerChoices);
+    providerField.append(legend, changeProvider);
     const radios = new Map<ProviderId, HTMLInputElement>();
     for (const id of Object.keys(providers) as ProviderId[]) {
       const definition = providers[id];
       const label = document.createElement("label");
       label.className = "service-provider-choice";
+      label.dataset.search =
+        id +
+        " " +
+        (id === "custom-web" ? t("services.customWeb") : definition.name);
       const radio = document.createElement("input");
       radio.type = "radio";
       radio.name = "service-provider";
@@ -730,6 +741,7 @@ export function serviceEditor(
         | "enabled"
         | "notifications"
         | "blockExternalLinks"
+        | "hideBadgeOnOpen"
         | "hideUnread"
         | "muteAudio"
         | "spellCheck"
@@ -763,8 +775,8 @@ export function serviceEditor(
       "blockExternalLinks",
       t("services.blockExternal"),
     );
-    const onDemand = toggle("loadOnDemand", t("services.onDemand"));
     const hideUnread = toggle("hideUnread", t("services.hideUnread"));
+    const hideOnOpen = toggle("hideBadgeOnOpen", t("services.hideOnOpen"));
     const userAgent =
       typeof navigator !== "undefined" ? navigator.userAgent : "";
     const spellCheck =
@@ -919,10 +931,12 @@ export function serviceEditor(
     resetOptions.id = "service-dialog-reset";
     resetOptions.textContent = t("services.resetOptions");
     resetOptions.addEventListener("click", () => {
+      draft.hideBadgeOnOpen = hideOnOpen.checked = false;
       draft.zoomPercent = 100;
       zoom.value = "100";
       draft.loadOnDemand = draft.hideUnread = draft.blockExternalLinks = false;
-      onDemand.checked = hideUnread.checked = blockLinks.checked = false;
+      draft.backgroundPolicy = "inherit";
+      hideUnread.checked = blockLinks.checked = false;
       if (muteAudio) {
         draft.muteAudio = false;
         muteAudio.checked = false;
@@ -974,6 +988,10 @@ export function serviceEditor(
     }
     function updateProvider() {
       const definition = providers[draft.provider];
+      selectedProvider.textContent =
+        draft.provider === "custom-web"
+          ? t("services.customWeb")
+          : definition.name;
       for (const [id, radio] of radios) {
         radio.checked = id === draft.provider;
         radio.closest("label")?.classList.toggle("is-selected", radio.checked);
@@ -996,6 +1014,9 @@ export function serviceEditor(
         (synology ? "https://nas.example.com:5001" : "https://example.com/");
       url.setCustomValidity("");
       indicatorField.hidden = draft.provider !== "discord";
+      hideOnOpen.parentElement!.hidden = ["custom-web", "slack"].includes(
+        draft.provider,
+      );
       hideUnread.parentElement!.hidden = [
         "discord",
         "custom-web",
@@ -1099,6 +1120,10 @@ export function serviceEditor(
             draft.blockExternalLinks === opening.blockExternalLinks
               ? current.blockExternalLinks
               : draft.blockExternalLinks,
+          hideBadgeOnOpen:
+            draft.hideBadgeOnOpen === opening.hideBadgeOnOpen
+              ? current.hideBadgeOnOpen
+              : draft.hideBadgeOnOpen,
           hideUnread:
             draft.hideUnread === opening.hideUnread
               ? current.hideUnread
@@ -1164,7 +1189,9 @@ export function serviceEditor(
       dialog.showModal();
       if (focusField === "notifications" && !notificationToggle.disabled)
         notificationToggle.focus();
-      else {
+      else if (dialogMode.type === "create" && dialogMode.browse) {
+        catalogSearch.input.focus();
+      } else {
         nameInput.focus();
         if (dialogMode.type === "edit") nameInput.select();
       }
@@ -1174,7 +1201,8 @@ export function serviceEditor(
     }
   };
 
-  function add(provider: ProviderId = "synology-chatplus") {
+  function add(preset?: ProviderId) {
+    const provider = preset ?? "synology-chatplus";
     if (disabled || disposed || mode) return;
     if (services.length >= 12) {
       live.textContent = t("services.limit");
@@ -1182,7 +1210,7 @@ export function serviceEditor(
     }
     // Every opening, including after Cancel, allocates a new isolated draft and UUID.
     open(
-      { type: "create" },
+      { type: "create", browse: !preset },
       {
         id: `service-${crypto.randomUUID()}`,
         provider,
