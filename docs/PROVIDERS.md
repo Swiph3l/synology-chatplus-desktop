@@ -10,19 +10,35 @@ closed registry, not a general browser or plugin framework.
 The table describes Windows integration. Experimental providers retain their own
 Web UI and may have account, browser or server-version compatibility limits.
 
-| Provider          | Status       | Unread evidence                         | Native browser notifications | ChatPlus theme |
-| ----------------- | ------------ | --------------------------------------- | ---------------------------- | -------------- |
-| Synology ChatPlus | Supported    | Aggregate DOM                           | Yes                          | Yes            |
-| Synology Chat     | Supported    | Aggregate DOM                           | Yes                          | No             |
-| Discord           | Experimental | DM evidence and optional guild activity | Yes                          | No             |
-| WhatsApp          | Experimental | Official notification-attention counter | Yes                          | No             |
-| Messenger         | Experimental | Browser notification arrivals only      | Yes                          | No             |
-| Slack             | Experimental | Unavailable                             | No                           | No             |
-| Mattermost        | Experimental | Browser arrivals; verified server zero  | Yes                          | No             |
+| Provider          | Status       | Unread evidence                         | Native browser notifications   | ChatPlus theme |
+| ----------------- | ------------ | --------------------------------------- | ------------------------------ | -------------- |
+| Synology ChatPlus | Supported    | Aggregate DOM                           | Yes                            | Yes            |
+| Synology Chat     | Supported    | Aggregate DOM                           | Yes                            | No             |
+| Discord           | Experimental | DM evidence and optional guild activity | Yes                            | No             |
+| WhatsApp          | Experimental | Official notification-attention counter | Yes                            | No             |
+| Messenger         | Experimental | Browser notification arrivals only      | Yes                            | No             |
+| Slack             | Experimental | Unavailable                             | No                             | No             |
+| Mattermost        | Experimental | Browser arrivals; verified server zero  | Yes                            | No             |
+| Custom web app    | Experimental | No DOM adapter                          | Yes, for its configured origin | No             |
 
-Unread support does not imply read-action support. Current adapters report boolean
-unread or unknown, not an account-wide message total. Read capabilities and native
-delivery policy are documented in [Notifications and unread](NOTIFICATIONS.md).
+The following actions apply to a live, enabled service. A Windows toast can
+return a click to the originating browser notification. The provider determines
+whether that click opens a conversation. A local Notification Center entry
+opens its originating account. See [Notifications and unread](NOTIFICATIONS.md).
+
+| Provider                   | Categories and count scope                                                                            | Explicit read or clear action                                        |
+| -------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Synology ChatPlus and Chat | Aggregate navigation evidence. A partial list cannot establish an exact total.                        | Local clear and supported current-conversation evidence.             |
+| Discord                    | DMs, optional guild mentions and general activity. A number requires complete, distinct mention rows. | Public Inbox action with scope checks, or clear the local indicator. |
+| WhatsApp                   | Notification-attention count reported by the provider.                                                | Clear local state. Observed zero applies to the attention counter.   |
+| Messenger                  | Validated browser arrivals. Facebook can emit notifications outside Messenger.                        | Clear local state.                                                   |
+| Mattermost                 | Browser arrivals, with fresh server metadata for the supported zero check.                            | Clear local state.                                                   |
+| Slack and custom web apps  | No provider-specific read evidence.                                                                   | Provider UI owns remote read state.                                  |
+
+Configured providers keep their live views while the main window is hidden.
+A service set to start on demand can receive desktop events after its first
+open. A signed-in provider and OS permission are prerequisites for real
+delivery.
 
 See the [v1.0.4 compatibility matrix](PROVIDER_COMPATIBILITY.md) for capability-level
 evidence, unverified authenticated flows and a repeatable acceptance checklist.
@@ -30,8 +46,8 @@ evidence, unverified authenticated flows and a repeatable acceptance checklist.
 ## Identity and storage
 
 Each service uses a `service-<id>` child WebView. The selected enabled service loads
-first; other enabled services start in rail order and remain alive while hidden.
-They can report unread and notifications without a first rail click. See
+first. Smart Startup orders remaining eligible services by priority and uses
+rail order within each priority. See
 [Service startup](SERVICE_STARTUP.md).
 
 The stable service ID also identifies its isolated WebView profile at
@@ -71,6 +87,7 @@ navigation can use normal routes and query parameters within its allowed origin.
 | Messenger                         | `https://www.facebook.com:443`             |
 | Slack                             | HTTPS `slack.com` or a subdomain, port 443 |
 | Mattermost                        | Exact configured HTTP(S) origin            |
+| Custom web app                    | Exact configured HTTPS origin              |
 
 Messenger also permits `https://accounts.google.com:443` for Facebook account
 verification navigation, including related popups and same-window redirects. This

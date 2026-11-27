@@ -1,4 +1,59 @@
-# Performance measurements
+# Performance policies and measurements
+
+## Runtime policy
+
+Settings > Performance edits the preferences persisted with the local configuration.
+Save applies them to existing sessions. The radio buttons show the draft. The
+overview reports the currently effective profile. A memory target is a hint to
+the native engine. The amount of memory released depends on the workload.
+
+| Saved profile      | Inherited policy for an eligible background service           | Selected service                                                | Shell motion                  |
+| ------------------ | ------------------------------------------------------------- | --------------------------------------------------------------- | ----------------------------- |
+| Performance        | Normal memory target                                          | Normal                                                          | Follows the motion preference |
+| Balanced (default) | Low memory target                                             | Normal, including while minimized                               | Follows the motion preference |
+| Eco                | Low memory target                                             | Normal while visible, eligible for Low when hidden or minimized | Reduced                       |
+| Custom             | Low when background optimization is enabled, otherwise Normal | Normal                                                          | Follows the motion preference |
+
+These targets apply on supported Windows runtimes. **Always active** requests
+Normal. **Optimized** requests Low when eligible, including under Performance.
+A priority service inheriting its profile keeps Normal. A visible selected child
+always uses Normal. The Windows guard requires a current service generation,
+confirmed quiet audio and no tracked native transfers before requesting Low.
+Calls and uploads have no complete cross-provider activity signal. All profiles
+keep live children running. **Start on demand** affects future background
+startup. Notifications from a deferred service can begin once its view opens.
+[Service startup](SERVICE_STARTUP.md#queue-behavior)
+
+| Capability in Chat+                                        | Windows / WebView2                                                    | Linux / WebKitGTK | macOS / WKWebView |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- | ----------------- | ----------------- |
+| Smart Startup, on-demand services and reduced shell motion | Available                                                             | Available         | Available         |
+| Per-service memory targets                                 | Runtime-probed through `ICoreWebView2_19`, with readback on the child | Unavailable       | Unavailable       |
+| Battery-aware Balanced                                     | Optional Eco override with a detected battery on battery power        | Unavailable       | Unavailable       |
+| Automatic or per-service suspension                        | Unavailable                                                           | Unavailable       | Unavailable       |
+| Process-group private resident memory and CPU in Settings  | Available with complete native counters and process identities        | Unavailable       | Unavailable       |
+
+### Reading the overview
+
+Opening Performance or choosing Refresh samples resources locally. The active
+service count includes initialized service views, including background ones.
+Foreground, background and memory-optimized states describe the native view.
+Provider authentication and message delivery require separate verification.
+
+On Windows, group memory sums private resident pages of the host and distinct
+processes reported by the app-owned WebView2 environments. CPU uses two complete
+samples of the same process lifetimes taken 250 ms to 30 seconds apart. Refresh
+after a short pause if the first CPU value is unavailable. One busy logical
+core contributes 100%. The offline collector below normalizes CPU to the machine
+and uses private committed bytes as its primary memory metric. Compare values
+collected with the same method. On Linux and macOS, Diagnostics can report
+the main process independently of unavailable browser-helper group totals.
+
+When a policy appears ineffective, save the draft, check whether the service is
+selected or priority, then inspect the reported runtime state and aggregate
+verified memory levels in diagnostics. Confirm the machine and runtime support
+the capability before drawing conclusions from process memory.
+
+## Offline process measurements
 
 The website's offline measurement tool invokes `scripts/benchmark-memory.ps1`
 for each prepared Windows workload. The collector records samples, and
@@ -17,7 +72,7 @@ application memory total.
 powershell.exe -NoProfile -File scripts/profile-process-tree.ps1 `
   -RootProcessId 12345 -DurationSeconds 60 -SampleIntervalSeconds 5 `
   -OutputDirectory ..\validation\profile-before-run1 `
-  -Scenario multi-service -WindowState unconfirmed `
+  -Scenario multi-service -WindowState unconfirmed -PerformanceProfile balanced `
   -ServiceCount 6 -SynologyChatPlusCount 1 -DiscordCount 2 `
   -WhatsAppCount 1 -MessengerCount 1 -MattermostCount 1
 ```
@@ -26,7 +81,9 @@ Replace the example PID with the native ChatPlus process PID. The output directo
 must be new. Keep output outside the public source tree. Set workload and window
 declarations only when known; omitted counts are `null`. These declarations are
 operator supplied and are not verified by inspecting accounts or page content.
-`-SynologyChatCount` and `-SlackCount` cover the other supported session providers.
+`-SynologyChatCount`, `-SlackCount` and `-CustomWebCount` cover the other
+provider types. `-PerformanceProfile` records the operator-declared profile
+for matching runs. Omit it when unknown to retain a null value.
 Where local policy blocks unsigned scripts, use an approved invocation for the
 current process; the collector does not change machine execution policy.
 

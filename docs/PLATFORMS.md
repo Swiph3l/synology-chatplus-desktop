@@ -70,6 +70,12 @@ still require native verification.
 | Native menus, window restore and start at login                      | Implemented                    | Candidate; Edit menu and Dock reopen handling | Candidate; desktop session dependent      |
 | Signed update installation                                           | Windows installer              | Application archive; candidate                | AppImage; candidate                       |
 
+On Windows, the app checks the live WebView2 interface before offering
+background memory targets. Linux and macOS expose startup order, on-demand
+loading and shell motion controls. The desktop engine owns memory pressure
+on those systems. The Performance panel displays the capabilities observed on
+the current host. [Runtime policy and metrics](PERFORMANCE.md#runtime-policy)
+
 Use the provider's web app in a browser for attachments when managed downloads are
 unavailable. Provider login popups, authentication redirects, calls and browser
 notification behavior depend on the platform engine and need acceptance for each

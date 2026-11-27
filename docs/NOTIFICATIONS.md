@@ -19,7 +19,8 @@ The local **Notification Center** is in Settings → Notifications. A configured
 service instance represents one account. The center groups incoming provider
 notifications by that instance, with filters for account and locally unread
 notices. It keeps the most recent 128 entries for the current process. The UI
-receives only a local sequence number, instance ID, arrival time and read flag.
+receives a local sequence number, instance ID, arrival time, read flag and,
+for proven Discord conversation matches, an opaque local grouping number.
 The history disappears on exit and is excluded from configuration backups.
 The native routing record uses the configured provider and address to reject
 replaced or disabled services. Opening a notice selects the existing service.
@@ -33,6 +34,19 @@ choice. The global sound switch and a provider's silent flag still take
 precedence. Center preference controls apply immediately. A quiet-hours range
 can cross midnight and ends at the selected end time. These checks run on
 incoming events, without a background schedule or periodic wakeup.
+
+The OS delivery budget allows five interruptions per instance in a rolling
+ten-second window, or ten for an instance marked as a priority. The center
+keeps validated arrivals that exceed the OS budget. Priority also influences
+Smart Startup. Quiet hours, explicit mutes and Do Not Disturb still apply.
+
+On Linux desktops whose notification daemon advertises sound support, the
+Notifications section can import a local WAV file or restore the desktop
+default. The import accepts up to 1 MiB and ten seconds of mono or stereo
+8-bit or 16-bit PCM at 8–48 kHz. Chat+ strips file metadata and installs an
+application-specific sound in the user's local sound theme. The sound file
+stays outside configuration backups. Test notification uses the same daemon
+and sound selection as an incoming alert. The desktop controls audible output.
 
 ## Authoritative unread model
 
@@ -376,9 +390,12 @@ contexts are ignored. Closed-process activation depends on Windows registration.
 
 On Linux, when the desktop notification service reports a tap, Chat+
 uses that notification's ID to restore the validated originating service instance.
-The WebKit shim lacks a retained browser click callback, so it leaves the current
-conversation as it is. One tap consumes its routing record. The bounded records
-are discarded with the process, and the delivery service may omit tap events.
+The WebKit page bridge retains up to 128 live notification objects per document.
+A tap can dispatch a browser click to the original object when service, origin,
+document, script session and notification ID still match. If the page closed
+the object or navigated away, the tap still opens the verified service.
+One tap consumes its native routing record. The bounded records disappear
+when the app exits. Desktop notification daemons vary in their support for taps.
 macOS tap routing remains unavailable. The locked plugin waits on a dedicated
 thread for each tracked macOS toast, so its resource use and delivery behavior
 need native acceptance before enabling that path.

@@ -83,8 +83,9 @@ See [UPDATER.md](UPDATER.md) for build/signing boundaries.
 | `scripts`                                      | Bootstrap generation, build validation and release helpers                            |
 | `tests`                                        | Node tests and synthetic provider fixtures                                            |
 
-The selected service opens first. Other enabled services start sequentially in
-saved rail order; see [SERVICE_STARTUP.md](SERVICE_STARTUP.md). Changing a service
+The selected service opens first. Smart Startup orders remaining automatic
+services by priority, preserving rail order within a tier. See
+[Service startup](SERVICE_STARTUP.md). Changing a service
 URL or provider recreates its view, so finish drafts and calls before testing
 that transition.
 
