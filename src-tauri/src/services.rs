@@ -119,6 +119,13 @@ struct Activity {
 }
 
 #[cfg(windows)]
+impl Activity {
+    fn allows_low_memory(self) -> bool {
+        self.audio_quiet && self.transfers == 0
+    }
+}
+
+#[cfg(windows)]
 pub(crate) struct ActiveTransfer(AppHandle, LoadTicket);
 
 #[cfg(windows)]
@@ -616,7 +623,7 @@ pub(crate) fn memory_state(
         (
             load.ticket.clone(),
             load.low_memory,
-            load.activity.audio_quiet && load.activity.transfers == 0,
+            load.activity.allows_low_memory(),
         )
     })
 }
@@ -1054,6 +1061,24 @@ mod removal_tests {
         assert!(!configured_identity(&replacement, &captured));
         replacement.services.remove(0);
         assert!(!configured_identity(&replacement, &captured));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lowering_memory_requires_quiet_audio_and_completion_of_every_download() {
+        let mut activity = Activity::default();
+        assert!(!activity.allows_low_memory());
+        activity.audio_quiet = true;
+        assert!(activity.allows_low_memory());
+        activity.transfers = 2;
+        assert!(!activity.allows_low_memory());
+        activity.transfers -= 1;
+        assert!(!activity.allows_low_memory());
+        activity.audio_quiet = false;
+        activity.transfers -= 1;
+        assert!(!activity.allows_low_memory());
+        activity.audio_quiet = true;
+        assert!(activity.allows_low_memory());
     }
 
     #[test]
