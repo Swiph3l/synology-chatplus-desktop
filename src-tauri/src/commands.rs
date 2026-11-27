@@ -262,6 +262,52 @@ pub fn send_test_notification(
     local(&window, &["settings"])?;
     crate::desktop_notifications::send_test(&app, sound)
 }
+
+#[tauri::command]
+pub async fn get_notification_sound(window: tauri::Webview) -> Result<Option<bool>, String> {
+    local_view(&window, &["settings"])?;
+    #[cfg(target_os = "linux")]
+    {
+        let app = window.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || crate::notification_sound::status(&app))
+            .await
+            .map_err(|_| "Notification sound is unavailable.".to_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(None)
+}
+
+#[tauri::command]
+pub async fn set_notification_sound(
+    window: tauri::Webview,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    local_view(&window, &["settings"])?;
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::ipc::InvokeBody;
+        const ERROR: &str = "Notification sound could not be changed.";
+        let bytes = match request.body() {
+            InvokeBody::Raw(bytes)
+                if (44..=crate::notification_sound::MAX_BYTES).contains(&bytes.len()) =>
+            {
+                Some(bytes.clone())
+            }
+            InvokeBody::Json(value) if value == &serde_json::json!({"reset":true}) => None,
+            _ => return Err(ERROR.into()),
+        };
+        let app = window.app_handle().clone();
+        tauri::async_runtime::spawn_blocking(move || crate::notification_sound::update(&app, bytes))
+            .await
+            .map_err(|_| ERROR.to_owned())?
+            .map_err(|()| ERROR.to_owned())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = request;
+        Err("Custom sounds are unavailable.".into())
+    }
+}
 #[tauri::command]
 pub fn get_settings(window: tauri::Webview, app: tauri::AppHandle) -> Result<Settings, String> {
     local_view(&window, &["settings", "main", "about", "license", "update"])?;

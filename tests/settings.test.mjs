@@ -249,6 +249,12 @@ async function fixture(options = {}) {
       // Native IPC captures a request before asynchronous work starts.
       args = structuredClone(args);
       calls.push({ command, args });
+      if (command === "get_notification_sound")
+        return options.customSound ?? null;
+      if (command === "set_notification_sound") {
+        if (options.soundFailure) throw new Error("Cannot replace sound");
+        return !args.reset;
+      }
       if (command === "get_settings") return structuredClone(settings);
       if (command === "get_performance_state") {
         await deferred.get(command)?.promise;
@@ -1237,6 +1243,68 @@ test("settings search reveals nested notification controls and keeps the current
   assert.equal(hours.open, true);
   assert.equal(f.document.activeElement, start);
   assert.equal(f.document.getElementById("theme").value, "dark");
+});
+
+test("custom sounds import only local bytes, preserve the last choice on failure and restore the default", async () => {
+  const options = { customSound: false };
+  const f = await fixture(options);
+  const panel = f.document.getElementById("custom-notification-sound");
+  assert.equal(panel.hidden, true);
+  f.document.getElementById("tab-notifications").click();
+  await f.flush();
+  const input = panel.querySelector("input");
+  const reset = panel.querySelector("button");
+  const status = panel.querySelector("[role=status]");
+  assert.equal(panel.hidden, false);
+  assert.equal(reset.hidden, true);
+  let choice;
+  Object.defineProperty(input, "files", {
+    get: () => (choice ? [choice] : []),
+  });
+  const choose = async (file) => {
+    choice = file;
+    dispatch(f.window, input, "change");
+    await f.flush();
+  };
+  await choose({
+    size: 1048577,
+    arrayBuffer() {
+      throw new Error("unexpected read");
+    },
+  });
+  assert.equal(
+    f.calls.some((c) => c.command === "set_notification_sound"),
+    false,
+  );
+  const bytes = new Uint8Array(64).fill(3);
+  const local = {
+    size: bytes.length,
+    name: "private-name.wav",
+    arrayBuffer: async () => bytes.buffer,
+  };
+  await choose(local);
+  const sent = f.calls.find((c) => c.command === "set_notification_sound").args;
+  assert.deepEqual([...sent], [...bytes]);
+  assert.equal(reset.hidden, false);
+  options.soundFailure = true;
+  await choose(local);
+  assert.match(status.textContent, /previous choice/i);
+  assert.equal(reset.hidden, false);
+  options.soundFailure = false;
+  reset.click();
+  await f.flush();
+  assert.equal(reset.hidden, true);
+  assert.equal(
+    f.calls.some((c) => c.command === "save_settings"),
+    false,
+  );
+});
+
+test("unavailable custom sound support leaves file controls absent", async () => {
+  const f = await fixture();
+  f.document.getElementById("tab-notifications").click();
+  await f.flush();
+  assert.equal(f.document.getElementById("sound-file"), null);
 });
 
 test("external Updates requests focus the named update summary and preserve unsaved settings", async () => {

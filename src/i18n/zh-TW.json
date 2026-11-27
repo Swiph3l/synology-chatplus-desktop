@@ -1,4 +1,10 @@
 {
+  "notifications.customSound": "通知音效檔案",
+  "notifications.soundFormat": "請選擇本機的 PCM WAV 檔案，長度最多 10 秒，大小最多 1 MiB。變更將立即套用至此裝置。",
+  "notifications.defaultSound": "使用預設音效",
+  "notifications.soundCustomActive": "已選取自訂音效。",
+  "notifications.soundDefaultActive": "已選取預設音效。",
+  "notifications.soundFileError": "無法變更音效，仍會使用先前的設定。",
   "prefs.privacy": "隱私權",
   "prefs.diagnostics": "診斷",
   "prefs.search": "搜尋設定",

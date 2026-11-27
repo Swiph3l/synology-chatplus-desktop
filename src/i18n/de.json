@@ -1,4 +1,10 @@
 {
+  "notifications.customSound": "Datei für den Benachrichtigungston",
+  "notifications.soundFormat": "Lokale PCM-WAV-Datei wählen, bis zu 10 Sekunden und 1 MiB. Die Änderung gilt sofort auf diesem Gerät.",
+  "notifications.defaultSound": "Standardton verwenden",
+  "notifications.soundCustomActive": "Eigener Ton ausgewählt.",
+  "notifications.soundDefaultActive": "Standardton ausgewählt.",
+  "notifications.soundFileError": "Der Ton konnte nicht geändert werden. Die bisherige Auswahl bleibt aktiv.",
   "prefs.privacy": "Datenschutz",
   "prefs.diagnostics": "Diagnose",
   "prefs.search": "Einstellung suchen",

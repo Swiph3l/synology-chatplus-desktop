@@ -1,4 +1,10 @@
 {
+  "notifications.customSound": "Plik dźwięku powiadomienia",
+  "notifications.soundFormat": "Wybierz lokalny plik PCM WAV do 10 sekund i 1 MiB. Zmiana działa od razu na tym urządzeniu.",
+  "notifications.defaultSound": "Użyj domyślnego dźwięku",
+  "notifications.soundCustomActive": "Wybrano własny dźwięk.",
+  "notifications.soundDefaultActive": "Wybrano domyślny dźwięk.",
+  "notifications.soundFileError": "Nie udało się zmienić dźwięku. Nadal działa poprzedni wybór.",
   "prefs.privacy": "Prywatność",
   "prefs.diagnostics": "Diagnostyka",
   "prefs.search": "Znajdź ustawienie",
