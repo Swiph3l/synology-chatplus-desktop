@@ -719,12 +719,16 @@ fn select_service(settings: &mut state::Settings, id: &str) -> Result<bool, Stri
 pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
-    let mut settings = state::current(app);
+    show_selection(app, state::current(app), id)
+}
+
+fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> Result<(), String> {
     // Swiph3l: A second click still restores focus and can recreate a missing view.
     // The atomic settings file and autostart entry need no write for that click.
-    let switched = select_service(&mut settings, id)?;
+    let switched = settings.active_service.as_deref() != Some(id);
+    let changed = select_service(&mut settings, id)?;
     let hide_badge = switched && settings.active().is_some_and(|s| s.web.hide_badge_on_open);
-    if switched {
+    if changed {
         state::persist(app, settings)?;
     }
     show(app)?;
@@ -743,7 +747,7 @@ pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(
         .0
         .try_lock()
         .map_err(|_| "Service is changing. Try again.")?;
-    let mut settings = state::current(app);
+    let settings = state::current(app);
     if !configured_identity(&settings, service) {
         return Err("Notification service is no longer configured.".into());
     }
@@ -767,12 +771,9 @@ pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(
         .get_window("main")
         .ok_or("Desktop window unavailable.")?;
     crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
-    if select_service(&mut settings, &service.id)? {
-        state::persist(app, settings)?;
-    }
     // The authoritative identity and existing view stay protected by the
     // transition lock. This path cannot create a WebView on the COM/UI thread.
-    show(app)
+    show_selection(app, settings, &service.id)
 }
 
 fn reorder_configuration(settings: &mut state::Settings, ids: &[String]) -> Result<bool, String> {
