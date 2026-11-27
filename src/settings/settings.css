@@ -224,7 +224,7 @@
 }
 .perf-overview {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: var(--space-3);
   margin: 0 0 var(--space-2);
   padding: var(--space-3) 0;
@@ -234,6 +234,11 @@
   font-size: 17px;
   font-weight: 600;
   line-height: 1.55;
+}
+@media (max-width: 570px) {
+  .perf-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .perf-overview dt,
 .perf-sample {

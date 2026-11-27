@@ -252,15 +252,13 @@ export function mountPerformance(
   const unlisten = listen("performance-changed", () => {
     if (visible) void refreshState();
   });
-  window.addEventListener(
-    "pagehide",
-    (e) => {
-      if (e.persisted) return;
-      hide();
-      document.removeEventListener("visibilitychange", visibility);
-      void unlisten.then((dispose) => dispose());
-    },
-    { once: true },
-  );
+  const disposePanel = (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    hide();
+    window.removeEventListener("pagehide", disposePanel);
+    document.removeEventListener("visibilitychange", visibility);
+    void unlisten.then((dispose) => dispose());
+  };
+  window.addEventListener("pagehide", disposePanel);
   return { show, hide, draw };
 }

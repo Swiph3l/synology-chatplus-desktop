@@ -19,8 +19,11 @@ export async function bindShellTheme() {
       if (!observed) motion(value);
     })
     .catch(() => {});
-  window.addEventListener("pagehide", (e) => {
-    if (!e.persisted) unlisten();
-  });
+  const disposeMotion = (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    window.removeEventListener("pagehide", disposeMotion);
+    unlisten();
+  };
+  window.addEventListener("pagehide", disposeMotion);
   applyTheme(await invoke<Theme>("get_shell_theme"));
 }
