@@ -27,11 +27,16 @@ UI callbacks while holding the lifecycle transition lock. UI callbacks use
 nonblocking validation where a worker can need the UI. Capture guarded state,
 unlock, then perform deferred projection.
 
-The selected service loads first; other enabled services load sequentially in
-saved rail order. Hidden services intentionally stay alive for notifications and
-unread observations. Background initialization must not change selection, focus,
-settings or unread. Shutdown wakes and stops the startup worker. A memory change
-that unloads hidden sessions needs evidence that these contracts still hold.
+The selected service loads first. Smart Startup orders remaining automatic
+services by notification priority and uses saved rail order within a tier.
+Explicit on-demand services wait for selection. Hidden services stay alive for
+notifications and unread observations. Shutdown wakes and stops the startup worker.
+
+Use `src-tauri/src/performance.rs` for effective policy and `services.rs` for
+generation-bound activity and target readback. Preserve native audio and transfer
+guards and retry after an unknown capability or replaced controller. Check the
+[profile and platform matrix](../../../docs/PERFORMANCE.md#runtime-policy) before
+changing the controls or interpreting measurements.
 
 For Windows process measurements, distinguish the native host, browser,
 renderer, GPU and utility processes. Task Manager's grouped rows do not establish
@@ -53,6 +58,8 @@ Run focused native regressions with:
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml services::removal_tests
+cargo test --locked --manifest-path src-tauri/Cargo.toml performance::
+cargo test --locked --manifest-path src-tauri/Cargo.toml resource_diagnostics::
 ```
 
 Use `docs/TESTING.md` for other affected suites. Validate actual focus, background

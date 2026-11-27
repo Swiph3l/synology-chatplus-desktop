@@ -2,12 +2,20 @@
 
 ## Queue behavior
 
-ChatPlus opens the saved selected service immediately, then starts other enabled
-configured services sequentially in saved rail order. Existing sessions are
-reused. One background worker starts the next view after the previous document
-finishes loading, with a minimum 750 ms between starts. An eight-second limit lets
-the queue pass an offline server or an unfinished login page. Network activity
-may continue afterward; the queue does not wait for network idle.
+ChatPlus restores the host geometry and opens the saved selected service first.
+Smart Startup is enabled by default. A single worker then selects other enabled
+services in three tiers, keeping saved rail order within each tier.
+
+1. Priority services and services configured as Always active.
+2. Services that support notifications and have both per-service and global desktop notifications enabled.
+3. Remaining services set to start automatically.
+
+Turning off Smart Startup makes all tiers use saved rail order. Start on demand
+skips the background queue. Explicit selection can always open an enabled
+service. Existing sessions are reused. The worker allows at least 750 ms between
+starts. A loading document yields after two seconds when another prioritized
+service is waiting, or eight seconds otherwise. Network activity can continue
+after the next view starts.
 
 Each step reads the current configuration. Disabled and removed services are
 skipped, manually opened views are reused, and a changed provider or URL gets a
@@ -27,6 +35,12 @@ includes provider and URL, and each creation has a generation ticket. Late load
 callbacks and completions must validate that ticket before changing a current
 view. A stale completion must not close a newer view that reused the same native
 label.
+
+Windows audio observation can fire during child creation, inside WRY's
+`with_webview` callback. The performance manager posts a coalesced request
+from a worker before inspecting native views on the UI thread. Dispatching
+inline from the audio callback can re-enter WRY's window-ID lock and leave
+the application running with its first window still hidden.
 
 Clicking a service during creation defers that explicit presentation request.
 Completion checks the current identity and selected service; deferred focus is

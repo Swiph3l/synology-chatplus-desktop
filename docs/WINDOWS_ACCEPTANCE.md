@@ -36,8 +36,9 @@ behavior or visual no-flash acceptance.
       with the tray or a second launch. Check the first presented service bounds.
 
 - [ ] First run offers provider-neutral onboarding; Skip and Continue survive restart.
-- [ ] Saved selected service opens first. Other enabled services load sequentially
-      in rail order without selection, focus or visible-content flashes.
+- [ ] Saved selected service opens first. Other automatic services load in
+      Smart Startup order while focus stays on the selected view. An on-demand
+      account opens when selected. Disabling Smart Startup restores rail order.
 - [ ] An offline/login service does not stall later startup indefinitely. Removing,
       disabling or reconfiguring a queued service cannot revive its old session.
 - [ ] Two instances of the same provider keep separate sessions, names, colors,

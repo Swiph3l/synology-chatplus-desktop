@@ -13,6 +13,10 @@ The Notification Center records only the first validated arrival for each
 event, before toast policy. Keep its process-local read and dismissal state
 independent of provider evidence. Test temporary mute, quiet hours and DND
 against the delivery decision when changing a notification path.
+Notification priority also affects Smart Startup and inherited memory targets.
+Preserve the user's delivery preferences when changing profiles. The optional
+hide-on-open preference filters the current local badge generation. Exercise
+the next arrival and verify the underlying unread evidence survives selection.
 Adapters submit evidence; notification delivery never defines unread. Focus,
 selection, restore, toast activation and dismissal cannot acknowledge messages.
 Missing, filtered, collapsed or virtualized DOM remains unknown without a proven
@@ -52,6 +56,7 @@ Find affected suites in `docs/TESTING.md`. For example:
 node --test tests/discord-unread.test.mjs tests/discord-read.test.mjs
 node --test tests/provider-read.test.mjs tests/minimized-notification.test.mjs
 cargo test --locked --manifest-path src-tauri/Cargo.toml unread::
+cargo test --locked --manifest-path src-tauri/Cargo.toml notification_center::
 ```
 
 Also exercise the actual provider, two separate account profiles, background

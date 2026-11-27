@@ -4,6 +4,13 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 
 ## 1.1.0-alpha.1 - development candidate
 
+### Added
+
+- Organize accounts in workspaces and groups, pin services, and switch between accounts or commands from Quick Switch.
+- Add an isolated HTTPS web app, set zoom per account, and preview a local configuration backup before restoring it.
+- View recent notices by account in the local Notification Center. Set priority, temporary mute, quiet hours and preview privacy independently.
+- Search desktop settings and choose a performance profile. On supported Windows runtimes, eligible background services can use WebView2's low memory target while remaining open.
+
 ### Improved
 
 - Discord instances have independent sidebar activity preferences for direct messages, mentions and general unread activity. The service menu offers a separate action to clear the local indicator.

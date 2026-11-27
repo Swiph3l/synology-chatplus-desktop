@@ -11,7 +11,7 @@ or IPC boundaries. User installation and feature information is in the
 | ------------------------------------------- | -------------------------------------------------------------------- |
 | [Development](DEVELOPMENT.md)               | Prerequisites, local setup, commands and source layout               |
 | [Testing](TESTING.md)                       | Automated checks, regression suites and test fixtures                |
-| [Performance](PERFORMANCE.md)               | Windows process capture, memory definitions and matched comparisons  |
+| [Performance](PERFORMANCE.md)               | Runtime profiles, platform capabilities and process measurements     |
 | [Platforms](PLATFORMS.md)                   | Target status, capability limits, installation and native acceptance |
 | [Windows acceptance](WINDOWS_ACCEPTANCE.md) | Reusable native and authenticated-provider test checklist            |
 | [Contributing](../CONTRIBUTING.md)          | Review, coding and contribution conventions                          |
@@ -24,7 +24,7 @@ or IPC boundaries. User installation and feature information is in the
 | [Service startup](SERVICE_STARTUP.md)         | Sequential background loading and lifecycle guards        |
 | [Providers](PROVIDERS.md)                     | Supported origins, capabilities and adding an integration |
 | [Notifications and unread](NOTIFICATIONS.md)  | Arrival, read proof, permissions and native delivery      |
-| [Theming](THEMING.md)                         | Theme bootstrap, scoped styles and appearance validation  |
+| [Theming](THEMING.md)                         | Shell design system, provider theme bootstrap and checks  |
 | [Links and downloads](LINKS_AND_DOWNLOADS.md) | Navigation confirmation and authenticated file transfers  |
 
 ## Maintain and release

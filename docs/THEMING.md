@@ -6,7 +6,7 @@ Dark and Retro palettes and unread-row styling in all three themes.
 Synology Chat, Discord, WhatsApp, Messenger, Slack and
 Mattermost retain their own appearance. Their unread adapters are separate bundles.
 
-## Local shell palette
+## Local shell design system
 
 `src/ui/shell.css` defines shared surface, subtle-surface, hover, selection and
 keyboard-focus colors for Light, Dark and System modes. Settings, the service
@@ -15,13 +15,32 @@ and keyboard focus visible independently, and honor reduced-motion preferences
 for save feedback. Prefer solid color changes over filter effects or animated
 card shadows for ordinary hover feedback.
 
+The bundled stylesheet sets the base type to Segoe UI or the platform system
+font at 13 px. Use the existing 4, 8, 12, 16 and 24 px spacing tokens, the
+32 px control height, 5 px control radius and 2 px focus width for new shell
+controls. `--canvas` and `--sidebar` distinguish the navigation and content
+areas. `--selection` marks the active choice. Keep unread dots or counts distinct
+from the focus outline and expose their meaning through accessible names.
+Use the existing provider icons in the rail, catalog and service policy list.
+
+Settings keeps section navigation and the Save footer outside the scrollable
+content. At widths up to 570 CSS pixels the same sections use a select next to
+search. Use fieldsets and legends to group related preferences and details for
+advanced options. Keyboard activation of a search result opens its panel and
+any enclosing disclosure. Check long translated names at the narrowest size.
+
+The motion token defaults to 110 ms. The operating system's reduced-motion
+preference and the local reduced-motion setting set its duration to zero. Eco
+also enables reduced shell motion. State changes should remain clear with the
+transition disabled.
+
 Native app-owned loading canvases should match the shell palette. Provider
 WebViews retain their separate opt-in appearance and pre-document colors; do not
 apply local shell tokens to remote provider content or authenticated attachments.
 
 ## Retro appearance and sound
 
-Select **Retro (Windows 95/98)** in Settings > General > Appearance or the native
+Select **Retro (Windows 95/98)** in Settings > Appearance or the native
 theme menu. Existing profiles keep their saved preference; new profiles still use
 System. Retro uses a light gray canvas, square controls, raised/inset borders,
 navy headings and dotted keyboard focus, regardless of the operating-system theme.

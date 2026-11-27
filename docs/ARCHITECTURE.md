@@ -14,8 +14,8 @@ Use `get_window("main")` for the host: a multi-WebView window is not necessarily
 child focus can survive minimize/background.
 
 Tauri's `unstable` child-view feature is intentional. The selected service opens
-first. A background worker then creates the remaining enabled services one at a
-time, in configured order. Hidden sessions retain their provider state and can
+first. A background worker then creates automatic services one at a time,
+respecting Smart Startup priority and saved rail order. Hidden sessions retain their provider state and can
 receive events without first being selected. Preloading does not change selection,
 take focus or acknowledge unread. See [service startup](SERVICE_STARTUP.md) for the
 queue and shutdown rules.
@@ -63,8 +63,8 @@ autostart command. Changing only the profile directory is insufficient.
 `ProviderDefinition` declares capability, presentation and navigation rules.
 `ServiceConfig` records a stable ID, provider, name, URL, enabled state and desktop
 notification preference and color. `ServiceSession` connects that configuration
-to its view. The closed Rust and TypeScript registries accept seven provider types:
-Synology ChatPlus, Synology Chat, Discord, WhatsApp, Messenger, Slack and Mattermost.
+to its view. The Rust and TypeScript registries cover Synology ChatPlus, Synology
+Chat, Discord, WhatsApp, Messenger, Slack, Mattermost and a configurable HTTPS web app.
 At most 12 service instances are accepted. Capabilities and support status are
 provider-specific; see [providers](PROVIDERS.md).
 
@@ -87,6 +87,31 @@ Settings persist through the Tauri store. Connection status is a native per-sess
 observation. Authoritative unread and notification event tracking are memory-only;
 restart observes provider DOM afresh without replaying historical toasts. There is
 no persisted desktop unread count.
+
+## Settings
+
+The local Settings window edits a configuration draft. Profile and per-service
+preferences enter the same Save transaction as the rest of the form. Services
+retain their IDs across edits. When another window emits `settings-changed`,
+the form merges untouched fields and detects conflicting local edits. Pending
+saves lock controls until native persistence is acknowledged. Notification
+Center delivery controls use immediate native commands and report their updated
+policy to the form.
+
+The local configuration backup exports an allowlist of service addresses,
+display preferences, organization, shortcuts, performance and notification
+policy. Share it only with people who should know the server addresses. Saved
+passwords, cookies, browser profiles, notice history and local audio files
+are excluded. The reader validates v1 and v2 files before showing which accounts
+will be reused, created or removed. Import checks the previewed configuration
+again before applying it. A newly created account profile requires sign-in.
+
+Use the section registry for desktop tabs, compact navigation and search.
+The native `settings-section-requested` event shares the page selection path.
+Notification history and performance measurements are fetched on demand. A
+capability snapshot exposes the effective native policy independently of edits
+awaiting Save. [Shell design](THEMING.md#local-shell-design-system) ·
+[Performance policies](PERFORMANCE.md#runtime-policy)
 
 ## State ownership
 
