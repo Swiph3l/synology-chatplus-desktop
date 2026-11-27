@@ -245,10 +245,16 @@ export async function renderServices() {
     for (const option of select.querySelectorAll("option")) {
       const name = option.value || t("sidebar.all");
       const count = counts.get(option.value);
-      const label = count
+      const description = count
         ? t("sidebar.workspaceUnread", { name, count })
         : name;
+      const label = count ? `${name} · ${count}` : name;
       if (option.textContent !== label) option.textContent = label;
+      if (option.getAttribute("aria-label") !== description) {
+        option.setAttribute("aria-label", description);
+      }
+      if (option.selected && select.title !== description)
+        select.title = description;
     }
   };
   const render = () => {

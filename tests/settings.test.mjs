@@ -241,13 +241,25 @@ async function fixture(options = {}) {
     clearTimeout() {},
     nativeListen: async (event, callback) => {
       listeners.set(event, callback);
-      return () => {};
+      return () => {
+        if (listeners.get(event) === callback) listeners.delete(event);
+      };
     },
     nativeInvoke: async (command, args) => {
       // Native IPC captures a request before asynchronous work starts.
       args = structuredClone(args);
       calls.push({ command, args });
       if (command === "get_settings") return structuredClone(settings);
+      if (command === "get_performance_state") {
+        await deferred.get(command)?.promise;
+        return structuredClone({
+          effectiveProfile: settings.performance?.profile ?? "balanced",
+          services: { chatplus: "foreground" },
+          memoryTargets: false,
+          batteryAware: false,
+          ...options.performanceState,
+        });
+      }
       if (command === "get_notification_center")
         return structuredClone(centerNotices);
       if (command === "update_local_notice") {
@@ -270,6 +282,7 @@ async function fixture(options = {}) {
           activeServices: 2,
           webviewProcesses: null,
           webviewVersion: "QA runtime",
+          ...options.resources,
         };
       }
       if (command === "get_validation_fixture_service_ids")
@@ -411,6 +424,61 @@ function freshSettings(overrides = {}) {
     ...overrides,
   };
 }
+
+test("Performance reflects native capabilities and saves the confirmed startup policy", async () => {
+  const f = await fixture();
+  const q = (selector) => f.document.querySelector(selector);
+  q("#tab-performance").click();
+  await f.flush();
+  assert.equal(q('[data-metric="profile"]').textContent, "Balanced");
+  assert.equal(q(".perf-service small").textContent, "Foreground");
+  assert.equal(q('[data-metric="memory"]').textContent, "Unavailable");
+  assert.equal(q('[data-flag="batteryAware"]').disabled, true);
+  const service = () => q('[data-performance-service="chatplus"]');
+  assert.equal(service().querySelector('[value="optimized"]').disabled, true);
+  const profile = q('[name="performance-profile"][value="custom"]');
+  profile.checked = true;
+  dispatch(f.window, profile, "change");
+  assert.equal(q('[data-flag="optimizeBackground"]').disabled, true);
+  assert.equal(q('[data-metric="profile"]').textContent, "Balanced");
+  for (const accept of [false, true]) {
+    f.window.confirm = () => accept;
+    service().value = "demand";
+    dispatch(f.window, service(), "change");
+    assert.equal(service().value, accept ? "demand" : "inherit");
+  }
+  submitSettings(f);
+  await f.flush();
+  assert.equal(f.settings.performance.profile, "custom");
+  assert.equal(f.settings.services[0].loadOnDemand, true);
+  assert.equal(f.settings.services[0].notifications, true);
+});
+
+test("Performance ignores a late sample after leaving and releases the native listener on close", async () => {
+  const f = await fixture({
+    resources: { groupPrivateResidentBytes: 16 * 1024 ** 2 },
+  });
+  const q = (selector) => f.document.querySelector(selector);
+  const finish = f.defer("sample_resources");
+  q("#tab-performance").click();
+  q("#tab-general").click();
+  const requests = f.calls.length;
+  f.listeners.get("performance-changed")();
+  finish();
+  await f.flush();
+  assert.equal(f.calls.length, requests);
+  assert.equal(q('[data-metric="memory"]').textContent, "—");
+  q("#tab-performance").click();
+  await f.flush();
+  assert.equal(q('[data-metric="memory"]').textContent, "16 MiB");
+  const cached = new f.window.Event("pagehide");
+  cached.persisted = true;
+  f.window.dispatchEvent(cached);
+  assert.equal(f.listeners.has("performance-changed"), true);
+  f.window.dispatchEvent(new f.window.Event("pagehide"));
+  await f.flush();
+  assert.equal(f.listeners.has("performance-changed"), false);
+});
 
 test("resource measurements need a click in Diagnostics, Settings About and standalone About", async () => {
   for (const page of ["settings", "about"]) {
