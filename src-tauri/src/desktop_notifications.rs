@@ -946,7 +946,11 @@ fn show(
         }
     }
     if sound {
-        builder = builder.sound("message-new-instant");
+        #[cfg(target_os = "linux")]
+        let name = crate::notification_sound::playback(app);
+        #[cfg(not(target_os = "linux"))]
+        let name = "message-new-instant";
+        builder = builder.sound(name);
     }
     builder.show().map_err(|_| {
         #[cfg(target_os = "linux")]

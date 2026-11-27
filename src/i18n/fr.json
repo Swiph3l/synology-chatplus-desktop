@@ -1,4 +1,10 @@
 {
+  "notifications.customSound": "Fichier du son de notification",
+  "notifications.soundFormat": "Choisissez un fichier WAV PCM local de 10 secondes et 1 Mio maximum. La modification s’applique immédiatement sur cet appareil.",
+  "notifications.defaultSound": "Utiliser le son par défaut",
+  "notifications.soundCustomActive": "Son personnalisé sélectionné.",
+  "notifications.soundDefaultActive": "Son par défaut sélectionné.",
+  "notifications.soundFileError": "Impossible de modifier le son. La sélection précédente reste active.",
   "prefs.privacy": "Confidentialité",
   "prefs.diagnostics": "Diagnostic",
   "prefs.search": "Rechercher un réglage",

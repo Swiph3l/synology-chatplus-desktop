@@ -15,6 +15,7 @@ mod navigation;
 mod notification_bridge;
 mod notification_center;
 mod notification_presentation;
+mod notification_sound;
 mod performance;
 mod platform;
 mod popups;
@@ -134,6 +135,8 @@ fn main() {
             commands::toggle_do_not_disturb,
             commands::open_notification_settings,
             commands::send_test_notification,
+            commands::get_notification_sound,
+            commands::set_notification_sound,
             commands::get_external_link_prompt,
             commands::external_link_prompt_ready,
             commands::respond_external_link_prompt,

@@ -24,6 +24,7 @@ import {
 import { serviceEditor } from "./services";
 import { bindSettingsSearch, navigationMarkup } from "./navigation";
 import { mountPerformance } from "./performance";
+import { mountNotificationSound } from "./notification-sound";
 import { defaultPerformance } from "../app/performance";
 import { mountBackup } from "./backup";
 import { renderOnboarding } from "./onboarding";
@@ -114,6 +115,7 @@ export async function renderSettings() {
           <small>${t("notifications.serviceMuteHelp")}</small>
         </fieldset>
           <label class="toggle"><input id="notification-sound" type="checkbox">${t("notifications.sound")}</label>
+          <div id="custom-notification-sound" hidden></div>
         <button id="test-notification" type="button" class="secondary">${t("notifications.test")}</button>
       </div>
       <div data-panel="services" hidden>
@@ -136,6 +138,9 @@ export async function renderSettings() {
       <div class="form-footer"><div class="settings-save-state" role="status" aria-live="polite" aria-atomic="true"><span id="draft-status"></span><p id="save-feedback" hidden></p></div><button id="close-settings" type="button" class="secondary">${t("common.close")}</button><button id="save" type="submit">${t("common.save")}</button></div>
     </form>`;
   const finder = bindSettingsSearch(app);
+  const showNotificationSound = mountNotificationSound(
+    document.getElementById("custom-notification-sound")!,
+  );
   for (const panel of app.querySelectorAll<HTMLElement>("[data-panel]")) {
     const key = panel.dataset.panel!;
     if (["services", "about", "changelog"].includes(key)) continue;
@@ -541,6 +546,7 @@ export async function renderSettings() {
   for (const tab of tabs) {
     tab.addEventListener("click", () => {
       finder.select(tab.dataset.tab!);
+      if (tab.dataset.tab === "notifications") void showNotificationSound();
       const content = app.querySelector<HTMLElement>(".settings-content")!;
       content.scrollTop = 0;
       for (const panel of document.querySelectorAll<HTMLElement>(

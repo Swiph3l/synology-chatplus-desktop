@@ -1,4 +1,10 @@
 {
+  "notifications.customSound": "通知音のファイル",
+  "notifications.soundFormat": "10秒以内、1 MiB以下のローカルPCM WAVファイルを選択してください。変更はこの端末にすぐに適用されます。",
+  "notifications.defaultSound": "既定の通知音を使う",
+  "notifications.soundCustomActive": "カスタム通知音を選択しました。",
+  "notifications.soundDefaultActive": "既定の通知音を選択しました。",
+  "notifications.soundFileError": "通知音を変更できませんでした。以前の設定が引き続き適用されます。",
   "prefs.privacy": "プライバシー",
   "prefs.diagnostics": "診断",
   "prefs.search": "設定を検索",
