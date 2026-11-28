@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "アプリの CPU 使用率は測定間の平均です（100% = 1 コア）。",
   "notifications.customSound": "通知音のファイル",
   "notifications.soundFormat": "10秒以内、1 MiB以下のローカルPCM WAVファイルを選択してください。変更はこの端末にすぐに適用されます。",
   "notifications.defaultSound": "既定の通知音を使う",

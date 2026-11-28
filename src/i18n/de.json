@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "Die App-CPU-Auslastung wird zwischen zwei Messungen gemittelt (100 % = ein Kern).",
   "notifications.customSound": "Datei für den Benachrichtigungston",
   "notifications.soundFormat": "Lokale PCM-WAV-Datei wählen, bis zu 10 Sekunden und 1 MiB. Die Änderung gilt sofort auf diesem Gerät.",
   "notifications.defaultSound": "Standardton verwenden",

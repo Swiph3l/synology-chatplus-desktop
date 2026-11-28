@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "La CPU dell’app è la media tra due misurazioni (100% = un core).",
   "notifications.customSound": "File audio per le notifiche",
   "notifications.soundFormat": "Scegli un file WAV PCM locale di massimo 10 secondi e 1 MiB. La modifica si applica subito su questo dispositivo.",
   "notifications.defaultSound": "Usa il suono predefinito",

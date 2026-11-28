@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "應用程式 CPU 使用率為兩次測量之間的平均值（100% = 一個核心）。",
   "notifications.customSound": "通知音效檔案",
   "notifications.soundFormat": "請選擇本機的 PCM WAV 檔案，長度最多 10 秒，大小最多 1 MiB。變更將立即套用至此裝置。",
   "notifications.defaultSound": "使用預設音效",

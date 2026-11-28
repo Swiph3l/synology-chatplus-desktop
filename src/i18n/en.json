@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "App CPU is averaged between measurements (100% = one core).",
   "notifications.customSound": "Notification sound file",
   "notifications.soundFormat": "Choose a local PCM WAV, up to 10 seconds and 1 MiB. The change applies immediately on this device.",
   "notifications.defaultSound": "Use default sound",

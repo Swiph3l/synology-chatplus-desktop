@@ -58,8 +58,10 @@ export function mountPerformance(
     generation = 0,
     stateRequest = 0,
     sampling = false;
-  const metric = (id: string, v: string) => {
-    root.querySelector<HTMLElement>(`[data-metric="${id}"]`)!.textContent = v;
+  const metric = (id: string, value: string, label?: TranslationKey) => {
+    const field = root.querySelector<HTMLElement>(`[data-metric="${id}"]`)!;
+    field.textContent = value;
+    if (label) field.previousElementSibling!.textContent = t(label);
   };
   const selectProfile = (key: Profile) => t(`perf.${key}`);
   const disabled = () => locked() || !state;
@@ -187,13 +189,35 @@ export function mountPerformance(
       });
       const number = (n: number | null | undefined, div = 1, suffix = "") =>
         n == null ? t("common.unavailable") : fmt.format(n / div) + suffix;
-      metric("memory", number(v.groupPrivateResidentBytes, 1024 ** 2, " MiB"));
-      metric("cpu", number(v.groupCpuPercent, 1, "%"));
+      const notes: string[] = [];
+      let memory = v.groupPrivateResidentBytes;
+      let memoryLabel: TranslationKey = "perf.memory";
+      if (memory != null) {
+        notes.push(t("perf.privateResident"));
+      } else if (v.mainPrivateResidentBytes != null) {
+        memory = v.mainPrivateResidentBytes;
+        memoryLabel = "resources.mainPrivateMemory";
+      } else if (v.mainResidentBytes != null) {
+        memory = v.mainResidentBytes;
+        memoryLabel = "resources.mainMemory";
+        notes.push(t("resources.residentMemoryScope"));
+      }
+      metric("memory", number(memory, 1024 ** 2, " MiB"), memoryLabel);
+      const mainCpu = v.groupCpuPercent == null && v.mainCpuPercent != null;
+      const cpu = v.groupCpuPercent ?? v.mainCpuPercent;
+      const percent = new Intl.NumberFormat(currentLanguage(), {
+        style: "percent",
+        maximumFractionDigits: 1,
+      });
+      metric(
+        "cpu",
+        cpu == null ? t("common.unavailable") : percent.format(cpu / 100),
+        mainCpu ? "resources.mainCpu" : "perf.cpu",
+      );
+      if (cpu != null)
+        notes.push(t(mainCpu ? "resources.scope" : "perf.cpuInterval"));
       metric("services", number(v.activeServices));
-      feedback.textContent =
-        v.groupPrivateResidentBytes != null
-          ? t("perf.privateResident")
-          : t("perf.partial");
+      feedback.textContent = notes.join(" ") || t("perf.partial");
     } catch {
       if (ticket === generation) feedback.textContent = t("about.infoError");
     } finally {
@@ -234,7 +258,9 @@ export function mountPerformance(
     sampling = false;
     measureButton.disabled = false;
     feedback.textContent = "";
-    for (const id of ["memory", "cpu", "services", "profile"]) metric(id, "—");
+    metric("memory", "—", "perf.memory");
+    metric("cpu", "—", "perf.cpu");
+    for (const id of ["services", "profile"]) metric(id, "—");
   }
   function show() {
     if (visible || document.hidden) return;

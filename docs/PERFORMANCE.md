@@ -42,11 +42,16 @@ Provider authentication and message delivery require separate verification.
 On Windows, group memory sums private resident pages of the host and distinct
 processes reported by the app-owned WebView2 environments. CPU uses two complete
 samples of the same process lifetimes taken 250 ms to 30 seconds apart. Refresh
-after a short pause if the first CPU value is unavailable. One busy logical
+after a short pause to obtain a second group CPU sample. One busy logical
 core contributes 100%. The offline collector below normalizes CPU to the machine
 and uses private committed bytes as its primary memory metric. Compare values
-collected with the same method. On Linux and macOS, Diagnostics can report
-the main process independently of unavailable browser-helper group totals.
+collected with the same method.
+
+The overview selects the scope for each metric independently. If a group
+counter is unavailable, the label identifies the main process. Its CPU value
+is the average since app startup. Its memory value uses private resident RAM
+when available, otherwise resident RAM, which includes shared pages. Linux and
+macOS use these main-process measurements. A missing counter reads Unavailable.
 
 When a policy appears ineffective, save the draft, check whether the service is
 selected or priority, then inspect the reported runtime state and aggregate
