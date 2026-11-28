@@ -1540,13 +1540,15 @@ pub fn attach(
                         return Ok(());
                     }
                     if let Some(unread) = parse_unread(&json) {
-                        if unread.source == crate::unread::Source::DiscordDom && unread_service.provider == crate::providers::ProviderId::Discord {
+                        if matches!(unread.source, crate::unread::Source::DiscordDom | crate::unread::Source::MessengerDom) {
                             let Some(core) = sender.as_ref() else { return Ok(()); };
                             let mut current = PWSTR::null();
                             core.Source(&mut current)?;
                             let current = CoTaskMemPWSTR::from(current).to_string();
                             if current != source { return Ok(()); }
-                            if url::Url::parse(&current).is_ok_and(|url| crate::providers::discord_login(&url)) {
+                            let Ok(current) = url::Url::parse(&current) else { return Ok(()); };
+                            if !unread.accepts_document(&current) { return Ok(()); }
+                            if unread.source == crate::unread::Source::DiscordDom && unread_service.provider == crate::providers::ProviderId::Discord && crate::providers::discord_login(&current) {
                                 crate::unread::forget_discord_login(&unread_app, &unread_service.id);
                                 return Ok(());
                             }
@@ -1826,6 +1828,17 @@ struct UnreadObservation {
     conversation_read: bool,
     attention_epoch: Option<String>,
     evidence: crate::unread::ProviderEvidence,
+}
+
+impl UnreadObservation {
+    // The Facebook notification origin includes the news feed, checkpoints and
+    // login. Only the Messages document can report a visible unread decoration.
+    fn accepts_document(&self, current: &url::Url) -> bool {
+        self.source != crate::unread::Source::MessengerDom
+            || !self.has_unread
+            || (crate::providers::ProviderId::Messenger.allows("", current)
+                && (current.path() == "/messages" || current.path().starts_with("/messages/")))
+    }
 }
 
 struct RendererDiagnostic {
@@ -2269,6 +2282,22 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
         Some("title-fallback") => return None,
         _ => return None,
     };
+    if source == crate::unread::Source::MessengerDom
+        && (!matches!(
+            (value.has_unread, value.certainty),
+            (Some(true), Some(crate::unread::Certainty::KnownUnread))
+                | (None, Some(crate::unread::Certainty::Unknown))
+        ) || value.unread.is_some()
+            || value.count.is_some()
+            || value.current_conversation.is_some()
+            || !value.conversations.is_empty()
+            || value.acknowledgement.is_some()
+            || !value.read_arrivals.is_empty()
+            || value.proof_only
+            || value.read_scope.is_some())
+    {
+        return None;
+    }
     // Swiph3l: Discord dots represent DMs only. Reject legacy/global badge
     // observations; a DM zero is never a claim that guild channels are read.
     if match source {
@@ -3107,7 +3136,7 @@ mod tests {
     }
     #[test]
     fn scoped_provider_evidence_preserves_unknown_and_explicit_reliable_counts() {
-        let unknown = parse_unread(r#"{"chatplusUnread":1,"hasUnread":null,"certainty":"unknown","source":"messenger-dom","providerRevision":4,"currentConversation":"runtime-chat-1"}"#).unwrap();
+        let unknown = parse_unread(r#"{"chatplusUnread":1,"hasUnread":null,"certainty":"unknown","source":"chatplus-dom","providerRevision":4,"currentConversation":"runtime-chat-1"}"#).unwrap();
         assert!(!unknown.known);
         assert_eq!(
             unknown.evidence.certainty,
@@ -3117,10 +3146,10 @@ mod tests {
         let unknown_proof = parse_unread(r#"{"chatplusUnread":1,"hasUnread":false,"certainty":"unknown","proofOnly":true,"acknowledgement":7,"readArrivals":[1]}"#).unwrap();
         assert!(!unknown_proof.known);
         assert!(unknown_proof.proof_only);
-        let known = parse_unread(r#"{"chatplusUnread":1,"hasUnread":true,"certainty":"known-unread","source":"messenger-dom","count":3,"conversations":[{"id":"runtime-chat-1","hasUnread":true,"count":3}]}"#).unwrap();
+        let known = parse_unread(r#"{"chatplusUnread":1,"hasUnread":true,"certainty":"known-unread","source":"chatplus-dom","count":3,"conversations":[{"id":"runtime-chat-1","hasUnread":true,"count":3}]}"#).unwrap();
         assert!(known.known);
         assert_eq!(known.count, Some(3));
-        assert_eq!(known.source, crate::unread::Source::MessengerDom);
+        assert_eq!(known.source, crate::unread::Source::ChatPlusDom);
         assert_eq!(known.evidence.conversations.len(), 1);
         for invalid in [
             r#"{"chatplusUnread":1,"hasUnread":null}"#,
@@ -3281,6 +3310,42 @@ mod tests {
         }
     }
     #[test]
+    fn messenger_accepts_only_binary_positive_or_unknown_and_scopes_positives_to_messages() {
+        let positive = serde_json::json!({"chatplusUnread": 1, "source": "messenger-dom", "hasUnread": true, "certainty": "known-unread"});
+        let observation = parse_unread(&positive.to_string()).unwrap();
+        for value in [
+            "https://www.facebook.com/messages",
+            "https://www.facebook.com/messages/e2ee/t/42/",
+        ] {
+            assert!(observation.accepts_document(&url::Url::parse(value).unwrap()));
+        }
+        for value in [
+            "https://www.facebook.com/messages-other",
+            "https://www.facebook.com/login.php",
+            "https://www.facebook.com/",
+            "https://accounts.google.com/messages",
+            "https://www.facebook.com:8443/messages/",
+        ] {
+            assert!(!observation.accepts_document(&url::Url::parse(value).unwrap()));
+        }
+        for patch in [
+            serde_json::json!({"hasUnread": false, "certainty": "known-read"}),
+            serde_json::json!({"count": 12}),
+            serde_json::json!({"conversations": [{"id": "test", "hasUnread": true}]}),
+            serde_json::json!({"currentConversation": "test"}),
+            serde_json::json!({"acknowledgement": 1}),
+            serde_json::json!({"readArrivals": [1]}),
+            serde_json::json!({"unread": true}),
+        ] {
+            let mut packet = positive.clone();
+            packet
+                .as_object_mut()
+                .unwrap()
+                .extend(patch.as_object().unwrap().clone());
+            assert!(parse_unread(&packet.to_string()).is_none(), "{packet}");
+        }
+    }
+    #[test]
     fn independent_provider_sources_are_preserved() {
         for (source, expected) in [
             ("chatplus-dom", crate::unread::Source::ChatPlusDom),
@@ -3294,6 +3359,10 @@ mod tests {
                 serde_json::json!({"chatplusUnread":1,"hasUnread":false,"source":source});
             if source == "discord-dom" {
                 value["unreadScope"] = "direct-messages".into();
+            }
+            if source == "messenger-dom" {
+                value["hasUnread"] = serde_json::Value::Null;
+                value["certainty"] = "unknown".into();
             }
             if source == "whatsapp-dom" {
                 value["unreadScope"] = "notification-attention".into();

@@ -301,6 +301,90 @@ def test_recovery(binary, profile, local_profile):
             server.shutdown()
 
 
+def test_profile_isolation(binary, profile):
+    # Both pages have the same origin and localStorage key. Only the native
+    # service profiles can keep their values separate across a process restart.
+    markers = ("sample-personal", "sample-work")
+    results = {}
+    observed = threading.Condition()
+    phase = "seed"
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            page = self.path.strip("/")
+            if page == "nested":
+                body = b"<!doctype html><title>Same-origin nested fixture</title>"
+            elif page in markers:
+                marker = page if phase == "seed" else next(value for value in markers if value != page)
+                body = f"""<!doctype html><title>Local profile fixture</title>
+                <iframe id="child" src="/nested/"></iframe><script>
+                    const marker = {json.dumps(marker)}, phase = {json.dumps(phase)};
+                    window.addEventListener('load', () => {{
+                      let result = 'storage';
+                      try {{
+                        const previous = localStorage.getItem('chatplus-fixture');
+                        if (phase === 'seed') localStorage.setItem('chatplus-fixture', marker);
+                        if ((phase === 'seed' ? previous !== null : previous !== marker) ||
+                            localStorage.getItem('chatplus-fixture') !== marker) return;
+                        result = 'top';
+                        if (window.__chatplusProvider !== 'mattermost' ||
+                            typeof window.__chatplusSetForeground !== 'function') return;
+                        result = 'frame';
+                        const child = document.getElementById('child').contentWindow;
+                        if (child.location.pathname !== '/nested/' ||
+                            '__chatplusProvider' in child || '__chatplusSetForeground' in child) return;
+                        result = 'pass';
+                      }} finally {{
+                        fetch('/result/' + phase + '/' + marker + '/' + result);
+                      }}
+                    }}, {{ once: true }});
+                </script>""".encode()
+            else:
+                parts = self.path.strip("/").split("/")
+                if (len(parts) != 4 or parts[:2] != ["result", phase] or parts[2] not in markers
+                        or parts[3] not in ("pass", "storage", "top", "frame")):
+                    self.send_error(404)
+                    return
+                with observed:
+                    results[parts[2]] = parts[3]
+                    observed.notify_all()
+                body = b""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    def exercise(host):
+        with observed:
+            assert observed.wait_for(lambda: len(results) == 2, timeout=35), (phase, results)
+            assert all(value == "pass" for value in results.values()), (phase, results)
+        assert_workspace(host)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        services = [dict(id=marker, name=marker, provider="mattermost",
+                         url=f"http://127.0.0.1:{server.server_port}/{marker}/", enabled=True)
+                    for marker in markers]
+        try:
+            test_geometry(binary, profile, False, services=services, exercise=exercise)
+            with observed:
+                phase = "restore"
+                results.clear()
+            # A store keyed by the URL path would otherwise pass this check.
+            services[0]["url"], services[1]["url"] = services[1]["url"], services[0]["url"]
+            services.reverse()
+            for entry in services:
+                entry["name"] = "Renamed " + entry["id"]
+            test_geometry(binary, profile, True, services=services, exercise=exercise)
+            print("Two same-origin Mattermost service profiles retained separate values after restart, rename, path swap and reorder; only top documents received provider observations.")
+        finally:
+            server.shutdown()
+
+
 if __name__ == "__main__":
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     identifier = f"io.github.swiph3l.chatplus-desktop.geometry-{uuid.uuid4().hex}"
@@ -322,6 +406,7 @@ if __name__ == "__main__":
                            entries={}, shortcut="primary-k")
             test_geometry(binary, profile, True, sidebar=sidebar)
             test_recovery(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
+            test_profile_isolation(binary, profile)
             test_geometry(binary, profile, False, exercise=test_monitor_move)
             test_geometry(binary, profile, False, exercise=test_switcher)
         finally:

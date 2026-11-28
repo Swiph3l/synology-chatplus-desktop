@@ -286,7 +286,7 @@ async fn run(
                     );
                 }
             } else if let Some(observation) = parse_unread(packet) {
-                if !service.supports_unread() {
+                if !service.supports_unread() || !observation.accepts_document(&current) {
                     continue;
                 }
                 if service.provider == crate::providers::ProviderId::Discord

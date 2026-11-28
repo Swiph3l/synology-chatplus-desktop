@@ -160,12 +160,17 @@ test("Messenger DOM remains unknown for login, partial lists and generic Faceboo
   }
 });
 
-test("Messenger adapter never inspects private DOM/contact data or acknowledges another instance", () => {
+test("Messenger login and checkpoints leave the inbox DOM untouched", () => {
   const forbiddenDocument = new Proxy(
-    {},
     {
-      get() {
-        throw new Error("unverified Messenger markup must not be read");
+      defaultView: {
+        location: new URL("https://www.facebook.com/checkpoint/"),
+      },
+    },
+    {
+      get(target, key) {
+        if (key === "defaultView") return target.defaultView;
+        throw new Error("login documents must not be inspected");
       },
     },
   );

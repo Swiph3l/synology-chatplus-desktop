@@ -131,21 +131,6 @@ pub fn mute_audio(_: &tauri::AppHandle, _: &tauri::Webview, _: bool) -> Result<(
     Ok(())
 }
 
-pub fn provider_initialization() -> &'static str {
-    #[cfg(not(windows))]
-    {
-        concat!(
-            include_str!("../webkit-bridge.js"),
-            "\n",
-            include_str!("../webkit-notifications.js")
-        )
-    }
-    #[cfg(windows)]
-    {
-        ""
-    }
-}
-
 pub fn page_finished(app: &tauri::AppHandle, view: &tauri::Webview, service_id: &str) {
     #[cfg(not(windows))]
     {
