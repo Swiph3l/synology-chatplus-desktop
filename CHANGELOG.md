@@ -18,6 +18,7 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 
 ### Fixed
 
+- Restore the full messaging viewport next to the sidebar on Linux. On Windows, avoid a startup hang when WebView2 reports audio activity during creation of the first service.
 - Restore the service viewport on maximized Windows startup and synchronize its bounds when the desktop layout or display scale changes.
 - Preserve the originating service on Windows when a provider notification click callback fails. Deduplicate repeated Discord WebKit events with the same validated message identifier.
 - Let Mattermost's GIF picker insert the selected GIF into the composer.

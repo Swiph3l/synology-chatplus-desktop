@@ -45,6 +45,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # Already supplied by the Linux Tauri runtime. Configure the isolated WebKit
 # context and its native media control through the same crate instance.
 [target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
 webkit2gtk = { version = "2.0", features = ["v2_30"] }
 
 [target.'cfg(unix)'.dependencies]
