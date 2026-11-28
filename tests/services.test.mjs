@@ -686,6 +686,36 @@ test("saved order and per-instance colors drive boolean unread dots in the rail"
   );
 });
 
+test("the rail labels scoped WhatsApp counts and falls back to a dot on stale evidence", async () => {
+  const f = await contextFixture();
+  const button = f.button("first");
+  function report(revision, attentionCount) {
+    const service = {
+      hasUnread: true,
+      unreadScope: "notification-attention",
+      attentionCount,
+    };
+    f.events.get("service-unread")({
+      payload: {
+        revision,
+        services: { first: service },
+        aggregate: { hasUnread: true },
+      },
+    });
+  }
+  report(1, 150);
+  const marker = button.querySelector(".rail-unread-marker");
+  assert.equal(marker.textContent, "99+");
+  assert.match(
+    button.getAttribute("aria-label"),
+    /WhatsApp notification activity: 150/,
+  );
+  report(2, null);
+  assert.equal(marker.textContent, "");
+  assert.doesNotMatch(button.title, /150|unread messages/);
+  assert.equal(button.querySelector(".rail-unread-count"), null);
+});
+
 test("a muted selected service keeps one marker until native read confirmation", async () => {
   const f = await contextFixture();
   const settings = structuredClone(f.settings);

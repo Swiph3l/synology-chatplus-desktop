@@ -348,6 +348,7 @@
   "services.discordDirectMentions": "Direct messages and mentions",
   "services.discordAll": "All supported activity",
   "services.discordDisabled": "Disabled",
+  "rail.activity.attention": "WhatsApp notification activity",
   "rail.activity.mentions": "Guild mentions",
   "rail.activity.channel": "Unread channels",
   "rail.activity.server": "Server activity",

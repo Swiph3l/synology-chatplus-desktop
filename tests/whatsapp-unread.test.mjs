@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { parseHTML } from "linkedom";
+import { readFile } from "node:fs/promises";
 
 const built = await build({
   entryPoints: ["src/theme/providers/whatsapp.ts"],
@@ -11,6 +12,10 @@ const built = await build({
 });
 const { createWhatsAppAdapter } = await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`
+);
+const linked = await readFile(
+  new URL("./fixtures/whatsapp-linked.html", import.meta.url),
+  "utf8",
 );
 
 function fixture(content = "", listAttributes = "", title = "") {
@@ -269,4 +274,92 @@ test("two WhatsApp renderer adapters keep observations isolated", () => {
   a.document.getElementById("pane-side").remove();
   assert.equal(a.adapter.snapshot().hasUnread, null);
   assert.equal(b.adapter.snapshot().hasUnread, null);
+});
+
+test("relinking within the same document revokes the previous chat list's positive history", async (t) => {
+  const { document, adapter } = fixture();
+  document.body.innerHTML = linked;
+  document.title = "(3) WhatsApp";
+  assert.equal(adapter.snapshot().count, 3);
+  const observations = [];
+  t.after(
+    adapter.observe(() => observations.push(adapter.snapshot().hasUnread)),
+  );
+  document.body.innerHTML = "<main>Link device</main>";
+  await new Promise(setImmediate);
+  assert.equal(observations.at(-1), null);
+  document.title = "WhatsApp";
+  document.body.innerHTML = linked;
+  document.getElementById("main").remove();
+  await new Promise(setImmediate);
+  assert.equal(
+    observations.at(-1),
+    null,
+    "a new account's initial zero needs its own readiness",
+  );
+  document.title = "(1) WhatsApp";
+  await new Promise(setImmediate);
+  assert.equal(observations.at(-1), true);
+  // An immediate authenticated list replacement can also precede observer delivery.
+  document
+    .querySelector('[role="grid"]')
+    .replaceWith(document.querySelector('[role="grid"]').cloneNode(true));
+  document.title = "WhatsApp";
+  assert.equal(adapter.snapshot().hasUnread, null);
+});
+
+test("scoped observers skip private text and unrelated styles but follow title and visibility replacements", async (t) => {
+  const { document, adapter } = fixture();
+  document.body.innerHTML = linked;
+  document.title = "(3) WhatsApp";
+  const observations = [];
+  t.after(
+    adapter.observe(() => observations.push(adapter.snapshot().hasUnread)),
+  );
+  assert.equal(adapter.snapshot().count, 3);
+  for (const id of ["message", "draft", "preview"]) {
+    const node = document.getElementById(id);
+    node.textContent = "Another example";
+    node.className = "updated";
+  }
+  await new Promise(setImmediate);
+  assert.deepEqual(observations, []);
+  const title = document.createElement("title");
+  title.textContent = "WhatsApp";
+  document.head.querySelector("title").replaceWith(title);
+  await new Promise(setImmediate);
+  assert.equal(observations.at(-1), false);
+  document.getElementById("workspace").setAttribute("aria-busy", "true");
+  await new Promise(setImmediate);
+  assert.equal(observations.at(-1), null);
+  document.getElementById("workspace").removeAttribute("aria-busy");
+  await new Promise(setImmediate);
+  assert.equal(observations.at(-1), false);
+});
+
+test("offline yields unknown, reconnect and history restoration resample, and cleanup releases lifecycle listeners", async () => {
+  const { document, window } = fixture();
+  const host = Object.assign(new EventTarget(), {
+    MutationObserver: window.MutationObserver,
+    getComputedStyle: window.getComputedStyle,
+    navigator: { onLine: true, language: "en" },
+  });
+  Object.defineProperty(document, "defaultView", { value: host });
+  document.body.innerHTML = linked;
+  document.title = "(4) WhatsApp";
+  const adapter = createWhatsAppAdapter(document);
+  const counts = [];
+  const stop = adapter.observe(() => counts.push(adapter.snapshot().count));
+  host.navigator.onLine = false;
+  host.dispatchEvent(new Event("offline"));
+  host.navigator.onLine = true;
+  host.dispatchEvent(new Event("online"));
+  host.dispatchEvent(new Event("pageshow"));
+  assert.deepEqual(counts, [null, 4, 4]);
+  stop();
+  document.title = "(1) WhatsApp";
+  host.dispatchEvent(new Event("pageshow"));
+  host.dispatchEvent(new Event("online"));
+  await new Promise(setImmediate);
+  assert.deepEqual(counts, [null, 4, 4]);
 });

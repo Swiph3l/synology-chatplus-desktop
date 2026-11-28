@@ -9,7 +9,7 @@ const built = await build({
   write: false,
   format: "esm",
 });
-const { parseWhatsAppAttentionTitle: parse, readWhatsAppAttention: read } =
+const { parseWhatsAppAttentionTitle: parse, createWhatsAppAttentionReader } =
   await import(
     `data:text/javascript;base64,${Buffer.from(built.outputFiles[0].text).toString("base64")}`
   );
@@ -31,7 +31,7 @@ function fixture(title = "WhatsApp", locale = "en-US") {
     width: 300,
     height: 100,
   });
-  return { document, window, read: () => read(document) };
+  return { document, window, read: createWhatsAppAttentionReader(document) };
 }
 
 test("WhatsApp canonical publisher zero has notification-attention scope, not a message total", () => {
@@ -141,23 +141,36 @@ test("WhatsApp initial zero requires real conversation markup beyond a loaded ch
   f.document.getElementById("main").remove();
   assert.equal(f.read().hasUnread, true);
   f.document.title = "WhatsApp";
-  assert.equal(f.read().hasUnread, null);
+  assert.equal(createWhatsAppAttentionReader(f.document)().hasUnread, null);
 });
 
 test("WhatsApp an established positive counter permits a later authenticated home-screen zero", () => {
   const f = fixture();
   f.document.getElementById("main").remove();
-  assert.equal(read(f.document).hasUnread, null);
-  assert.equal(
-    read(f.document, { allowReadyZeroAfterPositive: true }).hasUnread,
-    false,
-  );
+  assert.equal(f.read().hasUnread, null);
+  f.document.title = "(2) WhatsApp";
+  assert.equal(f.read().count, 2);
+  f.document.title = "WhatsApp";
+  assert.equal(f.read().hasUnread, false);
   f.document.getElementById("pane-side").remove();
   assert.equal(
-    read(f.document, { allowReadyZeroAfterPositive: true }).hasUnread,
+    f.read().hasUnread,
     null,
     "positive history cannot make a login or missing app root authoritative",
   );
+});
+
+test("WhatsApp direction-marked publisher titles retain canonical grouping and exact bounds", () => {
+  assert.equal(parse("\u200f(٣) WhatsApp", "ar-EG"), 3);
+  assert.equal(parse("\u200e(1,234) WhatsApp Business", "en-US"), 1234);
+  assert.equal(parse("\u200fWhatsApp", "ar-EG"), 0);
+  for (const title of [
+    "\u200f(99+) WhatsApp",
+    "(1\u200f2) WhatsApp",
+    "\u202e(1) WhatsApp",
+    "\u200f(3) WhatsApp – Example",
+  ])
+    assert.equal(parse(title, "en-US"), null);
 });
 
 test("WhatsApp count cannot turn login, initial loading or missing list markup into zero", () => {

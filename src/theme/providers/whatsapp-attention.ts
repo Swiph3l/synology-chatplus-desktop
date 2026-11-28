@@ -17,6 +17,8 @@ export function parseWhatsAppAttentionTitle(
   title: string,
   locale?: string,
 ): number | null {
+  // WhatsApp can prefix the publisher title with a bidi direction mark.
+  title = title.replace(/^[\u200e\u200f]/u, "");
   if (publishers.includes(title)) return 0;
   const match = /^\(([^()\r\n]{1,64})\) (WhatsApp(?: Business)?)$/u.exec(title);
   if (!match || match[0] !== title) return null;
@@ -81,19 +83,21 @@ function anyVisible(
   return false;
 }
 
-function readyList(document: Document): boolean {
-  if (document.readyState === "loading") return false;
+function readyList(document: Document): Element | null {
+  if (document.readyState === "loading") return null;
   const panes = visibleNodes(document, document, "#pane-side");
-  if (panes.length !== 1) return false;
+  if (panes.length !== 1) return null;
   const lists = visibleNodes(
     document,
     panes[0],
     '[role="grid"], [role="list"]',
   );
-  return (
+  if (
     lists.length === 1 &&
     anyVisible(document, lists[0], '[role="row"], [role="listitem"]')
-  );
+  )
+    return lists[0];
+  return null;
 }
 
 function readyConversation(document: Document): boolean {
@@ -117,30 +121,37 @@ function readyConversation(document: Document): boolean {
   );
 }
 
-export function readWhatsAppAttention(
-  document: Document,
-  options: { allowReadyZeroAfterPositive?: boolean } = {},
-): WhatsAppAttentionState {
+export function createWhatsAppAttentionReader(document: Document) {
+  let positiveList: Element | null = null;
+  let previous: { title: string; locale?: string; count: number } | null = null;
   const unknown: WhatsAppAttentionState = {
     hasUnread: null,
     count: null,
     unreadScope: "notification-attention",
   };
-  if (!readyList(document)) return unknown;
-  const locale =
-    document.documentElement?.getAttribute("lang")?.replaceAll("_", "-") ||
-    document.defaultView?.navigator?.language;
-  const count = parseWhatsAppAttentionTitle(document.title, locale);
-  if (
-    count === null ||
-    (count === 0 &&
-      !options.allowReadyZeroAfterPositive &&
-      !readyConversation(document))
-  )
-    return unknown;
-  return {
-    hasUnread: count > 0,
-    count: count > 0 ? count : null,
-    unreadScope: "notification-attention",
+  return (): WhatsAppAttentionState => {
+    const list = readyList(document);
+    if (list !== positiveList) positiveList = null;
+    if (!list || document.defaultView?.navigator?.onLine === false)
+      return unknown;
+    const title = document.title;
+    const locale =
+      document.documentElement?.getAttribute("lang")?.replaceAll("_", "-") ||
+      document.defaultView?.navigator?.language;
+    // Repeated native projections recheck readiness but can reuse the number
+    // for the same publisher title and locale. Never retain unknown route text.
+    if (previous?.title !== title || previous.locale !== locale) {
+      const count = parseWhatsAppAttentionTitle(title, locale);
+      previous = count === null ? null : { title, locale, count };
+    }
+    if (!previous) return unknown;
+    const { count } = previous;
+    if (count > 0) positiveList = list;
+    else if (!positiveList && !readyConversation(document)) return unknown;
+    return {
+      hasUnread: count > 0,
+      count: count > 0 ? count : null,
+      unreadScope: "notification-attention",
+    };
   };
 }

@@ -906,8 +906,10 @@ fn query_attention_epoch(
 ) {
     let Some(query) = crate::unread::begin_attention_query(
         app,
-        &service.id,
+        service,
         observation.known.then_some(observation.has_unread),
+        observation.attention_epoch.as_deref().unwrap(),
+        observation.evidence.revision.unwrap(),
     ) else {
         return;
     };

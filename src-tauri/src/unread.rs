@@ -93,6 +93,8 @@ pub struct ConversationEvidence {
 #[serde(rename_all = "camelCase")]
 pub struct Unread {
     pub total_unread_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attention_count: Option<u32>,
     pub has_unread: bool,
     pub mention_count: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,6 +160,9 @@ struct Tracking {
     attention_query_sequence: u64,
     attention_queries: HashMap<String, u64>,
     attention_revisions: HashMap<String, (String, u64)>,
+    // The latest sample received for the numeric badge can be newer than a
+    // recognized counter whose document verification is still in flight.
+    attention_samples: HashMap<String, (String, u64)>,
 }
 
 pub(crate) struct AttentionQuery {
@@ -206,6 +211,7 @@ fn forget_service_state(tracking: &mut Tracking, id: &str) {
     tracking.local_acknowledgements.remove(id);
     tracking.attention_queries.remove(id);
     tracking.attention_revisions.remove(id);
+    tracking.attention_samples.remove(id);
     tracking.revision += 1;
 }
 
@@ -339,9 +345,9 @@ pub fn snapshot(app: &AppHandle) -> Snapshot {
 pub fn invalidate_presentation(app: &AppHandle, id: &str) {
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
-    invalidate_attention(&mut tracking, id);
+    let count_changed = invalidate_attention(&mut tracking, id);
     let activity_changed = tracking.discord_activity.remove(id).is_some();
-    if activity_changed {
+    if activity_changed || count_changed {
         tracking.revision += 1;
     }
     if tracking.foreground_service.as_deref() == Some(id) {
@@ -351,15 +357,20 @@ pub fn invalidate_presentation(app: &AppHandle, id: &str) {
         tracking.visibility_generation += 1;
     }
     drop(tracking);
-    if activity_changed {
+    if activity_changed || count_changed {
         refresh(app);
     }
 }
 
-fn invalidate_attention(tracking: &mut Tracking, id: &str) {
+fn invalidate_attention(tracking: &mut Tracking, id: &str) -> bool {
     // Swiph3l: A same-origin reload can begin after nonce evaluation but before
     // its callback. Reject that old query even for a background service.
     tracking.attention_queries.remove(id);
+    tracking.attention_samples.remove(id);
+    tracking
+        .observations
+        .get_mut(id)
+        .is_some_and(|state| state.attention_count.take().is_some())
 }
 
 pub fn sync_presentation(app: &AppHandle) {
@@ -440,9 +451,19 @@ pub fn begin_incoming_for(
         now(),
         tracks_unread,
     );
-    if attention && first_observation {
+    let count_changed = if attention && first_observation {
         rearm_attention(&mut tracking, id);
-    }
+        let changed = tracking
+            .observations
+            .get_mut(id)
+            .is_some_and(|state| state.attention_count.take().is_some());
+        if changed {
+            tracking.revision += 1;
+        }
+        changed
+    } else {
+        false
+    };
     drop(tracking);
     if first_observation {
         crate::diagnostics::notification(
@@ -468,6 +489,8 @@ pub fn begin_incoming_for(
             crate::diagnostics::NotificationReason::BrowserEvent,
             generation.read,
         );
+    }
+    if changed || count_changed {
         refresh(app);
     }
     // Background arrivals still advance the gesture barrier; notification-only
@@ -508,12 +531,58 @@ fn begin_attention(tracking: &mut Tracking, id: &str, started: Instant) -> Atten
 
 pub(crate) fn begin_attention_query(
     app: &AppHandle,
-    id: &str,
+    service_config: &crate::providers::ServiceConfig,
     value: Option<bool>,
+    epoch: &str,
+    revision: u64,
 ) -> Option<AttentionQuery> {
+    if service_config.provider != crate::providers::ProviderId::Whatsapp {
+        return None;
+    }
+    let id = &service_config.id;
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|error| error.into_inner());
-    begin_attention_observation(&mut tracking, id, value, Instant::now())
+    let changed = note_attention_sample(&mut tracking, id, epoch, revision, value);
+    let query = begin_attention_observation(&mut tracking, id, value, Instant::now());
+    drop(tracking);
+    if changed {
+        refresh(app);
+    }
+    query
+}
+
+fn note_attention_sample(
+    tracking: &mut Tracking,
+    id: &str,
+    epoch: &str,
+    revision: u64,
+    value: Option<bool>,
+) -> bool {
+    // Unknown can withdraw a number for this document. It cannot grant a
+    // number, acknowledge an arrival, or cancel verification of a binary dot.
+    match tracking.attention_samples.get(id) {
+        Some((document, previous)) if document == epoch && revision <= *previous => return false,
+        Some((document, _)) if document == epoch => (),
+        _ if value.is_none() => return false,
+        _ => (),
+    }
+    tracking
+        .attention_samples
+        .insert(id.into(), (epoch.into(), revision));
+    if value.is_none()
+        && tracking
+            .attention_revisions
+            .get(id)
+            .is_some_and(|(document, _)| document == epoch)
+        && tracking
+            .observations
+            .get_mut(id)
+            .is_some_and(|state| state.attention_count.take().is_some())
+    {
+        tracking.revision += 1;
+        return true;
+    }
+    false
 }
 
 fn begin_attention_observation(
@@ -613,6 +682,18 @@ fn observe_attention(
     let previous = state.clone();
     state.source = Some(Source::WhatsappDom.label());
     state.unread_scope = Some("notification-attention");
+    state.attention_count = if suppressed
+        || !tracking
+            .attention_samples
+            .get(id)
+            .is_some_and(|(document, latest)| document == epoch && *latest == revision)
+    {
+        None
+    } else if has_unread == Some(false) {
+        Some(0)
+    } else {
+        count
+    };
     state.certainty = Certainty::Unknown;
     state.total_unread_count = None;
     state.last_provider_revision = Some(revision);
@@ -1671,6 +1752,7 @@ fn acknowledge_all(tracking: &mut Tracking, id: &str, at: u64) -> (u64, Vec<u64>
     let state = tracking.observations.entry(id.into()).or_default();
     state.has_unread = false;
     state.total_unread_count = None;
+    state.attention_count = None;
     state.certainty = Certainty::Unknown;
     state.locally_acknowledged = true;
     state.last_read_evidence = Some(at);
@@ -1979,6 +2061,7 @@ mod tests {
         count: Option<u32>,
     ) -> bool {
         let instant = Instant::now();
+        note_attention_sample(tracking, id, epoch, revision, value);
         let Some(query) = begin_attention_observation(tracking, id, value, instant) else {
             return false;
         };
@@ -2070,7 +2153,9 @@ mod tests {
             let query = begin_attention(&mut tracking, "wa", started);
             let mut retry_at = started + Duration::from_millis(50);
             match invalid {
-                "navigation" => invalidate_attention(&mut tracking, "wa"),
+                "navigation" => {
+                    invalidate_attention(&mut tracking, "wa");
+                }
                 "arrival" => {
                     begin_browser_event(&mut tracking, "wa", true, None, 2, false);
                 }
@@ -2288,7 +2373,10 @@ mod tests {
         for id in ["personal", "work"] {
             attention_sample(&mut tracking, id, "document", 1, Some(true), Some(2));
         }
+        assert_eq!(tracking.observations["personal"].attention_count, Some(2));
+        assert_eq!(tracking.observations["personal"].total_unread_count, None);
         acknowledge_all(&mut tracking, "personal", 2);
+        assert_eq!(tracking.observations["personal"].attention_count, None);
         attention_sample(
             &mut tracking,
             "personal",
@@ -2301,9 +2389,49 @@ mod tests {
             tracking.observations["personal"].has_unread,
             "changed official attention is outside the local baseline"
         );
+        assert_eq!(tracking.observations["personal"].attention_count, Some(3));
         attention_sample(&mut tracking, "personal", "document", 3, Some(false), None);
         assert!(!tracking.observations["personal"].has_unread);
+        assert_eq!(tracking.observations["personal"].attention_count, Some(0));
+        assert_eq!(tracking.observations["work"].attention_count, Some(2));
         assert!(tracking.observations["work"].has_unread);
+    }
+
+    #[test]
+    fn uncertain_attention_retires_only_the_exact_number_and_preserves_pending_binary_evidence() {
+        let mut tracking = Tracking::default();
+        let instant = Instant::now();
+        attention_sample(&mut tracking, "wa", "doc", 1, Some(true), Some(4));
+        note_attention_sample(&mut tracking, "wa", "doc", 2, Some(true));
+        let pending = begin_attention(&mut tracking, "wa", instant);
+        assert!(!note_attention_sample(
+            &mut tracking,
+            "wa",
+            "other",
+            7,
+            None
+        ));
+        assert_eq!(tracking.observations["wa"].attention_count, Some(4));
+        assert!(note_attention_sample(&mut tracking, "wa", "doc", 3, None));
+        assert!(observe_attention(
+            &mut tracking,
+            "wa",
+            &pending,
+            "doc",
+            2,
+            Some(true),
+            Some(8),
+            3,
+            instant
+        ));
+        assert!(tracking.observations["wa"].has_unread);
+        assert_eq!(tracking.observations["wa"].attention_count, None);
+        attention_sample(&mut tracking, "wa", "doc", 4, Some(true), Some(1));
+        assert!(!note_attention_sample(&mut tracking, "wa", "doc", 3, None));
+        assert_eq!(tracking.observations["wa"].attention_count, Some(1));
+        assert!(invalidate_attention(&mut tracking, "wa"));
+        assert_eq!(tracking.observations["wa"].attention_count, None);
+        assert!(tracking.observations["wa"].has_unread);
     }
 
     fn discord_evidence(

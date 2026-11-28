@@ -348,6 +348,7 @@
   "services.discordDirectMentions": "私人訊息與提及",
   "services.discordAll": "所有支援的活動",
   "services.discordDisabled": "停用",
+  "rail.activity.attention": "WhatsApp 通知動態",
   "rail.activity.mentions": "伺服器中的提及",
   "rail.activity.channel": "未讀頻道",
   "rail.activity.server": "伺服器活動",

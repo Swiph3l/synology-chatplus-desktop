@@ -348,6 +348,7 @@
   "services.discordDirectMentions": "ダイレクトメッセージとメンション",
   "services.discordAll": "対応するすべてのアクティビティ",
   "services.discordDisabled": "無効",
+  "rail.activity.attention": "WhatsApp の通知",
   "rail.activity.mentions": "サーバー内のメンション",
   "rail.activity.channel": "未読チャンネル",
   "rail.activity.server": "サーバーのアクティビティ",

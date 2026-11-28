@@ -1,4 +1,5 @@
-import { readWhatsAppAttention } from "./whatsapp-attention";
+import { createWhatsAppAttentionReader } from "./whatsapp-attention";
+import { observeWhatsAppAttention } from "./whatsapp-observer";
 import { probeWhatsAppReadStructure } from "./whatsapp-read-probe";
 import type { ProviderUnreadAdapter } from "./types";
 import type { ProviderHostWindow } from "../provider-unread";
@@ -19,7 +20,7 @@ export function createWhatsAppAdapter(
   let tagReceivedAt = 0;
   let pendingProbe: number | null = null;
   let lastProbe: string | null = null;
-  let sawPositiveAttention = false;
+  const readAttention = createWhatsAppAttentionReader(document);
   const cancelProbe = () => {
     if (pendingProbe !== null) view?.clearTimeout(pendingProbe);
     pendingProbe = null;
@@ -82,12 +83,8 @@ export function createWhatsAppAdapter(
       // Swiph3l: A later publisher zero may reflect reading on the phone while
       // Web stays on its home screen. Keep initial-zero readiness stricter, but
       // do not require an open message pane after a ready positive was observed.
-      const attention = readWhatsAppAttention(document, {
-        allowReadyZeroAfterPositive: sawPositiveAttention,
-      });
-      if (attention.hasUnread === true) sawPositiveAttention = true;
       return {
-        ...attention,
+        ...readAttention(),
         conversations: [],
         currentConversation: null,
       };
@@ -120,36 +117,12 @@ export function createWhatsAppAdapter(
       else scheduleProbe();
     },
     observe(changed) {
-      const Observer = document.defaultView?.MutationObserver;
-      const observer = Observer ? new Observer(() => changed()) : null;
-      // Readiness can advance after the last observed mutation in a hidden tab.
-      document.addEventListener("DOMContentLoaded", changed, { once: true });
-      observer?.observe(document, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-        attributes: true,
-        attributeFilter: [
-          "role",
-          "aria-hidden",
-          "aria-busy",
-          "data-testid",
-          "data-id",
-          "hidden",
-          "style",
-          "class",
-          "id",
-          "lang",
-          ...(diagnostics ? ["aria-selected", "data-icon"] : []),
-        ],
-      });
+      const stop = observeWhatsAppAttention(document, changed, diagnostics);
       return () => {
         disposed = true;
-        sawPositiveAttention = false;
         tag = null;
         cancelProbe();
-        observer?.disconnect();
-        document.removeEventListener("DOMContentLoaded", changed);
+        stop();
       };
     },
   };
