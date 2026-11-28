@@ -23,6 +23,12 @@ areas. `--selection` marks the active choice. Keep unread dots or counts distinc
 from the focus outline and expose their meaning through accessible names.
 Use the existing provider icons in the rail, catalog and service policy list.
 
+A confirmed update expands the footer into an amber strip with a localized
+status and a gold (`#ffbf47`) version button. Ready-to-install updates use
+the same treatment. The Updates panel leads with the corresponding download
+or restart action. The service viewport resizes with the footer, including
+when the narrow layout wraps onto a second line.
+
 Settings keeps section navigation and the Save footer outside the scrollable
 content. At widths up to 570 CSS pixels the same sections use a select next to
 search. Use fieldsets and legends to group related preferences and details for

@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import {
   updateHasError,
   isPrereleaseVersion,
+  updatePhaseText,
   updateStatusText,
   type UpdateSnapshot,
 } from "../app/updates";
@@ -23,12 +24,21 @@ export function createFooter(version: string) {
   identity.textContent = `Chat+ ${version}`.trim();
   const versionGroup = document.createElement("div");
   versionGroup.className = "footer-identity";
+  const notice = document.createElement("strong");
+  notice.className = "footer-update-notice";
+  notice.setAttribute("role", "status");
+  notice.hidden = true;
   const updateButton = document.createElement("button");
   updateButton.type = "button";
   updateButton.className = "footer-update";
   updateButton.dataset.railKey = "footer:update";
   updateButton.hidden = true;
-  versionGroup.append(identity, updateButton);
+  const updateLabel = document.createElement("span");
+  updateButton.append(
+    icon('<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>'),
+    updateLabel,
+  );
+  versionGroup.append(notice, identity, updateButton);
   const reload = document.createElement("button");
   reload.type = "button";
   reload.className = "footer-reload";
@@ -80,7 +90,16 @@ export function createFooter(version: string) {
         ? update.latestVersion
         : null;
     updateButton.hidden = !targetVersion;
-    updateButton.textContent = targetVersion
+    const actionable =
+      !!targetVersion &&
+      !!update &&
+      !updateHasError(update) &&
+      (update.phase === "available" || update.phase === "ready");
+    element.classList.toggle("update-attention", actionable);
+    notice.hidden = !actionable;
+    const noticeText = actionable && update ? updatePhaseText(update) : "";
+    if (notice.textContent !== noticeText) notice.textContent = noticeText;
+    updateLabel.textContent = targetVersion
       ? t("updates.footer.updateTo", { version: targetVersion })
       : "";
     updateButton.title = targetVersion
@@ -97,11 +116,7 @@ export function createFooter(version: string) {
       update.phase !== "idle" &&
       update.phase !== "unconfigured" &&
       !(update.phase === "available" && !allowedTarget) &&
-      !(
-        targetVersion &&
-        update.phase === "available" &&
-        !updateHasError(update)
-      )
+      !actionable
         ? updateStatusText(update)
         : "");
     status.textContent = text;

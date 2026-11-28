@@ -265,7 +265,20 @@ test("update indicator follows confirmed updater targets and hides after current
     });
     assert.equal(update.hidden, false, phase);
     assert.equal(update.textContent, "Update to 0.5.0-beta.4");
-    if (phase !== "available") assert.ok(f.status().textContent.length > 0);
+    const actionable = phase === "available" || phase === "ready";
+    const notice = f.document.querySelector(".footer-update-notice");
+    assert.equal(notice.hidden, !actionable);
+    assert.equal(
+      update.closest("footer").classList.contains("update-attention"),
+      actionable,
+    );
+    if (actionable) {
+      assert.equal(
+        notice.textContent,
+        phase === "available" ? "Update available" : "Ready to install",
+      );
+      assert.equal(f.status().textContent, "");
+    } else assert.ok(f.status().textContent.length > 0);
   }
   f.events.get("update-state")({
     payload: snapshot("available", "0.5.0-beta.5"),
