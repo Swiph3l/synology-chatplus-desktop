@@ -1004,6 +1004,21 @@ mod removal_tests {
     use crate::providers::ProviderId;
 
     #[test]
+    fn provider_observers_are_limited_to_the_enabled_capability_and_configured_origin() {
+        let mut service = settings().services.remove(0);
+        service.provider = ProviderId::Mattermost;
+        service.url = "https://team.example:8443/work/".into();
+        let origin = url::Url::parse(&service.url).unwrap().origin();
+        let script = provider_observations(&service, &origin).unwrap();
+        assert!(script.starts_with(
+            "if (window.top === window && location.origin === \"https://team.example:8443\") {"
+        ));
+        assert!(script.contains("window.__chatplusProvider = \"mattermost\";"));
+        service.provider = ProviderId::Slack;
+        assert!(provider_observations(&service, &origin).is_none());
+    }
+
+    #[test]
     fn only_a_changed_enabled_selection_needs_persistence() {
         let mut settings = settings();
         assert!(!select_service(&mut settings, "first").unwrap());
@@ -1642,6 +1657,32 @@ fn create(app: &AppHandle, service: &ServiceConfig) -> Result<LoadTicket, String
     Ok(ticket)
 }
 
+fn provider_observations(service: &ServiceConfig, origin: &url::Origin) -> Option<String> {
+    let mut script = String::new();
+    #[cfg(not(windows))]
+    if service.supports_notifications() {
+        script.push_str(include_str!("../webkit-notifications.js"));
+        script.push('\n');
+    }
+    if service.supports_unread() {
+        script.push_str(&format!(
+            "window.__chatplusProvider = {};\nwindow.__chatplusServiceBase = {};\nwindow.__chatplusNotificationDiagnostics = {};\n{}",
+            serde_json::json!(service.unread_source_provider()),
+            serde_json::json!(service.url),
+            cfg!(feature = "notification-diagnostics"),
+            include_str!("../unread-bootstrap.js")
+        ));
+    }
+    // Login handoffs may navigate the same child to an identity provider. Only
+    // the configured top document should receive observers and notification hooks.
+    (!script.is_empty()).then(|| {
+        format!(
+            "if (window.top === window && location.origin === {}) {{\n{script}\n}}",
+            serde_json::json!(origin.ascii_serialization())
+        )
+    })
+}
+
 fn create_registered(
     app: &AppHandle,
     service: &ServiceConfig,
@@ -1668,9 +1709,11 @@ fn create_registered(
         .map(|url| service.provider.dsm_launch(url))
         .map_err(|_| "Invalid service URL.")?;
     let entry = url.clone();
-    let mut builder = WebviewBuilder::new(&session.webview_label, WebviewUrl::External(url))
-        .focused(false)
-        .initialization_script(crate::platform::provider_initialization())
+    let builder =
+        WebviewBuilder::new(&session.webview_label, WebviewUrl::External(url)).focused(false);
+    #[cfg(not(windows))]
+    let builder = builder.initialization_script(include_str!("../webkit-bridge.js"));
+    let mut builder = builder
         .initialization_script(crate::external_links::initialization_script(service))
         .disable_drag_drop_handler()
         .on_navigation(move |target| {
@@ -1763,15 +1806,8 @@ fn create_registered(
             include_str!("../theme-bootstrap.js")
         ));
     }
-    if service.supports_unread() {
-        // Swiph3l: Unread adapters are provider-specific and independent of theme support; Discord and Synology Chat must never receive ChatPlus styling.
-        builder = builder.initialization_script(format!(
-            "window.__chatplusProvider = {};\nwindow.__chatplusServiceBase = {};\nwindow.__chatplusNotificationDiagnostics = {};\n{}",
-            serde_json::to_string(&service.unread_source_provider()).unwrap(),
-            serde_json::to_string(&service.url).unwrap(),
-            cfg!(feature = "notification-diagnostics"),
-            include_str!("../unread-bootstrap.js")
-        ));
+    if let Some(script) = provider_observations(service, &entry.origin()) {
+        builder = builder.initialization_script(script);
     }
     // A minimized host can have no viewport. Stage its new controller until
     // restore supplies the first usable client rectangle.
