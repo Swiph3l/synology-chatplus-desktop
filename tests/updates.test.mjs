@@ -438,37 +438,6 @@ test("Spanish updater status uses resources even when the backend message is Eng
   );
 });
 
-test("the prominent update action follows availability, a verified download and transient failures", async () => {
-  const f = fixture({ language: "pl" });
-  const cleanup = await f.mount();
-  const panel = f.document.getElementById("panel");
-  for (const [phase, messageCode, actionable] of [
-    ["available", "available", true],
-    ["available", "download-failed", false],
-    ["downloading", "downloading", false],
-    ["ready", "ready", true],
-    ["installing", "installing", false],
-    ["current", "current", false],
-  ]) {
-    f.emit({ phase, messageCode, latestVersion: "1.1.0" });
-    assert.equal(panel.hasAttribute("data-update-actionable"), actionable);
-    if (actionable) {
-      assert.equal(
-        f.document.getElementById("update-heading").textContent,
-        "Chat+ 1.1.0",
-      );
-      const firstAction = panel.querySelector(
-        ".update-actions button:not([hidden])",
-      );
-      assert.equal(
-        firstAction.id,
-        phase === "available" ? "download-update" : "install-update",
-      );
-    }
-  }
-  cleanup();
-});
-
 test("remote release notes are rendered as text and never interpreted as HTML", async () => {
   const notes = '<img src="x" onerror="alert(1)"><script>unexpected()</script>';
   const f = fixture({

@@ -240,6 +240,24 @@ test("confirmed update is adjacent to the installed version and opens only the e
   );
 });
 
+test("only the version button is highlighted when a confirmed update needs user action", async () => {
+  const f = await fixture();
+  for (const [phase, code, highlighted] of [
+    ["available", "available", true],
+    ["available", "download-failed", false],
+    ["downloading", "downloading", false],
+    ["ready", "ready", true],
+    ["installing", "installing", false],
+    ["current", "current", false],
+  ]) {
+    f.events.get("update-state")({
+      payload: snapshot(phase, "1.1.0", { messageCode: code }),
+    });
+    const matches = [...f.document.querySelectorAll(".update-actionable")];
+    assert.deepEqual(matches, highlighted ? [f.update()] : [], phase);
+  }
+});
+
 test("update indicator follows confirmed updater targets and hides after current, reset or failed checks", async () => {
   const f = await fixture();
   const update = f.update();
@@ -265,20 +283,7 @@ test("update indicator follows confirmed updater targets and hides after current
     });
     assert.equal(update.hidden, false, phase);
     assert.equal(update.textContent, "Update to 0.5.0-beta.4");
-    const actionable = phase === "available" || phase === "ready";
-    const notice = f.document.querySelector(".footer-update-notice");
-    assert.equal(notice.hidden, !actionable);
-    assert.equal(
-      update.closest("footer").classList.contains("update-attention"),
-      actionable,
-    );
-    if (actionable) {
-      assert.equal(
-        notice.textContent,
-        phase === "available" ? "Update available" : "Ready to install",
-      );
-      assert.equal(f.status().textContent, "");
-    } else assert.ok(f.status().textContent.length > 0);
+    if (phase !== "available") assert.ok(f.status().textContent.length > 0);
   }
   f.events.get("update-state")({
     payload: snapshot("available", "0.5.0-beta.5"),

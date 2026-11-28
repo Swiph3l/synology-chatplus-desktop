@@ -23,11 +23,10 @@ areas. `--selection` marks the active choice. Keep unread dots or counts distinc
 from the focus outline and expose their meaning through accessible names.
 Use the existing provider icons in the rail, catalog and service policy list.
 
-A confirmed update expands the footer into an amber strip with a localized
-status and a gold (`#ffbf47`) version button. Ready-to-install updates use
-the same treatment. The Updates panel leads with the corresponding download
-or restart action. The service viewport resizes with the footer, including
-when the narrow layout wraps onto a second line.
+A confirmed update or a verified download ready to install highlights the
+footer’s version button. Light and Retro use green (`#087443`) with white
+text. Dark uses mint green (`#66db9a`) with dark text. The 30 px footer
+keeps its normal surface and the provider retains its full conversation area.
 
 Settings keeps section navigation and the Save footer outside the scrollable
 content. At widths up to 570 CSS pixels the same sections use a select next to
