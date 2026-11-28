@@ -22,9 +22,8 @@
   --rail-marker: #80551e;
   --rail-marker-ink: #fff;
   --rail-marker-radius: 2px;
-  --update-surface: #fff1d2;
-  --update-text: #54360b;
-  --update-edge: #935b08;
+  --update-button: #087443;
+  --update-button-ink: #fff;
   --accent-foreground: #fff;
   --danger: #800000;
   --retro-raised:
@@ -237,17 +236,12 @@
   text-shadow: none;
 }
 
-:root[data-theme="retro"] .app-footer.update-attention {
-  color: var(--update-text);
-  background-color: var(--update-surface);
-  border-top: 2px solid var(--update-edge);
-}
-:root[data-theme="retro"] .app-footer.update-attention button.footer-update,
+:root[data-theme="retro"] .app-footer button.footer-update.update-actionable,
 :root[data-theme="retro"]
-  .app-footer.update-attention
-  button.footer-update:hover:enabled {
-  color: var(--update-ink);
-  background-color: var(--update-action);
+  .app-footer
+  button.footer-update.update-actionable:hover:enabled {
+  color: var(--update-button-ink);
+  background-color: var(--update-button);
 }
 
 /* The prompt stylesheet is loaded separately. These selectors also win over

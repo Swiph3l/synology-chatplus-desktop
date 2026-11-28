@@ -32,11 +32,8 @@
   --focus: #2563b4;
   --rail-marker: #23629b;
   --rail-marker-ink: #fff;
-  --update-action: #ffbf47;
-  --update-ink: #281b08;
-  --update-edge: #935b08;
-  --update-surface: #fff1d2;
-  --update-text: #54360b;
+  --update-button: #087443;
+  --update-button-ink: #fff;
   --accent-foreground: #fff;
   --danger: #b42332;
 }
@@ -60,9 +57,8 @@
   --focus: #86b7f4;
   --rail-marker: #82c9ef;
   --rail-marker-ink: #152530;
-  --update-surface: #392b17;
-  --update-text: #ffe2a8;
-  --update-edge: #ca9141;
+  --update-button: #66db9a;
+  --update-button-ink: #10281b;
   --accent-foreground: #fff;
   --danger: #ff8992;
 }
@@ -87,9 +83,8 @@
     --focus: #86b7f4;
     --rail-marker: #82c9ef;
     --rail-marker-ink: #152530;
-    --update-surface: #392b17;
-    --update-text: #ffe2a8;
-    --update-edge: #ca9141;
+    --update-button: #66db9a;
+    --update-button-ink: #10281b;
     --accent-foreground: #fff;
     --danger: #ff8992;
   }
@@ -127,7 +122,7 @@ body.services-page {
   height: 100dvh;
   display: grid;
   grid-template-columns: var(--sidebar-width, 56px) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) 30px;
 }
 .services-page main[aria-busy="true"] > p {
   display: none;
@@ -599,50 +594,25 @@ body.services-page {
 .app-footer .footer-update {
   min-width: 0;
   max-width: 220px;
+  padding-inline: 8px;
   font-weight: 600;
 }
-.app-footer .footer-update > .footer-icon {
+.footer-update .footer-icon {
   flex: none;
 }
-.app-footer .footer-update > :last-child {
+.footer-update > :last-child {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.app-footer.update-attention {
-  min-height: 48px;
-  height: auto;
-  padding-block: 4px;
-  border-top: 2px solid var(--update-edge);
-  background-color: var(--update-surface);
-  color: var(--update-text);
+.app-footer .footer-update.update-actionable,
+.app-footer .footer-update.update-actionable:hover:enabled {
+  color: var(--update-button-ink);
+  background-color: var(--update-button);
 }
-.update-attention .footer-identity {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, auto);
-  grid-template-rows: auto auto;
-  column-gap: 12px;
-  row-gap: 0;
-}
-.footer-update-notice {
-  grid-area: 1 / 1;
-  font-size: 13px;
-  line-height: 1.2;
-}
-.update-attention .footer-version {
-  grid-area: 2 / 1;
-}
-.app-footer.update-attention .footer-update {
-  grid-area: 1 / 2 / span 2;
-  min-height: 32px;
-  padding-inline: 10px;
-  font-size: 13px;
-}
-.app-footer.update-attention .footer-update,
-.app-footer.update-attention .footer-update:hover:enabled {
-  color: var(--update-ink);
-  border-color: var(--update-edge);
-  background-color: var(--update-action);
+.app-footer .footer-update.update-actionable:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
 .app-footer .footer-update:hover:enabled {
   text-decoration: underline;
@@ -678,18 +648,11 @@ body.services-page {
   }
 }
 @media (max-width: 760px) {
-  .update-attention .footer-actions button > :last-child {
+  .app-footer:has(.footer-update:not([hidden]))
+    .footer-actions
+    button
+    > :last-child {
     display: none;
-  }
-}
-@media (max-width: 570px) {
-  .app-footer.update-attention {
-    flex-wrap: wrap;
-    gap: 2px 6px;
-  }
-  .update-attention .footer-identity {
-    flex: 1 0 100%;
-    justify-content: space-between;
   }
 }
 
@@ -1257,31 +1220,6 @@ dd {
 }
 .update-phase[data-phase="error"] {
   color: var(--danger);
-}
-[data-update-actionable] .update-summary-heading {
-  padding: 8px 12px;
-  color: var(--update-text);
-  background: var(--update-surface);
-  border-inline-start: 4px solid var(--update-edge);
-}
-[data-update-actionable] .update-summary-heading h2 {
-  font-size: 16px;
-  overflow-wrap: anywhere;
-}
-[data-update-actionable] .update-phase,
-[data-update-actionable] :is(#download-update, #install-update) {
-  color: var(--update-ink);
-  background: var(--update-action);
-  border-color: var(--update-edge);
-  font-weight: 600;
-}
-[data-update-actionable] :is(#download-update, #install-update):hover:enabled {
-  text-decoration: underline;
-}
-.app-footer.update-attention .footer-update:focus-visible,
-[data-update-actionable] :is(#download-update, #install-update):focus-visible {
-  outline: 2px solid var(--update-ink);
-  outline-offset: -4px;
 }
 .update-metadata {
   /* Each metadata wrapper owns its label/value grid; the outer dl must not
