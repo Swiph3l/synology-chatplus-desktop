@@ -96,7 +96,7 @@ export async function mountUpdatePanel(
     <small id="update-settings-warning" hidden></small>
     <div id="download-progress" hidden><progress id="progress" max="100"></progress><p id="download-size"></p></div>
     </div>
-    <div class="update-actions"><button id="check-updates" type="button" class="secondary"></button><button id="release-page" type="button" class="secondary" hidden></button><button id="download-update" type="button" hidden></button><button id="cancel-update" type="button" class="secondary" hidden></button><button id="install-update" type="button" hidden></button></div>
+    <div class="update-actions"><button id="download-update" type="button" hidden></button><button id="install-update" type="button" hidden></button><button id="cancel-update" type="button" class="secondary" hidden></button><button id="check-updates" type="button" class="secondary"></button><button id="release-page" type="button" class="secondary" hidden></button></div>
     <section id="release-notes" hidden><h3 id="notes-heading"></h3><pre id="notes" class="release-notes" tabindex="0" aria-labelledby="notes-heading"></pre></section>`;
   // Swiph3l: Settings places actions above flowing notes; the standalone window keeps them below, so DOM order must follow the visible keyboard order too.
   if (container.closest(".update-page"))
@@ -115,7 +115,17 @@ export async function mountUpdatePanel(
   const render = (state = lastState) => {
     if (disposed) return;
     if (state) lastState = state;
-    el("update-heading").textContent = t("updates.heading");
+    const actionable =
+      !localError &&
+      !subscriptionFailed &&
+      state?.configured &&
+      state.latestVersion &&
+      !updateHasError(state) &&
+      (state.phase === "available" || state.phase === "ready");
+    container.toggleAttribute("data-update-actionable", !!actionable);
+    el("update-heading").textContent = actionable
+      ? `Chat+ ${state.latestVersion}`
+      : t("updates.heading");
     el("update-version-label").textContent = t("updates.currentVersion");
     el("update-release-type-label").textContent = t("updates.releaseType");
     el("update-last-check-label").textContent = t("updates.lastCheckedLabel");
