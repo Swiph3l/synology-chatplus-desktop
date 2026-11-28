@@ -1,8 +1,87 @@
-//! Child controllers use parent-relative physical pixels. The shell reports
-//! only the chrome around its grid cell, never a cached window width or height.
+//! The shell reports the chrome around its service cell. GTK uses these insets
+//! as overlay margins; other platforms convert them into a physical rectangle.
 use serde::Deserialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect};
+#[cfg(not(target_os = "linux"))]
+use tauri::Rect;
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+
+#[cfg(target_os = "linux")]
+pub(crate) mod gtk_workspace {
+    use super::{insets, Insets};
+    use gtk::prelude::*;
+    use tauri::Manager;
+
+    fn overlay(parent: &gtk::Box) -> Option<gtk::Overlay> {
+        parent
+            .children()
+            .into_iter()
+            .find_map(|widget| widget.downcast::<gtk::Overlay>().ok())
+    }
+
+    fn margins(widget: &gtk::Widget, chrome: Insets) {
+        let (start, end) = if widget.direction() == gtk::TextDirection::Rtl {
+            (chrome.right, chrome.left)
+        } else {
+            (chrome.left, chrome.right)
+        };
+        widget.set_margin_start(start.round() as i32);
+        widget.set_margin_end(end.round() as i32);
+        widget.set_margin_top(chrome.top.round() as i32);
+        widget.set_margin_bottom(chrome.bottom.round() as i32);
+    }
+
+    pub(crate) fn attach(view: &tauri::Webview) -> Result<(), String> {
+        let shell = view.label() == "main";
+        let chrome = insets(view.app_handle());
+        let (tx, rx) = std::sync::mpsc::channel();
+        view.with_webview(move |platform| {
+            let widget: gtk::Widget = platform.inner().upcast();
+            let ok = widget
+                .parent()
+                .and_then(|p| p.downcast::<gtk::Box>().ok())
+                .is_some_and(|parent| {
+                    // Tauri packs Linux children into its menu VBox. Let GTK allocate
+                    // the shell once and position each provider over its content area.
+                    if shell {
+                        let stack = gtk::Overlay::new();
+                        parent.pack_start(&stack, true, true, 0);
+                        parent.remove(&widget);
+                        stack.add(&widget);
+                        stack.show();
+                    } else if let Some(stack) = overlay(&parent) {
+                        parent.remove(&widget);
+                        widget.set_halign(gtk::Align::Fill);
+                        widget.set_valign(gtk::Align::Fill);
+                        margins(&widget, chrome);
+                        stack.add_overlay(&widget);
+                    } else {
+                        return false;
+                    }
+                    true
+                });
+            let _ = tx.send(ok);
+        })
+        .map_err(|_| "Could not attach the workspace WebView.")?;
+        if rx.recv() == Ok(true) {
+            Ok(())
+        } else {
+            Err("Could not attach the workspace WebView to its GTK container.".into())
+        }
+    }
+
+    pub(super) fn synchronize(window: &tauri::Window, chrome: Insets) {
+        let Some(stack) = window.default_vbox().ok().and_then(|vbox| overlay(&vbox)) else {
+            return;
+        };
+        let shell = stack.child();
+        for widget in stack.children() {
+            if shell.as_ref() != Some(&widget) {
+                margins(&widget, chrome);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +124,7 @@ struct State {
     insets: Insets,
     pending: Option<&'static str>,
     last: Option<&'static str>,
+    #[cfg(not(target_os = "linux"))]
     shell_size: Option<PhysicalSize<u32>>,
 }
 
@@ -87,6 +167,7 @@ impl Bounds {
         }
     }
 
+    #[cfg(not(target_os = "linux"))]
     fn apply(self, view: &tauri::Webview, scale: f64, force: bool) -> bool {
         if !force
             && view.bounds().is_ok_and(|bounds| {
@@ -176,6 +257,19 @@ pub(crate) fn request(app: &AppHandle, reason: &'static str) {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn synchronize(app: &AppHandle, reason: &'static str, _: bool) {
+    if let Some(window) = app.get_window("main") {
+        gtk_workspace::synchronize(&window, insets(app));
+        app.state::<Layout>()
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .last = Some(reason);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn synchronize(app: &AppHandle, reason: &'static str, presenting: bool) {
     let layout = app.state::<Layout>();
     let (chrome, shell_size) = {

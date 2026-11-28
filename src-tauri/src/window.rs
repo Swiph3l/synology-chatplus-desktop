@@ -201,6 +201,8 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
     .on_navigation(crate::navigation::local_settings)
     .build()
     .map_err(|_| "Could not create desktop window.")?;
+    #[cfg(target_os = "linux")]
+    crate::service_layout::gtk_workspace::attach(window.as_ref())?;
     #[cfg(windows)]
     crate::windows_resume::observe(&window.as_ref().window());
     // In the unstable multi-WebView runtime the initial shell is given a

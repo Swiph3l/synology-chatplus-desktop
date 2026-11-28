@@ -1805,6 +1805,8 @@ fn create_registered(
             view.hide()
                 .map_err(|_| "Could not hide background service.")?;
         }
+        #[cfg(target_os = "linux")]
+        crate::service_layout::gtk_workspace::attach(&view)?;
         crate::native_shortcuts::attach(app, &view)
             .map_err(|_| "Could not register service shortcuts.")?;
         crate::platform::observe_connection(app, &view, service, ticket, &entry)

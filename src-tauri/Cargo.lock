@@ -574,6 +574,7 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "glib",
+ "gtk",
  "libc",
  "minisign",
  "rcgen",

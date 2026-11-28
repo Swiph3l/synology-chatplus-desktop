@@ -1,6 +1,7 @@
 """Drive the normal packaged UI with X11. Called by smoke-appimage.sh."""
 
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import signal
 import struct
 import subprocess
 import sys
+from threading import Thread
 import time
+from urllib.parse import parse_qs, urlparse
 
 
 IMAGE = Path(sys.argv[1])
@@ -105,6 +108,61 @@ def verify_window(window, scenario):
     return pid
 
 
+def verify_service_layout():
+    measurements = []
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            route = urlparse(self.path)
+            if route.path == "/size":
+                query = parse_qs(route.query)
+                measurements.append((int(query["w"][0]), int(query["h"][0])))
+                self.send_response(204)
+                self.end_headers()
+                return
+            page = b"""<p>Local geometry fixture</p><script>
+              const report = () => fetch('/size?w=' + innerWidth + '&h=' + innerHeight);
+              addEventListener('resize', report); report();
+            </script>"""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            values = json.loads(STORE.read_text())
+            service = {"id": "geometry", "provider": "mattermost", "name": "Geometry",
+                       "url": f"http://127.0.0.1:{server.server_port}/", "enabled": True}
+            values["settings"].update(services=[service], activeService=service["id"])
+            STORE.write_text(json.dumps(values))
+            with launch("geometry") as process:
+                main = observe(process, "geometry-initial", "Local geometry fixture")
+                for width, height in [(960, 640), (1180, 720)]:
+                    output("xdotool", "windowsize", "--sync", main, str(width), str(height))
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline:
+                        check_alive(process)
+                        if measurements:
+                            w, h = measurements[-1]
+                            # Leave room for the compact rail, native menu and footer.
+                            if width - 80 <= w <= width - 40 and height - 90 <= h <= height - 25:
+                                break
+                        time.sleep(.1)
+                    else:
+                        raise RuntimeError(f"Incorrect WebKit allocation for {width}x{height}: {measurements}")
+                subprocess.run(["import", "-silent", "-window", main, EVIDENCE / "geometry-final.png"],
+                               timeout=8, check=True)
+                (EVIDENCE / "geometry.json").write_text(json.dumps(measurements) + "\n")
+        finally:
+            server.shutdown()
+
+
 def run():
     with launch("fresh") as process:
         window = observe(process, "onboarding", r"Choose the service you want to add first")
@@ -156,6 +214,7 @@ def run():
         raise RuntimeError("Offline startup lost the configured account")
     if marker.read_text() != "synthetic profile data":
         raise RuntimeError("Offline startup cleared the service profile")
+    verify_service_layout()
     print("Observed rendered onboarding, offline workspace and Settings with the original process.")
 
 
