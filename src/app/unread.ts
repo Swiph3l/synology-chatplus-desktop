@@ -1,6 +1,7 @@
 export interface ServiceUnreadState {
   hasUnread: boolean;
   totalUnreadCount?: number | null;
+  attentionCount?: number | null;
   mentionCount?: number | null;
   activityKind?:
     "direct-mentions" | "mentions" | "channel" | "server" | "muted";

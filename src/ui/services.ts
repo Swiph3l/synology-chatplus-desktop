@@ -49,8 +49,10 @@ function showServiceUnread(
   const unread = state?.hasUnread === true;
   const kind = state?.activityKind;
   const combined = kind === "direct-mentions";
-  const count =
-    combined || kind === "mentions"
+  const attention = state?.unreadScope === "notification-attention";
+  const count = attention
+    ? state.attentionCount
+    : combined || kind === "mentions"
       ? state?.mentionCount
       : state?.totalUnreadCount;
   const hasCount =
@@ -61,9 +63,11 @@ function showServiceUnread(
   button.classList.toggle("has-unread", unread);
   button.classList.toggle("has-direct-mentions", unread && combined);
   const baseTitle = button.dataset.baseTitle!;
-  const activity = combined
-    ? t("services.discordDirectMentions")
-    : t(kind ? `rail.activity.${kind}` : "rail.unread");
+  const activity = attention
+    ? t("rail.activity.attention")
+    : combined
+      ? t("services.discordDirectMentions")
+      : t(kind ? `rail.activity.${kind}` : "rail.unread");
   const countLabel = hasCount
     ? combined
       ? ` (${t("rail.activity.mentions")}: ${count})`

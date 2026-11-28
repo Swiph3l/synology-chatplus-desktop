@@ -301,8 +301,10 @@ async fn run(
                     }
                     let Some(query) = crate::unread::begin_attention_query(
                         app,
-                        &service.id,
+                        service,
                         observation.known.then_some(observation.has_unread),
+                        epoch,
+                        observation.evidence.revision.unwrap(),
                     ) else {
                         continue;
                     };

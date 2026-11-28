@@ -348,6 +348,7 @@
   "services.discordDirectMentions": "Direktnachrichten und Erwähnungen",
   "services.discordAll": "Alle unterstützten Aktivitäten",
   "services.discordDisabled": "Deaktiviert",
+  "rail.activity.attention": "WhatsApp-Benachrichtigungen",
   "rail.activity.mentions": "Server-Erwähnungen",
   "rail.activity.channel": "Ungelesene Kanäle",
   "rail.activity.server": "Serveraktivität",

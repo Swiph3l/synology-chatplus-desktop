@@ -348,6 +348,7 @@
   "services.discordDirectMentions": "Wiadomości prywatne i wzmianki",
   "services.discordAll": "Cała obsługiwana aktywność",
   "services.discordDisabled": "Wyłączony",
+  "rail.activity.attention": "Powiadomienia z WhatsAppa",
   "rail.activity.mentions": "Wzmianki na serwerach",
   "rail.activity.channel": "Nieprzeczytane kanały",
   "rail.activity.server": "Aktywność na serwerach",
