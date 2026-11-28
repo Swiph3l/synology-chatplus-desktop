@@ -438,7 +438,11 @@ test("Performance reflects native capabilities and saves the confirmed startup p
   await f.flush();
   assert.equal(q('[data-metric="profile"]').textContent, "Balanced");
   assert.equal(q(".perf-service small").textContent, "Foreground");
-  assert.equal(q('[data-metric="memory"]').textContent, "Unavailable");
+  assert.equal(q('[data-metric="memory"]').textContent, "1 MiB");
+  assert.equal(
+    q('[data-metric="memory"]').previousElementSibling.textContent,
+    "Main process private RAM",
+  );
   assert.equal(q('[data-flag="batteryAware"]').disabled, true);
   const service = () => q('[data-performance-service="chatplus"]');
   assert.equal(service().querySelector('[value="optimized"]').disabled, true);
@@ -458,6 +462,51 @@ test("Performance reflects native capabilities and saves the confirmed startup p
   assert.equal(f.settings.performance.profile, "custom");
   assert.equal(f.settings.services[0].loadOnDemand, true);
   assert.equal(f.settings.services[0].notifications, true);
+});
+
+test("Performance labels each measured scope and interval, including main-only and missing counters", async () => {
+  const resources = {
+    os: "linux",
+    mainResidentBytes: 32 * 1024 ** 2,
+    mainPrivateResidentBytes: null,
+    mainCpuPercent: 0,
+    groupCpuPercent: null,
+    groupPrivateResidentBytes: null,
+  };
+  const f = await fixture({ resources });
+  const q = (selector) => f.document.querySelector(selector);
+  const value = (key) => {
+    const node = q(`[data-metric="${key}"]`);
+    return [node.previousElementSibling.textContent, node.textContent];
+  };
+  q("#tab-performance").click();
+  await f.flush();
+  assert.deepEqual(value("memory"), ["Main process memory", "32 MiB"]);
+  assert.deepEqual(value("cpu"), ["Main process CPU", "0%"]);
+  assert.match(q("[data-feedback]").textContent, /since startup/);
+
+  resources.groupPrivateResidentBytes = 80 * 1024 ** 2;
+  q("[data-measure]").click();
+  await f.flush();
+  assert.deepEqual(value("memory"), ["App memory", "80 MiB"]);
+  assert.deepEqual(value("cpu"), ["Main process CPU", "0%"]);
+  resources.groupCpuPercent = 120.5;
+  q("[data-measure]").click();
+  await f.flush();
+  assert.deepEqual(value("cpu"), ["App CPU", "120.5%"]);
+  assert.match(q("[data-feedback]").textContent, /between measurements/);
+  assert.doesNotMatch(q("[data-feedback]").textContent, /since startup/);
+
+  Object.assign(resources, {
+    groupCpuPercent: null,
+    mainCpuPercent: null,
+    groupPrivateResidentBytes: null,
+    mainResidentBytes: null,
+  });
+  q("[data-measure]").click();
+  await f.flush();
+  assert.deepEqual(value("memory"), ["App memory", "Unavailable"]);
+  assert.deepEqual(value("cpu"), ["App CPU", "Unavailable"]);
 });
 
 test("Performance ignores a late sample after leaving and releases the native listener on close", async () => {

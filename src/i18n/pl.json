@@ -1,4 +1,5 @@
 {
+  "perf.cpuInterval": "Użycie CPU aplikacji to średnia między pomiarami (100% = jeden rdzeń).",
   "notifications.customSound": "Plik dźwięku powiadomienia",
   "notifications.soundFormat": "Wybierz lokalny plik PCM WAV do 10 sekund i 1 MiB. Zmiana działa od razu na tym urządzeniu.",
   "notifications.defaultSound": "Użyj domyślnego dźwięku",
