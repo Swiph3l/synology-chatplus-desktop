@@ -53,7 +53,8 @@ export function renderOnboarding(
   const next = app.querySelector<HTMLButtonElement>("#onboarding-continue")!;
   const providerButtons: HTMLButtonElement[] = [];
   const catalog = app.querySelector<HTMLElement>(".onboarding-providers")!;
-  catalog.before(providerSearch(catalog).box);
+  const catalogSearch = providerSearch(catalog);
+  catalog.before(catalogSearch.box);
   const updateControls = () => {
     configured.hidden = services.length === 0;
     skip.hidden = services.length > 0 || dirty;
@@ -121,6 +122,10 @@ export function renderOnboarding(
           service.spellCheck ?? false,
           service.muteAudio ?? false,
           service.loadOnDemand ?? false,
+          service.tiktokExperimental ?? false,
+          service.pauseBackgroundVideo ?? false,
+          service.showMiniPlayer ?? true,
+          service.controlSpotifyApp ?? false,
         ]),
       });
     const acceptSaved = (authoritative: Settings) => {
@@ -179,15 +184,17 @@ export function renderOnboarding(
       id === "custom-web" ? t("services.customWeb") : definition.name;
     const description = document.createElement("small");
     description.textContent = t(
-      id === "whatsapp"
-        ? "services.whatsappExperimental"
-        : id === "messenger"
-          ? "services.messengerExperimental"
-          : definition.urlMode === "fixed"
-            ? "onboarding.fixedService"
-            : definition.urlMode === "workspace"
-              ? "onboarding.workspaceService"
-              : "onboarding.serverService",
+      id === "spotify"
+        ? "media.external"
+        : id === "whatsapp"
+          ? "services.whatsappExperimental"
+          : id === "messenger"
+            ? "services.messengerExperimental"
+            : definition.urlMode === "fixed"
+              ? "onboarding.fixedService"
+              : definition.urlMode === "workspace"
+                ? "onboarding.workspaceService"
+                : "onboarding.serverService",
     );
     const badge = document.createElement("span");
     badge.className = "onboarding-support";
@@ -204,6 +211,7 @@ export function renderOnboarding(
     providerButtons.push(button);
     catalog.append(button);
   }
+  catalogSearch.group();
   another.addEventListener("click", () => {
     if (pending || dirty) return;
     picker.hidden = false;

@@ -16,6 +16,7 @@ import { t, type TranslationKey } from "../i18n";
 import { providerIcon } from "../ui/rail-icons";
 import { confirmServiceRemoval } from "../ui/service-removal";
 import { providerSearch } from "./provider-search";
+import { tiktokEntry, tiktokSettings } from "./tiktok";
 
 type ServiceDialogMode =
   | { type: "create"; browse: boolean }
@@ -43,6 +44,8 @@ function actionIcon(kind: "drag" | "up" | "down" | "edit" | "remove") {
 }
 
 function normalizedServiceUrl(service: ServiceConfig): string {
+  if (service.provider === "spotify") return providers.spotify.defaultUrl;
+  if (service.provider === "tiktok") return tiktokEntry(service.url);
   const definition = providers[service.provider];
   let value: string;
   try {
@@ -612,6 +615,7 @@ export function serviceEditor(
       const definition = providers[id];
       const label = document.createElement("label");
       label.className = "service-provider-choice";
+      label.dataset.provider = id;
       label.dataset.search =
         id +
         " " +
@@ -658,6 +662,7 @@ export function serviceEditor(
       });
       providerChoices.append(label);
     }
+    catalogSearch.group();
     content.append(providerField);
     const field = (
       key: string,
@@ -711,7 +716,7 @@ export function serviceEditor(
     zoom.addEventListener("input", () => {
       draft.zoomPercent = Number(zoom.value);
     });
-    field("zoom", t("services.zoomPercent"), zoom);
+    const zoomField = field("zoom", t("services.zoomPercent"), zoom);
     const indicator = document.createElement("select");
     for (const [value, key] of [
       ["direct-messages", "services.discordDirect"],
@@ -745,6 +750,8 @@ export function serviceEditor(
         | "hideUnread"
         | "muteAudio"
         | "spellCheck"
+        | "controlSpotifyApp"
+        | "showMiniPlayer"
         | "loadOnDemand",
       text: string,
     ) => {
@@ -762,7 +769,14 @@ export function serviceEditor(
       options.append(label);
       return checkbox;
     };
-    toggle("enabled", t("services.enabled"));
+    const enabledToggle = toggle("enabled", t("services.enabled"));
+    const tiktok = tiktokSettings(draft);
+    content.append(tiktok.section);
+    const miniPlayer = toggle("showMiniPlayer", t("media.showMini"));
+    const spotifyControls = toggle(
+      "controlSpotifyApp",
+      t("media.bindControls"),
+    );
     const notificationToggle = toggle(
       "notifications",
       t("services.allowNotifications"),
@@ -931,6 +945,10 @@ export function serviceEditor(
     resetOptions.id = "service-dialog-reset";
     resetOptions.textContent = t("services.resetOptions");
     resetOptions.addEventListener("click", () => {
+      if (draft.provider === "spotify") {
+        draft.showMiniPlayer = true;
+        draft.controlSpotifyApp = false;
+      }
       draft.hideBadgeOnOpen = hideOnOpen.checked = false;
       draft.zoomPercent = 100;
       zoom.value = "100";
@@ -948,6 +966,10 @@ export function serviceEditor(
       draft.notifications = supportsNotifications(draft);
       draft.notificationColor = "auto";
       draft.discordIndicator = "direct-messages";
+      if (draft.provider === "tiktok") {
+        draft.url = providers.tiktok.defaultUrl;
+        draft.pauseBackgroundVideo = false;
+      }
       for (const option of indicator.querySelectorAll("option")) {
         option.selected = option.value === "direct-messages";
       }
@@ -988,6 +1010,8 @@ export function serviceEditor(
     }
     function updateProvider() {
       const definition = providers[draft.provider];
+      enabledToggle.parentElement!.hidden = draft.provider === "tiktok";
+      tiktok.refresh();
       selectedProvider.textContent =
         draft.provider === "custom-web"
           ? t("services.customWeb")
@@ -1014,22 +1038,43 @@ export function serviceEditor(
         (synology ? "https://nas.example.com:5001" : "https://example.com/");
       url.setCustomValidity("");
       indicatorField.hidden = draft.provider !== "discord";
-      hideOnOpen.parentElement!.hidden = ["custom-web", "slack"].includes(
-        draft.provider,
-      );
+      const spotify = draft.provider === "spotify";
+      miniPlayer.parentElement!.hidden = !spotify;
+      miniPlayer.checked = draft.showMiniPlayer !== false;
+      spotifyControls.parentElement!.hidden =
+        !spotify || !/Windows|Linux/i.test(userAgent);
+      spotifyControls.checked = draft.controlSpotifyApp === true;
+      zoomField.hidden = blockLinks.parentElement!.hidden = spotify;
+      if (spellCheck) spellCheck.parentElement!.hidden = spotify;
+      if (muteAudio) muteAudio.parentElement!.hidden = spotify;
+      colorField.hidden = spotify || draft.provider === "tiktok";
+      notificationToggle.parentElement!.hidden = notificationHelp.hidden =
+        spotify;
+      hideOnOpen.parentElement!.hidden = [
+        "custom-web",
+        "slack",
+        "spotify",
+        "tiktok",
+      ].includes(draft.provider);
       hideUnread.parentElement!.hidden = [
         "discord",
         "custom-web",
         "slack",
+        "spotify",
+        "tiktok",
       ].includes(draft.provider);
       updateNotifications();
       experimentalHelp.hidden = !definition.experimental;
       experimentalHelp.textContent = t(
-        draft.provider === "whatsapp"
-          ? "services.whatsappExperimental"
-          : draft.provider === "messenger"
-            ? "services.messengerExperimental"
-            : "services.ssoHelp",
+        spotify
+          ? "media.external"
+          : draft.provider === "whatsapp"
+            ? "services.whatsappExperimental"
+            : draft.provider === "tiktok"
+              ? "services.tiktokHelp"
+              : draft.provider === "messenger"
+                ? "services.messengerExperimental"
+                : "services.ssoHelp",
       );
       updateColors();
     }
@@ -1132,10 +1177,26 @@ export function serviceEditor(
             draft.loadOnDemand === opening.loadOnDemand
               ? current.loadOnDemand
               : draft.loadOnDemand,
+          showMiniPlayer:
+            draft.showMiniPlayer === opening.showMiniPlayer
+              ? current.showMiniPlayer
+              : draft.showMiniPlayer,
+          controlSpotifyApp:
+            draft.controlSpotifyApp === opening.controlSpotifyApp
+              ? current.controlSpotifyApp
+              : draft.controlSpotifyApp,
           spellCheck:
             draft.spellCheck === opening.spellCheck
               ? current.spellCheck
               : draft.spellCheck,
+          tiktokExperimental:
+            draft.tiktokExperimental === opening.tiktokExperimental
+              ? current.tiktokExperimental
+              : draft.tiktokExperimental,
+          pauseBackgroundVideo:
+            draft.pauseBackgroundVideo === opening.pauseBackgroundVideo
+              ? current.pauseBackgroundVideo
+              : draft.pauseBackgroundVideo,
           muteAudio:
             draft.muteAudio === opening.muteAudio
               ? current.muteAudio
@@ -1168,6 +1229,33 @@ export function serviceEditor(
       )
         delete next.discordIndicator;
       next.notifications = next.notifications && supportsNotifications(next);
+      if (next.provider === "tiktok") {
+        next.enabled = next.enabled && next.tiktokExperimental === true;
+        next.loadOnDemand = true;
+      } else {
+        delete next.tiktokExperimental;
+        delete next.pauseBackgroundVideo;
+      }
+      if (next.provider === "spotify") {
+        next.loadOnDemand = true;
+        if (
+          next.enabled &&
+          next.controlSpotifyApp &&
+          services.some(
+            (s) =>
+              s.id !== next.id &&
+              s.enabled &&
+              s.provider === "spotify" &&
+              s.controlSpotifyApp,
+          )
+        ) {
+          error.textContent = t("media.bindingConflict");
+          return;
+        }
+      } else {
+        delete next.controlSpotifyApp;
+        delete next.showMiniPlayer;
+      }
       // Missing legacy colors remain untouched when editing other fields.
       if (next.notificationColor !== undefined)
         next.notificationColor = normalizeNotificationColor(

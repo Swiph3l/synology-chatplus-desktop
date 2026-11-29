@@ -300,7 +300,7 @@ impl Startup {
             Document::Loading
                 if settings.services.iter().any(|s| {
                     s.enabled
-                        && !s.web.load_on_demand
+                        && automatic_view(s)
                         && !self.loads.contains_key(&s.id)
                         && startup_priority(settings, s) < 2
                 }) =>
@@ -325,7 +325,7 @@ impl Startup {
             .iter()
             .filter(|service| {
                 service.enabled
-                    && !service.web.load_on_demand
+                    && automatic_view(service)
                     && !exists(&service.id)
                     && !self.attempted.contains(&SessionIdentity::from(*service))
             })
@@ -644,6 +644,21 @@ pub(crate) fn record_memory(app: &AppHandle, ticket: &LoadTicket, actual: Option
 pub fn show(app: &AppHandle) -> Result<(), String> {
     present_selected(app, true)
 }
+fn automatic_view(service: &ServiceConfig) -> bool {
+    !service.web.load_on_demand
+        && !matches!(
+            service.provider,
+            crate::providers::ProviderId::Spotify | crate::providers::ProviderId::Tiktok
+        )
+}
+fn opens_selected_view(service: &ServiceConfig, explicit: bool) -> bool {
+    use crate::providers::ProviderId;
+    match service.provider {
+        ProviderId::Spotify => false,
+        ProviderId::Tiktok => service.web.tiktok_experimental && explicit,
+        _ => true,
+    }
+}
 pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
     let settings = state::current(app);
     let service = settings
@@ -660,6 +675,9 @@ pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
     activate(app, &service.id)
 }
 pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), String> {
+    present(app, focus, false)
+}
+fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
     let settings = state::current(app);
     let Some(service) = settings.active().cloned() else {
         // A skipped setup or an empty existing profile owns a normal workspace.
@@ -676,8 +694,12 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
         .unwrap_or_else(|error| error.into_inner())
         .defer_presentation(&service);
     let session_label = label(&service.id);
-    let failed =
-        !deferred && app.get_webview(&session_label).is_none() && create(app, &service).is_err();
+    let local_landing =
+        app.get_webview(&session_label).is_none() && !opens_selected_view(&service, explicit);
+    let failed = !local_landing
+        && !deferred
+        && app.get_webview(&session_label).is_none()
+        && create(app, &service).is_err();
     if failed {
         // Keep the shell usable, including on the very first selected view.
         // Hide the previous account before showing this account's failure.
@@ -703,6 +725,13 @@ pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), Strin
     crate::unread::refresh(app);
     crate::connection::refresh(app);
     if failed || deferred || !focus {
+        return Ok(());
+    }
+    if local_landing {
+        if let Some(view) = app.get_webview("main") {
+            view.set_focus()
+                .map_err(|_| "Could not focus the workspace.")?;
+        }
         return Ok(());
     }
     // Swiph3l: Switching services preserves provider unread; focus alone is never a read acknowledgement.
@@ -738,7 +767,7 @@ fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> R
     if changed {
         state::persist(app, settings)?;
     }
-    show(app)?;
+    present(app, true, true)?;
     if hide_badge && active(app).is_some() {
         crate::unread::hide_selected_badge(app, id);
     }
@@ -1002,6 +1031,22 @@ fn remove_configuration(settings: &mut state::Settings, id: &str) -> Result<(), 
 mod removal_tests {
     use super::*;
     use crate::providers::ProviderId;
+
+    #[test]
+    fn optional_media_only_loads_its_explicitly_enabled_embedded_surface() {
+        let mut settings = settings();
+        let spotify = &mut settings.services[0];
+        spotify.provider = ProviderId::Spotify;
+        assert!(!opens_selected_view(spotify, true));
+        assert!(!opens_selected_view(spotify, false));
+        let tiktok = &mut settings.services[1];
+        tiktok.provider = ProviderId::Tiktok;
+        assert!(!opens_selected_view(tiktok, true));
+        tiktok.web.tiktok_experimental = true;
+        assert!(!opens_selected_view(tiktok, false));
+        assert!(opens_selected_view(tiktok, true));
+        assert!(Startup::default().next(&settings, |_| false).is_none());
+    }
 
     #[test]
     fn provider_observers_are_limited_to_the_enabled_capability_and_configured_origin() {
@@ -1659,6 +1704,9 @@ fn create(app: &AppHandle, service: &ServiceConfig) -> Result<LoadTicket, String
 
 fn provider_observations(service: &ServiceConfig, origin: &url::Origin) -> Option<String> {
     let mut script = String::new();
+    if service.provider == crate::providers::ProviderId::Tiktok && service.web.tiktok_experimental {
+        script.push_str(crate::tiktok::MEDIA_SCRIPT);
+    }
     #[cfg(not(windows))]
     if service.supports_notifications() {
         script.push_str(include_str!("../webkit-notifications.js"));

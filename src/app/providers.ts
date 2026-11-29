@@ -6,6 +6,8 @@ export type ProviderId =
   | "whatsapp"
   | "messenger"
   | "mattermost"
+  | "spotify"
+  | "tiktok"
   | "custom-web";
 export type NamedNotificationColor =
   | "auto"
@@ -34,6 +36,10 @@ export interface ServiceConfig {
   muteAudio?: boolean;
   spellCheck?: boolean;
   loadOnDemand?: boolean;
+  showMiniPlayer?: boolean;
+  controlSpotifyApp?: boolean;
+  tiktokExperimental?: boolean;
+  pauseBackgroundVideo?: boolean;
   backgroundPolicy?: import("./performance").BackgroundPolicy;
   discordIndicator?:
     "direct-messages" | "direct-messages-and-mentions" | "all" | "disabled";
@@ -121,7 +127,30 @@ export const providers = {
     urlLabel: "Server URL",
     defaultUrl: "",
   },
+  spotify: {
+    name: "Spotify",
+    icon: "SP",
+    experimental: true,
+    notifications: false,
+    urlMode: "fixed",
+    urlLabel: "",
+    defaultUrl: "https://open.spotify.com/",
+  },
+  tiktok: {
+    name: "TikTok",
+    icon: "TT",
+    experimental: true,
+    notifications: false,
+    urlMode: "fixed",
+    urlLabel: "",
+    defaultUrl: "https://www.tiktok.com/messages",
+  },
 } as const satisfies Record<ProviderId, ProviderDefinition>;
+
+export function providerCategory(id: ProviderId) {
+  if (id === "spotify" || id === "tiktok") return "media";
+  return id === "custom-web" ? "custom" : "communication";
+}
 
 export function serviceSupportsNotifications(
   service: Pick<ServiceConfig, "id" | "provider" | "url">,

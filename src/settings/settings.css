@@ -1265,3 +1265,9 @@
 #configuration-backup li {
   overflow-wrap: anywhere;
 }
+.provider-category {
+  grid-column: 1 / -1;
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}

@@ -375,6 +375,7 @@ fn invalidate_attention(tracking: &mut Tracking, id: &str) -> bool {
 
 pub fn sync_presentation(app: &AppHandle) {
     let settings = crate::state::current(app);
+    crate::tiktok::sync_visibility(app, &settings);
     let foreground = crate::window::is_foreground(app)
         .then(|| settings.active_service.clone())
         .flatten();

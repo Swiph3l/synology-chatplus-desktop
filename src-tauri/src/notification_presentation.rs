@@ -45,6 +45,8 @@ fn provider_name(provider: ProviderId) -> &'static str {
         ProviderId::Slack => "Slack",
         ProviderId::CustomWeb => "Web",
         ProviderId::Mattermost => "Mattermost",
+        ProviderId::Spotify => "Spotify",
+        ProviderId::Tiktok => "TikTok",
     }
 }
 

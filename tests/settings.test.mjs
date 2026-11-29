@@ -907,8 +907,14 @@ test("fresh onboarding lists the actual registry with truthful support and no pr
     ["synology-chatplus", "synology-chat"],
   );
   assert.deepEqual(
-    cards.map((card) => card.dataset.provider),
-    Object.keys(f.providers),
+    cards.map((card) => card.dataset.provider).sort(),
+    Object.keys(f.providers).sort(),
+  );
+  assert.deepEqual(
+    [...f.document.querySelectorAll(".provider-category")].map(
+      (h) => h.textContent,
+    ),
+    ["Communication", "Media and social", "Custom services"],
   );
   assert.equal(
     f.document.querySelector(".onboarding-provider[aria-pressed=true]"),
