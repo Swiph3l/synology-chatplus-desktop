@@ -268,7 +268,7 @@ test("service rail filters disabled services, routes activation and keeps unread
   );
 });
 
-async function contextFixture() {
+async function contextFixture(mediaInvoke = () => undefined) {
   const { window, document } = parseHTML(
     '<html><body><main id="app"></main><p id="outside">Outside</p></body></html>',
   );
@@ -318,6 +318,7 @@ async function contextFixture() {
         events.get("services-changed")({ payload: settings });
         return settings;
       }
+      return mediaInvoke(command, args);
     },
     nativeListen: async (event, callback) => {
       events.set(event, callback);
@@ -1434,6 +1435,112 @@ test("arrow navigation and connection events leave selection and service nodes i
   assert.match(button.title, /Error/);
   assert.equal(
     f.calls.filter((c) => c.command === "activate_service").length,
+    0,
+  );
+});
+
+test("Spotify stays dormant until configured and hands off only on a user gesture", async () => {
+  const f = await contextFixture();
+  const render = (services, activeService) =>
+    f.events.get("services-changed")({
+      payload: { ...f.settings, services, activeService },
+    });
+  const music = {
+    id: "music",
+    name: "Studio",
+    enabled: true,
+    provider: "spotify",
+  };
+  assert.equal(f.document.querySelector(".spotify-compact"), null);
+  assert.equal(f.events.has("spotify-playback-changed"), false);
+  render([...f.settings.services, music], "music");
+  await f.flush();
+  assert.equal(
+    f.calls.some(
+      (c) =>
+        c.command === "get_spotify_playback" ||
+        c.command.startsWith("open_spotify"),
+    ),
+    false,
+  );
+  assert.equal(
+    f.document.querySelector(".spotify-landing h1").textContent,
+    "Studio",
+  );
+  f.document.querySelector(".spotify-landing button").click();
+  assert.equal(f.calls.at(-1).command, "open_spotify_web_player");
+  assert.equal(f.calls.at(-1).args.id, "music");
+  f.document.querySelector(".spotify-compact").click();
+  assert(f.document.querySelector("main.media-expanded .spotify-panel"));
+  assert.equal(
+    f.document.querySelectorAll(".spotify-transport button:not([hidden])")
+      .length,
+    0,
+  );
+  render([{ ...music, showMiniPlayer: false }], "music");
+  assert.equal(f.document.querySelector(".spotify-compact"), null);
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  assert.ok(f.document.querySelector(".spotify-landing"));
+  render([], null);
+  assert.equal(f.document.querySelector(".spotify-landing"), null);
+});
+
+test("Mini Player routes supported commands to the bound session while a chat is active and drops stale metadata", async () => {
+  const pending = [];
+  const f = await contextFixture((command) => {
+    if (command === "get_spotify_playback")
+      return new Promise((resolve) => pending.push(resolve));
+  });
+  const music = {
+    id: "music",
+    name: "Music",
+    enabled: true,
+    provider: "spotify",
+    controlSpotifyApp: true,
+  };
+  const render = (services) =>
+    f.events.get("services-changed")({
+      payload: { ...f.settings, services, activeService: "first" },
+    });
+  render([...f.settings.services, music]);
+  await f.flush();
+  const sample = {
+    serviceId: "music",
+    sessionId: "session-A",
+    available: true,
+    actions: ["pause"],
+    state: "playing",
+    title: "<b>Example</b>",
+    artists: ["Artist"],
+    positionMs: 61000,
+    durationMs: 120000,
+  };
+  pending.shift()(sample);
+  await f.flush();
+  f.document.querySelector(".spotify-compact").click();
+  const panel = f.document.querySelector(".spotify-panel");
+  assert.equal(panel.querySelector("strong").textContent, "<b>Example</b>");
+  assert.equal(panel.querySelector("strong b"), null);
+  assert.match(panel.textContent, /1:01 \/ 2:00/);
+  const visible = [
+    ...panel.querySelectorAll(".spotify-transport button:not([hidden])"),
+  ];
+  assert.deepEqual(
+    visible.map((b) => b.textContent),
+    ["Pause"],
+  );
+  visible[0].click();
+  const call = f.calls.find((c) => c.command === "control_spotify_playback");
+  assert.deepEqual(
+    { ...call.args },
+    { serviceId: "music", sessionId: "session-A", action: "pause" },
+  );
+  render([...f.settings.services, { ...music, controlSpotifyApp: false }]);
+  pending.shift()(sample);
+  await f.flush();
+  assert.doesNotMatch(panel.textContent, /Example|1:01/);
+  assert.equal(
+    panel.querySelectorAll(".spotify-transport button:not([hidden])").length,
     0,
   );
 });

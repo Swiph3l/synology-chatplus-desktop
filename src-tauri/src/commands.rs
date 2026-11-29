@@ -805,6 +805,28 @@ pub async fn open_spotify_app(
 }
 
 #[tauri::command]
+pub async fn get_spotify_playback(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    service_id: String,
+) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
+    local_view(&window, &["main"])?;
+    crate::spotify_controls::get(&app, &service_id).await
+}
+
+#[tauri::command]
+pub async fn control_spotify_playback(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    service_id: String,
+    session_id: String,
+    action: crate::spotify_controls::PlaybackAction,
+) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
+    local_view(&window, &["main"])?;
+    crate::spotify_controls::control(&app, &service_id, &session_id, action).await
+}
+
+#[tauri::command]
 pub fn get_providers(
     window: tauri::Webview,
 ) -> Result<Vec<crate::providers::ProviderDefinition>, String> {

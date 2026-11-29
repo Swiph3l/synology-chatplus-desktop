@@ -7,6 +7,8 @@ import { providerIcon, railIcon } from "./rail-icons";
 import { setLanguage, t } from "../i18n";
 import { updates, type UpdateSnapshot } from "../app/updates";
 import { createFooter } from "./footer";
+import { mountSpotifyPlayer } from "./spotify-player";
+import { renderTikTokLanding } from "./tiktok-landing";
 import {
   acceptUnreadSnapshot,
   type ServiceUnreadState,
@@ -126,6 +128,7 @@ export async function renderServices() {
   const footer = createFooter(version ?? "");
   footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
   app.append(footer.element);
+  let spotify: ReturnType<typeof mountSpotifyPlayer> | undefined;
   let reorder: ReturnType<typeof bindRailReorder> | undefined;
   let reorderSaving = false;
   let deferredRender = false;
@@ -141,6 +144,17 @@ export async function renderServices() {
   };
   remember(settings.activeService);
   const connections = new Map<string, Connection>();
+  const updateTikTok = () => {
+    const active = settings.services.find(
+      (s) => s.id === settings.activeService,
+    );
+    const state = active && connections.get(active.id);
+    renderTikTokLanding(
+      app,
+      state && state !== "error" ? undefined : active,
+      footer.report,
+    );
+  };
   const sidebar = () => settings.sidebar ?? defaultSidebar;
   let pane: ReturnType<typeof quickSwitch> | undefined;
   let paneKey = "";
@@ -372,7 +386,9 @@ export async function renderServices() {
         if (provider.notifications)
           button.title += ` · ${t(muted ? "services.notificationsOff" : "services.notificationsOn")}`;
         const connection = t(
-          connectionLabels[connections.get(service.id) ?? "unknown"],
+          service.provider === "spotify"
+            ? "media.external"
+            : connectionLabels[connections.get(service.id) ?? "unknown"],
         );
         if (entry.pinned) button.title += ` · ${t("sidebar.pinned")}`;
         button.dataset.serviceTitle = button.title;
@@ -557,7 +573,15 @@ export async function renderServices() {
     const previous = app.querySelector(".service-rail");
     if (previous) previous.replaceWith(rail);
     else app.prepend(rail);
-    app.querySelector(".workspace-empty")?.remove();
+    if (
+      !spotify &&
+      settings.services.some((s) => s.enabled && s.provider === "spotify")
+    ) {
+      spotify = mountSpotifyPlayer(app, footer.element, footer.report);
+    }
+    spotify?.update(settings.services, settings.activeService);
+    updateTikTok();
+    app.querySelector(".workspace-empty:not(.tiktok-landing)")?.remove();
     if (!settings.services.length) {
       const empty = document.createElement("section");
       empty.className = "workspace-empty";
@@ -622,6 +646,7 @@ export async function renderServices() {
     )
       return;
     connections.set(id, value);
+    if (settings.activeService === id) updateTikTok();
     const button = [
       ...app.querySelectorAll<HTMLButtonElement>(
         ".rail-services button[data-service]",

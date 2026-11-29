@@ -29,6 +29,7 @@ mod services;
 mod shell;
 mod sidebar;
 mod single_instance;
+mod spotify_controls;
 mod spotify_handoff;
 #[cfg(windows)]
 mod startup_guard;
@@ -131,6 +132,8 @@ fn main() {
             commands::open_spotify_web_player,
             commands::spotify_app_available,
             commands::open_spotify_app,
+            commands::get_spotify_playback,
+            commands::control_spotify_playback,
             commands::get_validation_fixture_service_ids,
             commands::get_notification_permission,
             commands::get_notification_center,
@@ -192,6 +195,7 @@ fn main() {
             app.manage(authentication_diagnostics::History::default());
             app.manage(services::Lifecycle::default());
             app.manage(performance::Engine::default());
+            app.manage(spotify_controls::Monitor::default());
             app.manage(service_layout::Layout::with_rail(
                 state::current(app.handle()).sidebar.initial_width(),
             ));
@@ -207,6 +211,7 @@ fn main() {
             desktop_notifications::icons(app.handle());
             menu::create(app.handle())?;
             tray::create(app.handle())?;
+            spotify_controls::settings_changed(app.handle());
             // Configured Windows startup always owns Main, even when Settings is requested.
             // Only a fresh profile keeps the provider picker until Skip/Continue.
             // A later EXE launch restores that existing Main without creating views.
