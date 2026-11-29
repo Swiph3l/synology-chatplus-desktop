@@ -55,4 +55,8 @@ export interface ProviderUnreadAdapter {
     incomingSequence?: number,
   ): void;
   readAllStep?(operation: string): import("./discord-read").InboxReadStatus;
+  currentChannelReadStep?(
+    operation: string,
+    begin: boolean,
+  ): "waiting" | "submitted" | "unavailable";
 }

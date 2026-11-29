@@ -1,7 +1,7 @@
 import type { ProviderUnreadAdapter } from "./types";
 
 export interface ProviderReadCapabilities {
-  current: "local" | "unsupported";
+  current: "local" | "provider" | "unsupported";
   all: "local" | "provider" | "unsupported";
 }
 
@@ -12,7 +12,12 @@ export function readCapabilities(
   source: ProviderUnreadAdapter["source"],
 ): ProviderReadCapabilities {
   return {
-    current: source === "discord-dom" ? "local" : "unsupported",
+    current:
+      source === "mattermost-dom"
+        ? "provider"
+        : source === "discord-dom"
+          ? "local"
+          : "unsupported",
     all:
       source === "discord-dom"
         ? "provider"

@@ -210,7 +210,10 @@ impl ServiceAction {
                 Self::ClearIndicator | Self::AddInstance => {
                     service.provider == crate::providers::ProviderId::Discord
                 }
-                Self::MarkCurrentRead => crate::provider_read::capabilities(service).current_local,
+                Self::MarkCurrentRead => {
+                    let read = crate::provider_read::capabilities(service);
+                    read.current_local || read.current_provider
+                }
                 Self::MarkAllRead => {
                     let read = crate::provider_read::capabilities(service);
                     read.all_local || read.all_provider
@@ -312,7 +315,7 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
                 crate::services::activate(app, id)
             }
         }
-        ServiceAction::MarkCurrentRead => crate::provider_read::mark_current_local(app, id),
+        ServiceAction::MarkCurrentRead => crate::provider_read::mark_current(app, id),
         ServiceAction::MarkAllRead => crate::provider_read::mark_all(app, id),
         ServiceAction::AllowProviderNotifications => {
             let permission_app = app.clone();
@@ -411,7 +414,14 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
                 ServiceAction::ClearIndicator => crate::i18n::t(app, "rail.clearActivity"),
                 ServiceAction::ReloadService => crate::i18n::t(app, "rail.reloadService"),
                 ServiceAction::AddInstance => crate::i18n::t(app, "rail.addInstance"),
-                ServiceAction::MarkCurrentRead => crate::i18n::t(app, "rail.markCurrentReadLocal"),
+                ServiceAction::MarkCurrentRead => crate::i18n::t(
+                    app,
+                    if crate::provider_read::capabilities(&service).current_provider {
+                        "rail.markCurrentChannelRead"
+                    } else {
+                        "rail.markCurrentReadLocal"
+                    },
+                ),
                 ServiceAction::MarkAllRead => {
                     crate::i18n::t(app, crate::provider_read::all_label(&service))
                 }
@@ -1103,7 +1113,7 @@ mod tests {
                 Some((action, "mattermost-private"))
             );
         }
-        let mut advanced = vec![ServiceAction::ReloadService];
+        let mut advanced = vec![ServiceAction::ReloadService, ServiceAction::MarkCurrentRead];
         if cfg!(windows) {
             advanced.push(ServiceAction::AllowProviderNotifications);
         }
@@ -1119,7 +1129,7 @@ mod tests {
                 ServiceMenuEntry::Action(ServiceAction::Remove)
             ]
         );
-        assert!(!visible_actions(&clicked).contains(&ServiceAction::MarkCurrentRead));
+        assert!(visible_actions(&clicked).contains(&ServiceAction::MarkCurrentRead));
         assert!(visible_actions(&clicked).contains(&ServiceAction::MarkAllRead));
         assert_eq!(
             crate::provider_read::all_label(&clicked),

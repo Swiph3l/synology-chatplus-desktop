@@ -731,6 +731,32 @@ test("Discord initialization before body discovers the later application surface
   stop();
 });
 
+test("offline retained Discord panes cannot certify a read, suppress a toast or submit an Inbox operation", () => {
+  const f = fixture();
+  f.view.navigator = { onLine: true };
+  let changes = 0;
+  const stop = f.adapter.observe(() => {
+    changes++;
+  });
+  assert.equal(f.adapter.providerAllUnreadZero(), true);
+  f.view.navigator.onLine = false;
+  const before = changes;
+  f.view.dispatchEvent(new Event("offline"));
+  assert.ok(changes > before);
+  assert.equal(f.adapter.snapshot().hasUnread, null);
+  assert.equal(f.adapter.providerAllUnreadZero(), false);
+  assert.equal(f.adapter.readContext(), null);
+  assert.equal(f.adapter.isViewingNotification({ tag: message }), false);
+  assert.equal(f.adapter.readAllStep("1"), "unavailable");
+  f.view.navigator.onLine = true;
+  f.view.dispatchEvent(new Event("online"));
+  assert.equal(f.adapter.snapshot().hasUnread, false);
+  stop();
+  const after = changes;
+  f.view.dispatchEvent(new Event("offline"));
+  assert.equal(changes, after);
+});
+
 test("extended activity distinguishes complete guild mentions from message counts and caps", () => {
   const snapshot = (rows) => {
     const f = fixture({ rows });

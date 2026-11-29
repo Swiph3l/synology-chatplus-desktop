@@ -8,11 +8,21 @@ const marker =
 const muted =
   ':is([aria-label="Muted" i], [aria-label="Notifications muted" i])';
 const inactive = '[hidden], [inert], [aria-hidden="true"], [aria-busy="true"]';
+const facebookOrigin = "https://www.facebook.com";
+const shortThread = /^\/t\/[0-9]{1,32}\/?$/;
+const wakeEvents = [
+  "DOMContentLoaded",
+  "online",
+  "offline",
+  "pageshow",
+  "popstate",
+  "focus",
+];
 
 // Keep account, search, login and media controls. Facebook reuses its banner
 // in the media viewer, so never style a banner while a dialog is open.
 const focusStyle = `
-body:has([role="navigation"] [role="grid"] [data-testid="mwthreadlist-item"]):not(:has([role="dialog"])) [role="banner"] [role="navigation"]
+body:has([role="navigation"] [role="grid"] [data-testid="mwthreadlist-item"]):not(:has([role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog[open])) [role="banner"] [role="navigation"]
   a:is([href="/watch/"], [href="/marketplace/"], [href="/gaming/"], [href="/groups/"]) {
   display: none !important;
 }`;
@@ -20,10 +30,72 @@ body:has([role="navigation"] [role="grid"] [data-testid="mwthreadlist-item"]):no
 function messagesPage(document: Document): boolean {
   const location = document.defaultView?.location;
   return (
-    location?.origin === "https://www.facebook.com" &&
+    location?.origin === facebookOrigin &&
     (location.pathname === "/messages" ||
-      location.pathname.startsWith("/messages/"))
+      location.pathname.startsWith("/messages/") ||
+      shortThread.test(location.pathname))
   );
+}
+
+function threadLink(link: Element | null): boolean {
+  const href = link?.getAttribute("href");
+  if (
+    !href ||
+    href.length > 2048 ||
+    !(href.startsWith("/") || href.startsWith(facebookOrigin + "/"))
+  )
+    return false;
+  try {
+    const url = new URL(href, facebookOrigin);
+    return (
+      url.origin === facebookOrigin &&
+      !url.username &&
+      !url.password &&
+      (shortThread.test(url.pathname) ||
+        /^\/messages\/(?:(?:e2ee|requests|marketplace)\/)?t\/[0-9]{1,32}\/?$/.test(
+          url.pathname,
+        ))
+    );
+  } catch {
+    return false;
+  }
+}
+
+// Older WebKit has no Navigation API, and pushState/replaceState do not
+// dispatch popstate. Forward calls to the browser unchanged and observe only
+// successful pathname changes. Preserve any later provider-installed wrapper.
+function observeRoutes(
+  view: Window & { navigation?: EventTarget },
+  refresh: () => void,
+): () => void {
+  if (view.navigation) {
+    view.navigation.addEventListener("currententrychange", refresh);
+    return () =>
+      view.navigation?.removeEventListener("currententrychange", refresh);
+  }
+  const history = view.history;
+  const restore: Array<() => void> = [];
+  if (history && view.location.origin === facebookOrigin) {
+    for (const key of ["pushState", "replaceState"] as const) {
+      const original = history[key];
+      const previous = Object.getOwnPropertyDescriptor(history, key);
+      function forward(
+        this: History,
+        ...args: Parameters<History[typeof key]>
+      ) {
+        const path = view.location.pathname;
+        original.apply(this, args);
+        if (view.location.pathname !== path) queueMicrotask(refresh);
+      }
+      if (Reflect.set(history, key, forward))
+        restore.push(() => {
+          if (history[key] !== forward) return;
+          if (previous) Object.defineProperty(history, key, previous);
+          else Reflect.deleteProperty(history, key);
+        });
+    }
+  }
+  return () => restore.forEach((remove) => remove());
 }
 
 function markedThread(document: Document, grid: Element): boolean {
@@ -41,18 +113,38 @@ function markedThread(document: Document, grid: Element): boolean {
       row.querySelector(muted)
     )
       continue;
-    const link = row.matches("a[href]")
-      ? row
-      : row.querySelector('a[href^="/messages/"]');
-    if (
-      /^\/messages\/(?:e2ee\/)?t\/[0-9]{1,32}\/?$/.test(
-        link?.getAttribute("href") ?? "",
-      ) &&
-      visibleElement(document, badge)
-    )
-      return true;
+    const link = row.closest("a[href]") ?? row.querySelector('a[href*="/t/"]');
+    if (threadLink(link) && visibleElement(document, badge)) return true;
   }
   return false;
+}
+
+function branchMatches(node: Node, selector: string): boolean {
+  if (node.nodeType !== 1) return false;
+  const element = node as Element;
+  return (
+    element.matches(selector) ||
+    (element.childElementCount > 0 && element.querySelector(selector) !== null)
+  );
+}
+
+function badgeChanged(record: MutationRecord): boolean {
+  const target = record.target as Element;
+  if (record.type === "attributes") {
+    // These identities can disappear in the same mutation batch.
+    if (
+      ["aria-label", "role", "data-testid"].includes(record.attributeName ?? "")
+    )
+      return true;
+    if (branchMatches(target, marker)) return true;
+  } else {
+    const children = [...record.addedNodes, ...record.removedNodes];
+    if (!children.some((node) => node.nodeType === 1)) return false;
+    if (children.some((node) => branchMatches(node, marker))) return true;
+  }
+  // A sibling link, mute icon or wrapper can change the interpretation of a
+  // badge. A preview update in an unrelated row needs no full-grid scan.
+  return !!target.closest(thread)?.querySelector(marker);
 }
 
 export function createMessengerAdapter(
@@ -63,7 +155,9 @@ export function createMessengerAdapter(
     tracksNotificationArrivals: false,
     snapshot() {
       const grid =
-        messagesPage(document) && document.querySelector(gridSelector);
+        document.defaultView?.navigator?.onLine !== false &&
+        messagesPage(document) &&
+        document.querySelector(gridSelector);
       return {
         hasUnread: grid && markedThread(document, grid) ? true : null,
         count: null,
@@ -79,14 +173,16 @@ export function createMessengerAdapter(
     observe(changed) {
       const view = document.defaultView as
         (Window & typeof globalThis & { navigation?: EventTarget }) | null;
-      if (!view?.MutationObserver) return () => {};
+      if (!view?.MutationObserver || view.location?.origin !== facebookOrigin)
+        return () => {};
       let disposed = false;
       let grid: Element | null = null;
       let onInbox: boolean | undefined;
       let style: HTMLStyleElement | undefined;
       const refresh = () => {
         if (disposed) return;
-        const active = messagesPage(document);
+        const active =
+          messagesPage(document) && view.navigator?.onLine !== false;
         const next = active ? document.querySelector(gridSelector) : null;
         if (next !== grid || active !== onInbox) {
           observer.disconnect();
@@ -138,7 +234,11 @@ export function createMessengerAdapter(
               });
           } else if (active) {
             // The provider injects the navigation grid after initial page load.
-            observer.observe(document, { childList: true, subtree: true });
+            observer.observe(document, {
+              childList: true,
+              subtree: true,
+              attributeFilter: ["role"],
+            });
           }
         }
         changed();
@@ -146,27 +246,42 @@ export function createMessengerAdapter(
       const observer = new view.MutationObserver((records) => {
         if (disposed) return;
         if (
+          !grid &&
+          !records.some((record) => {
+            if (record.type === "attributes") {
+              const target = record.target as Element;
+              return (
+                target.matches(gridSelector) ||
+                (target.getAttribute("role") === "navigation" &&
+                  !!target.querySelector('[role="grid"]'))
+              );
+            }
+            return [...record.addedNodes].some((node) =>
+              branchMatches(node, gridSelector),
+            );
+          })
+        )
+          return;
+        if (
           grid?.isConnected &&
           grid.matches(gridSelector) &&
           messagesPage(document) &&
           records.every((record) => grid!.contains(record.target))
         ) {
-          changed();
+          if (records.some(badgeChanged)) changed();
         } else {
           refresh();
         }
       });
-      for (const name of ["online", "pageshow", "popstate", "focus"])
-        view.addEventListener(name, refresh);
-      view.navigation?.addEventListener("currententrychange", refresh);
+      for (const name of wakeEvents) view.addEventListener(name, refresh);
+      const stopRoutes = observeRoutes(view, refresh);
       refresh();
       return () => {
         disposed = true;
         observer.disconnect();
         style?.remove();
-        for (const name of ["online", "pageshow", "popstate", "focus"])
-          view.removeEventListener(name, refresh);
-        view.navigation?.removeEventListener("currententrychange", refresh);
+        for (const name of wakeEvents) view.removeEventListener(name, refresh);
+        stopRoutes();
       };
     },
   };

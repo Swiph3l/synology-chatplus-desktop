@@ -7,31 +7,42 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub current_local: bool,
+    pub current_provider: bool,
     pub all_local: bool,
     pub all_provider: bool,
 }
 
 pub fn capabilities(service: &ServiceConfig) -> Capabilities {
+    capabilities_for(service.provider, service.enabled, service.supports_unread())
+}
+
+pub(crate) fn capabilities_for(
+    provider: crate::providers::ProviderId,
+    enabled: bool,
+    unread: bool,
+) -> Capabilities {
     // Swiph3l: Unread reporting does not establish safe acknowledgement semantics;
     // experimental adapters must not inherit read actions from their badge capability.
-    let supported = service.enabled
-        && service.supports_unread()
+    let supported = enabled
+        && unread
         && matches!(
-            service.provider,
+            provider,
             crate::providers::ProviderId::SynologyChatplus
                 | crate::providers::ProviderId::SynologyChat
                 | crate::providers::ProviderId::Discord
         );
     Capabilities {
-        current_local: supported && service.provider == crate::providers::ProviderId::Discord,
+        current_local: supported && provider == crate::providers::ProviderId::Discord,
+        current_provider: enabled && provider == crate::providers::ProviderId::Mattermost && unread,
         // Swiph3l: Explicit local all-read clears ChatPlus evidence without a
         // provider read claim; native-arrival providers need no DOM read adapter.
-        all_local: service.enabled
+        all_local: enabled
             && matches!(
-                service.provider,
+                provider,
                 crate::providers::ProviderId::SynologyChatplus
                     | crate::providers::ProviderId::SynologyChat
                     | crate::providers::ProviderId::Discord
@@ -39,7 +50,7 @@ pub fn capabilities(service: &ServiceConfig) -> Capabilities {
                     | crate::providers::ProviderId::Messenger
                     | crate::providers::ProviderId::Mattermost
             ),
-        all_provider: supported && service.provider == crate::providers::ProviderId::Discord,
+        all_provider: supported && provider == crate::providers::ProviderId::Discord,
     }
 }
 
@@ -51,14 +62,15 @@ pub fn all_label(service: &ServiceConfig) -> &'static str {
     }
 }
 
-pub fn mark_current_local(app: &AppHandle, id: &str) -> Result<(), String> {
+pub fn mark_current(app: &AppHandle, id: &str) -> Result<(), String> {
     let settings = state::current(app);
     let service = settings
         .services
         .iter()
         .find(|s| s.id == id && s.enabled)
         .ok_or("Choose an enabled configured service.")?;
-    if !capabilities(service).current_local
+    let capability = capabilities(service);
+    if !(capability.current_local || capability.current_provider)
         || settings.active_service.as_deref() != Some(id)
         || !crate::window::is_foreground(app)
     {
@@ -68,6 +80,29 @@ pub fn mark_current_local(app: &AppHandle, id: &str) -> Result<(), String> {
         .get_webview(&crate::services::label(id))
         .ok_or("Service unavailable.")?;
     let app_handle = app.clone();
+    if capability.current_provider {
+        let route = view
+            .url()
+            .map_err(|_| crate::i18n::t(app, "rail.readUnsupported"))?;
+        if !crate::navigation::provider_document(service, &route) {
+            return Err(crate::i18n::t(app, "rail.readUnsupported"));
+        }
+        let service = service.clone();
+        let guard =
+            ReadAllGuard::begin(id).ok_or_else(|| crate::i18n::t(app, "rail.readUnsupported"))?;
+        tauri::async_runtime::spawn(async move {
+            let _guard = guard;
+            if run_provider_action(&app_handle, &service, Some(&route)).await
+                != InboxResult::Submitted
+            {
+                crate::shell::report(
+                    &app_handle,
+                    crate::i18n::t(&app_handle, "rail.readUnsupported"),
+                );
+            }
+        });
+        return Ok(());
+    }
     view.eval_with_callback(
         "window.__chatplusMarkCurrentRead?.() === true",
         move |result| {
@@ -117,7 +152,7 @@ pub fn mark_all(app: &AppHandle, id: &str) -> Result<(), String> {
         };
         tauri::async_runtime::spawn(async move {
             let _guard = guard;
-            match run_inbox(&app, &service).await {
+            match run_provider_action(&app, &service, None).await {
                 InboxResult::Submitted => {
                     if current_inbox(&state::current(&app), &service)
                         && crate::unread::complete_discord_inbox_read(&app, baseline)
@@ -175,11 +210,24 @@ fn current_inbox(settings: &state::Settings, service: &ServiceConfig) -> bool {
             .iter()
             .any(|current| current == service && capabilities(current).all_provider)
 }
-async fn run_inbox(app: &AppHandle, service: &ServiceConfig) -> InboxResult {
+async fn run_provider_action(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    channel_route: Option<&url::Url>,
+) -> InboxResult {
     let operation = OPERATION.fetch_add(1, Ordering::Relaxed).to_string();
     let deadline = Instant::now() + Duration::from_secs(6);
+    let mut begin = true;
     while Instant::now() < deadline {
-        if !current_inbox(&state::current(app), service) || !crate::window::is_foreground(app) {
+        let settings = state::current(app);
+        let selected = if channel_route.is_some() {
+            capabilities(service).current_provider
+                && settings.active_service.as_deref() == Some(service.id.as_str())
+                && settings.services.contains(service)
+        } else {
+            current_inbox(&settings, service)
+        };
+        if !selected || !crate::window::is_foreground(app) {
             return InboxResult::Unavailable;
         }
         let Some(view) = app.get_webview(&crate::services::label(&service.id)) else {
@@ -190,7 +238,16 @@ async fn run_inbox(app: &AppHandle, service: &ServiceConfig) -> InboxResult {
             .unwrap_or_default()
             .as_millis()
             + 700;
-        let script = format!("Date.now() <= {expires} ? (window.__chatplusReadAllStep?.('{operation}') ?? 'waiting') : 'unavailable'");
+        let script = if let Some(route) = channel_route {
+            if view.url().ok().as_ref() != Some(route) {
+                return InboxResult::Unavailable;
+            }
+            let route = serde_json::json!(route.as_str());
+            format!("Date.now() <= {expires} && location.href === {route} ? (window.__chatplusCurrentChannelReadStep?.('{operation}',{begin}) ?? 'unavailable') : 'unavailable'")
+        } else {
+            format!("Date.now() <= {expires} ? (window.__chatplusReadAllStep?.('{operation}') ?? 'waiting') : 'unavailable'")
+        };
+        begin = false;
         // Swiph3l: No lock is held while WebView2 schedules its callback. Missing
         // or wedged renderers time out; no timer itself constitutes read evidence.
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -297,6 +354,7 @@ mod tests {
                 capabilities(&service),
                 Capabilities {
                     current_local: false,
+                    current_provider: provider == ProviderId::Mattermost,
                     all_local: true,
                     all_provider: false,
                 }
@@ -309,6 +367,7 @@ mod tests {
                 capabilities(&service),
                 Capabilities {
                     current_local: false,
+                    current_provider: false,
                     all_local: false,
                     all_provider: false,
                 }
@@ -342,6 +401,7 @@ mod tests {
                 capabilities(&service),
                 Capabilities {
                     current_local: provider == ProviderId::Discord,
+                    current_provider: provider == ProviderId::Mattermost,
                     all_local: provider != ProviderId::Slack,
                     all_provider: provider == ProviderId::Discord,
                 }
@@ -351,6 +411,7 @@ mod tests {
                 capabilities(&service),
                 Capabilities {
                     current_local: false,
+                    current_provider: false,
                     all_local: false,
                     all_provider: false
                 }

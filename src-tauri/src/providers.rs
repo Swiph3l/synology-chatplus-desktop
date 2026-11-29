@@ -24,75 +24,102 @@ pub struct ProviderDefinition {
     pub unread: bool,
     pub notifications: bool,
     pub theme: bool,
+    pub integration: IntegrationCapabilities,
 }
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IntegrationCapabilities {
+    binary_unread_source: Option<&'static str>,
+    exact_count_scope: Option<&'static str>,
+    confirmed_remote_read: Option<&'static str>,
+    pub read_actions: crate::provider_read::Capabilities,
+    notification_click: Option<&'static str>,
+    provider_toast_withdrawal: bool,
+    notification_center_dismissal: Option<&'static str>,
+    background_updates: Option<&'static str>,
+    media: MediaCapabilities,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MediaCapabilities {
+    file_and_clipboard_input: &'static str,
+    capture_permission: &'static str,
+    voice_video_calls: &'static str,
+}
+
 impl ProviderId {
     pub fn definition(self) -> ProviderDefinition {
-        match self {
-            Self::SynologyChatplus => ProviderDefinition {
-                display_name: "ChatPlus",
-                icon: "CP",
-                experimental: false,
-                unread: true,
-                notifications: true,
-                theme: true,
-            },
-            Self::SynologyChat => ProviderDefinition {
-                display_name: "Synology Chat",
-                icon: "SC",
-                experimental: false,
-                unread: true,
-                notifications: true,
-                theme: false,
-            },
-            Self::CustomWeb => ProviderDefinition {
-                display_name: "Custom web app",
-                icon: "Web",
-                experimental: true,
-                unread: false,
-                notifications: true,
-                theme: false,
-            },
-            Self::Slack => ProviderDefinition {
-                display_name: "Slack",
-                icon: "S",
-                experimental: true,
-                unread: false,
-                notifications: false,
-                theme: false,
-            },
-            Self::Discord => ProviderDefinition {
-                display_name: "Discord",
-                icon: "D",
-                experimental: true,
-                unread: true,
-                notifications: true,
-                theme: false,
-            },
-            Self::Whatsapp => ProviderDefinition {
-                display_name: "WhatsApp",
-                icon: "WA",
-                experimental: true,
-                unread: true,
-                notifications: true,
-                theme: false,
-            },
-            Self::Messenger => ProviderDefinition {
-                display_name: "Messenger",
-                icon: "ME",
-                experimental: true,
-                unread: true,
-                notifications: true,
-                theme: false,
-            },
-            Self::Mattermost => ProviderDefinition {
-                display_name: "Mattermost",
-                icon: "M",
-                experimental: true,
-                // Swiph3l: Read evidence uses the dedicated adapter and public
-                // server metadata; notification tags alone are not read proof.
-                unread: true,
-                notifications: true,
-                theme: false,
+        use ProviderId::*;
+        let (display_name, icon, binary_unread_source) = match self {
+            SynologyChatplus => ("ChatPlus", "CP", Some("navigation-and-browser-arrivals")),
+            SynologyChat => (
+                "Synology Chat",
+                "SC",
+                Some("navigation-and-browser-arrivals"),
+            ),
+            Discord => (
+                "Discord",
+                "D",
+                Some("direct-messages-and-optional-guild-activity"),
+            ),
+            Whatsapp => ("WhatsApp", "WA", Some("notification-attention")),
+            Messenger => (
+                "Messenger",
+                "ME",
+                Some("inbox-markers-and-browser-arrivals"),
+            ),
+            Mattermost => ("Mattermost", "M", Some("sidebar-and-browser-arrivals")),
+            Slack => ("Slack", "S", None),
+            CustomWeb => ("Custom web app", "Web", None),
+        };
+        let unread = binary_unread_source.is_some();
+        let notifications = unread || self == CustomWeb;
+        let notification_click = if !notifications {
+            None
+        } else if cfg!(windows) {
+            Some("originating-account-and-retained-browser-callback")
+        } else if cfg!(target_os = "linux") {
+            Some("originating-account-and-retained-callback-on-desktop-tap")
+        } else {
+            None
+        };
+        ProviderDefinition {
+            display_name,
+            icon,
+            experimental: !matches!(self, SynologyChatplus | SynologyChat),
+            unread,
+            notifications,
+            theme: self == SynologyChatplus,
+            integration: IntegrationCapabilities {
+                binary_unread_source,
+                exact_count_scope: match self {
+                    Whatsapp => Some("notification-attention"),
+                    Discord => Some("complete-guild-mentions-in-extended-modes"),
+                    _ => None,
+                },
+                confirmed_remote_read: (self == Mattermost)
+                    .then_some("server-zero-on-supported-deployments"),
+                read_actions: crate::provider_read::capabilities_for(self, true, unread),
+                notification_click,
+                provider_toast_withdrawal: notifications && cfg!(windows),
+                notification_center_dismissal: notifications.then_some("local-only"),
+                background_updates: (notifications || unread)
+                    .then_some("requires-loaded-provider-view"),
+                media: MediaCapabilities {
+                    file_and_clipboard_input: "provider-webview-dependent",
+                    capture_permission: if cfg!(target_os = "linux") {
+                        "webkitgtk-runtime-policy"
+                    } else {
+                        "runtime-and-os-consent"
+                    },
+                    voice_video_calls: if cfg!(target_os = "linux") && self == Whatsapp {
+                        "unsupported"
+                    } else {
+                        "unverified"
+                    },
+                },
             },
         }
     }
@@ -406,6 +433,40 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_distinguishes_scoped_numbers_read_actions_and_platform_support() {
+        let value = |provider: ProviderId| serde_json::to_value(provider.definition()).unwrap();
+        let whatsapp = value(ProviderId::Whatsapp);
+        assert_eq!(whatsapp["unread"], true);
+        let details = &whatsapp["integration"];
+        assert_eq!(details["exactCountScope"], "notification-attention");
+        assert_eq!(details["readActions"]["allLocal"], true);
+        assert_eq!(details["readActions"]["allProvider"], false);
+        assert!(details["confirmedRemoteRead"].is_null());
+        assert_eq!(details["notificationCenterDismissal"], "local-only");
+        assert_eq!(details["providerToastWithdrawal"], cfg!(windows));
+        assert_eq!(
+            details["notificationClick"].is_string(),
+            cfg!(any(windows, target_os = "linux"))
+        );
+        assert_eq!(
+            details["media"]["voiceVideoCalls"],
+            if cfg!(target_os = "linux") {
+                "unsupported"
+            } else {
+                "unverified"
+            }
+        );
+        let mattermost = value(ProviderId::Mattermost);
+        assert!(mattermost["integration"]["exactCountScope"].is_null());
+        assert_eq!(
+            mattermost["integration"]["readActions"]["currentProvider"],
+            true
+        );
+        assert!(value(ProviderId::CustomWeb)["integration"]["binaryUnreadSource"].is_null());
+        assert!(value(ProviderId::Slack)["integration"]["backgroundUpdates"].is_null());
+    }
     #[test]
     fn bare_nas_addresses_launch_the_selected_synology_package() {
         for (provider, application) in [

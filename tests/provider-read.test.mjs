@@ -34,12 +34,15 @@ test("read capabilities distinguish scoped local acknowledgement from unsupporte
     "synology-chat-dom",
     "whatsapp-dom",
     "messenger-dom",
-    "mattermost-dom",
   ])
     assert.deepEqual(readCapabilities(source), {
       current: "unsupported",
       all: "local",
     });
+  assert.deepEqual(readCapabilities("mattermost-dom"), {
+    current: "provider",
+    all: "local",
+  });
 });
 
 test("explicit current read retains unknown and unrelated arrivals and requires a stable mapped pane", () => {

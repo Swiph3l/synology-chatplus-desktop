@@ -533,6 +533,7 @@
   "settings.savedWarning": "Zmiany zapisano, ale aplikacja nie mogła ich w pełni zastosować. {message}",
   "services.whatsappExperimental": "Integracja z WhatsApp Web jest eksperymentalna.",
   "rail.markCurrentReadLocal": "Oznacz jako przeczytane (lokalnie)",
+  "rail.markCurrentChannelRead": "Oznacz bieżący kanał jako przeczytany w Mattermost",
   "rail.markAllReadLocal": "Oznacz wszystko jako przeczytane (lokalnie)",
   "rail.readUnsupported": "Oznaczanie jako przeczytane jest niedostępne",
   "services.whatsappReadUnsupported": "Oznaczanie jako przeczytane w WhatsApp będzie dostępne po zweryfikowaniu bezpiecznej interakcji z interfejsem WWW.",

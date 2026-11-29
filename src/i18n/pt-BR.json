@@ -533,6 +533,7 @@
   "settings.savedWarning": "Suas alterações foram salvas, mas o aplicativo não conseguiu aplicá-las por completo. {message}",
   "services.whatsappExperimental": "A integração com o WhatsApp Web é experimental.",
   "rail.markCurrentReadLocal": "Marcar como lida (local)",
+  "rail.markCurrentChannelRead": "Marcar o canal atual como lido no Mattermost",
   "rail.markAllReadLocal": "Marcar todas como lidas (local)",
   "rail.readUnsupported": "Ação de leitura indisponível",
   "services.whatsappReadUnsupported": "As ações de leitura do WhatsApp não estão disponíveis até que uma interação segura com a interface da Web seja verificada.",

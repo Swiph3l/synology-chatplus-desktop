@@ -606,6 +606,7 @@
   "updates.status.versionMismatch": "リリースタグ、マニフェストのバージョン、またはパッケージの識別情報が一致しません。何もインストールされていません。",
   "services.whatsappExperimental": "WhatsApp Web との連携は試験的な機能です。",
   "rail.markCurrentReadLocal": "既読にする（ローカル）",
+  "rail.markCurrentChannelRead": "Mattermost で現在のチャンネルを既読にする",
   "rail.markAllReadLocal": "すべて既読にする（ローカル）",
   "rail.readUnsupported": "既読操作は利用できません",
   "services.whatsappReadUnsupported": "WhatsApp の既読操作は、安全な Web 画面操作が確認されるまで利用できません。",

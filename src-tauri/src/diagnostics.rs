@@ -679,6 +679,17 @@ fn notification_from_settings(
     })
 }
 
+fn selected_capabilities(service: &crate::providers::ServiceConfig) -> serde_json::Value {
+    let mut definition = service.provider.definition();
+    definition.integration.read_actions = crate::provider_read::capabilities(service);
+    serde_json::json!({
+        "unread": definition.unread,
+        "notifications": definition.notifications,
+        "theme": definition.theme,
+        "integration": definition.integration,
+    })
+}
+
 fn selected_provider_summary(
     app: &tauri::AppHandle,
     service: &crate::providers::ServiceConfig,
@@ -710,14 +721,9 @@ fn selected_provider_summary(
             _ => None,
         })
         .unwrap_or("unknown");
-    let definition = service.provider.definition();
     serde_json::json!({
-        "provider": definition.display_name,
-        "capabilities": {
-            "unread": definition.unread,
-            "notifications": definition.notifications,
-            "theme": definition.theme
-        },
+        "provider": service.provider.definition().display_name,
+        "capabilities": selected_capabilities(service),
         "load": load,
         "lastUnreadSource": source.unwrap_or("unknown"),
         "providerObserverEvidence": if observed { "observed" } else { "unknown" },
