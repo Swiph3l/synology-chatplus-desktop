@@ -203,6 +203,7 @@ impl ServiceAction {
     fn allowed(self, service: &ServiceConfig) -> bool {
         service.enabled
             && match self {
+                Self::ReloadService => service.provider != crate::providers::ProviderId::Spotify,
                 Self::Mute | Self::Unmute | Self::Notifications => service.supports_notifications(),
                 Self::AllowProviderNotifications => {
                     cfg!(windows) && service.supports_notifications()
@@ -887,7 +888,16 @@ mod tests {
             assert!(visible_actions(&service).contains(&ServiceAction::Mute));
             service.notifications = false;
         }
-        for provider in [ProviderId::Slack] {
+        service.provider = ProviderId::Spotify;
+        assert_eq!(
+            visible_actions(&service),
+            vec![
+                ServiceAction::Open,
+                ServiceAction::Settings,
+                ServiceAction::Remove
+            ]
+        );
+        for provider in [ProviderId::Slack, ProviderId::Tiktok] {
             service.provider = provider;
             assert_eq!(
                 service_actions(&service),

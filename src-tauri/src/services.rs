@@ -1608,6 +1608,7 @@ pub fn remove(app: &AppHandle, id: &str) -> Result<(), String> {
 
 fn reconcile_current(app: &AppHandle, old: &state::Settings) -> Result<(), String> {
     let settings = state::current(app);
+    crate::spotify_controls::settings_changed(app);
     crate::popups::reconcile(app)?;
     for service in &old.services {
         if !settings.services.iter().any(|s| {

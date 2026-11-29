@@ -270,7 +270,11 @@ export function quickSwitch(
       label: t("common.settings"),
       run: () => invoke("open_settings", { section: "general" }),
     });
-    if (settings.activeService)
+    if (
+      enabled.some(
+        (s) => s.id === settings.activeService && s.provider !== "spotify",
+      )
+    )
       choices.push({
         id: "reload",
         label: t("rail.reloadService"),

@@ -11,5 +11,7 @@ public/providers/whatsapp.svg
 public/providers/messenger.svg
 public/providers/spotify.svg
 public/providers/spotify-logo.svg
+public/providers/spotify-white.svg
+public/providers/spotify-logo-white.svg
 # Third-party crate bytes are checked against their provenance manifest.
 vendor

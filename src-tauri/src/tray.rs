@@ -1,10 +1,11 @@
 use crate::{
     connection,
     menu::{self, Action},
+    spotify_controls::{self, PlaybackAction},
 };
 use std::sync::Mutex;
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager,
 };
@@ -13,6 +14,110 @@ struct TrayState {
     unread: MenuItem<tauri::Wry>,
     actions: Vec<(MenuItem<tauri::Wry>, &'static str)>,
     applied: Mutex<Presentation>,
+    menu: Menu<tauri::Wry>,
+    spotify: Mutex<SpotifyMenu>,
+}
+#[derive(Clone, PartialEq, Eq)]
+struct SpotifyItems {
+    open_id: String,
+    controls: Option<(String, String, Vec<PlaybackAction>)>,
+    language: crate::state::Language,
+}
+#[derive(Default)]
+struct SpotifyMenu {
+    revision: u64,
+    installed: Option<(SpotifyItems, Submenu<tauri::Wry>)>,
+}
+fn action_key(action: PlaybackAction) -> &'static str {
+    match action {
+        PlaybackAction::Play => "media.play",
+        PlaybackAction::Pause => "media.pause",
+        PlaybackAction::Next => "media.next",
+        PlaybackAction::Previous => "media.previous",
+    }
+}
+fn spotify_items(app: &AppHandle, settings: &crate::state::Settings) -> Option<SpotifyItems> {
+    let enabled = |s: &&crate::providers::ServiceConfig| {
+        s.enabled && s.provider == crate::providers::ProviderId::Spotify
+    };
+    let service = settings
+        .active()
+        .filter(enabled)
+        .or_else(|| settings.services.iter().find(enabled))?;
+    Some(SpotifyItems {
+        open_id: service.id.clone(),
+        controls: spotify_controls::tray_actions(app, &settings.services),
+        language: settings.language.clone(),
+    })
+}
+impl SpotifyMenu {
+    fn refresh(
+        &mut self,
+        app: &AppHandle,
+        menu: &Menu<tauri::Wry>,
+        next: Option<SpotifyItems>,
+    ) -> tauri::Result<()> {
+        if self.installed.as_ref().map(|(items, _)| items) == next.as_ref() {
+            return Ok(());
+        }
+        if let Some((_, previous)) = &self.installed {
+            menu.remove(previous)?;
+            self.installed = None;
+        }
+        let Some(items) = next else { return Ok(()) };
+        self.revision = self.revision.wrapping_add(1);
+        let text = |key| crate::i18n::text(&items.language, key);
+        let submenu = Submenu::new(app, text("media.spotify"), true)?;
+        let add = |key: &'static str| {
+            let item = MenuItem::with_id(
+                app,
+                format!("spotify-tray/{}/{key}", self.revision),
+                text(key),
+                true,
+                None::<&str>,
+            )?;
+            submenu.append(&item)
+        };
+        add("media.openWebPlayer")?;
+        if let Some((_, _, actions)) = &items.controls {
+            for action in actions {
+                add(action_key(*action))?;
+            }
+        }
+        menu.insert(&submenu, 6)?;
+        self.installed = Some((items, submenu));
+        Ok(())
+    }
+    fn target(&self, id: &str) -> Option<SpotifyCommand> {
+        self.installed.as_ref()?.0.target(self.revision, id)
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+enum SpotifyCommand {
+    Open(String),
+    Control {
+        service: String,
+        session: String,
+        action: PlaybackAction,
+    },
+}
+impl SpotifyItems {
+    fn target(&self, installed_revision: u64, id: &str) -> Option<SpotifyCommand> {
+        let (revision, key) = id.strip_prefix("spotify-tray/")?.split_once('/')?;
+        if revision.parse::<u64>().ok() != Some(installed_revision) {
+            return None;
+        }
+        if key == "media.openWebPlayer" {
+            return Some(SpotifyCommand::Open(self.open_id.clone()));
+        }
+        let (service, session, actions) = self.controls.as_ref()?;
+        let action = actions.iter().find(|action| action_key(**action) == key)?;
+        Some(SpotifyCommand::Control {
+            service: service.clone(),
+            session: session.clone(),
+            action: *action,
+        })
+    }
 }
 #[derive(Default)]
 struct Presentation {
@@ -41,6 +146,12 @@ pub fn refresh(app: &AppHandle) {
 pub fn refresh_unread(app: &AppHandle, unread: &crate::unread::Unread) {
     if let Some(state) = app.try_state::<TrayState>() {
         let settings = crate::state::current(app);
+        let next = spotify_items(app, &settings);
+        let _ = state
+            .spotify
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .refresh(app, &state.menu, next);
         let text = |key| crate::i18n::text(&settings.language, key);
         let connection_key = match connection::for_service(app, settings.active_service.as_deref())
         {
@@ -128,6 +239,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         ],
     )?;
     app.manage(TrayState {
+        menu: menu.clone(),
+        spotify: Mutex::default(),
         status,
         unread,
         applied: Mutex::new(Presentation {
@@ -145,6 +258,37 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Chat+ Desktop")
         .menu(&menu)
         .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| {
+            let Some(state) = app.try_state::<TrayState>() else {
+                return;
+            };
+            let target = state
+                .spotify
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .target(event.id().as_ref());
+            let Some(command) = target else {
+                return;
+            };
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let result = match command {
+                    SpotifyCommand::Control {
+                        service,
+                        session,
+                        action,
+                    } => spotify_controls::control(&app, &service, &session, action)
+                        .await
+                        .map(|_| ()),
+                    SpotifyCommand::Open(service) => {
+                        crate::commands::launch_spotify_web_player(&app, &service)
+                    }
+                };
+                if let Err(message) = result {
+                    crate::shell::report(&app, message);
+                }
+            });
+        })
         .on_tray_icon_event(|tray, event| {
             if matches!(
                 event,
@@ -164,6 +308,37 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spotify_menu_rejects_stale_and_unsupported_actions() {
+        let items = SpotifyItems {
+            open_id: "web".into(),
+            controls: Some((
+                "external".into(),
+                "17/owner".into(),
+                vec![PlaybackAction::Pause],
+            )),
+            language: Default::default(),
+        };
+        assert_eq!(
+            items.target(3, "spotify-tray/3/media.pause"),
+            Some(SpotifyCommand::Control {
+                service: "external".into(),
+                session: "17/owner".into(),
+                action: PlaybackAction::Pause
+            })
+        );
+        assert_eq!(
+            items.target(3, "spotify-tray/3/media.openWebPlayer"),
+            Some(SpotifyCommand::Open("web".into()))
+        );
+        for id in [
+            "spotify-tray/2/media.pause",
+            "spotify-tray/3/media.next",
+            "main/3/media.pause",
+        ] {
+            assert_eq!(items.target(3, id), None);
+        }
+    }
     #[test]
     fn native_writes_follow_presentation_changes_and_retry_failures() {
         let mut previous = None;

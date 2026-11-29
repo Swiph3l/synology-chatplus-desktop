@@ -2,10 +2,12 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
-## 1.1.0-alpha.1 - development candidate
+## 1.1.0-rc.1 - local release candidate
 
 ### Added
 
+- Find communication, media and custom services in the searchable catalog. TikTok can open its Messages inbox or full site on first selection and optionally pause videos when hidden.
+- Open the official Spotify Web Player from Chat+. An optional Mini Player can control a compatible Spotify desktop session after you bind one service in Settings.
 - Organize accounts in workspaces and groups, pin services, and switch between accounts or commands from Quick Switch.
 - Add an isolated HTTPS web app, set zoom per account, and preview a local configuration backup before restoring it.
 - View recent notices by account in the local Notification Center. Set priority, temporary mute, quiet hours and preview privacy independently.
@@ -14,10 +16,14 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 ### Improved
 
 - Discord instances have independent sidebar activity preferences for direct messages, mentions and general unread activity. The service menu offers a separate action to clear the local indicator.
+- WhatsApp shows its verified notification count in the sidebar and refreshes it when the linked chat list or connection returns.
+- Messenger recognizes explicit unread markers on supported Facebook Messages threads and keeps account-wide read actions in Messenger.
+- Mattermost reports channel, thread and team activity. Use the service menu to mark the current unread channel as read. On audited servers, a verified server-wide zero can also clear the indicator after a read on another device.
 - The footer reports when the app is up to date and highlights a confirmed update in each desktop theme.
 
 ### Fixed
 
+- Discard stale Discord read evidence when the service goes offline. Keep provider observations in the configured top-level document.
 - Restore the full messaging viewport next to the sidebar on Linux. On Windows, avoid a startup hang when WebView2 reports audio activity during creation of the first service.
 - Restore the service viewport on maximized Windows startup and synchronize its bounds when the desktop layout or display scale changes.
 - Preserve the originating service on Windows when a provider notification click callback fails. Deduplicate repeated Discord WebKit events with the same validated message identifier.
