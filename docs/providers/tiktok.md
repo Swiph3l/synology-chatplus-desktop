@@ -15,7 +15,7 @@ Chat+ publishes no TikTok unread counts, message notifications or badge state. T
 
 ## Verification
 
-A fresh signed-out profile in a Windows WebView2 controller (runtime 158.0.4370.45, December 1, 2026) reached an official login page with HTTP 200 from Messages. No video element was present on that login page. The full-site entry returned HTTP 200 at the site root and contained an HTML video element. Authentication, persistent login, direct-message delivery and actual audio/video playback still need an eligible test account and a second participant. macOS WKWebView and Linux WebKitGTK remain unverified.
+A fresh signed-out profile in a Windows WebView2 controller (runtime 158.0.4370.45, December 1, 2026) reached an official login page with HTTP 200 from Messages. No video element was present on that login page. The full-site entry returned HTTP 200 at the site root and contained an HTML video element. In a second fresh controller, the signed-out full site played HTML video with host audio output muted. Media time advanced from 8.60 to 9.81 seconds. The shipped TikTok script paused it at 9.81 seconds on an injected native hidden signal. It stayed paused at 9.81 after the visible signal. This exercised the real public site and script in WebView2. Authentication, persistent login, direct-message delivery and audible output remain unverified, as do macOS WKWebView and Linux WebKitGTK.
 
 Node tests cover default opt-out, separate accounts and entry modes, explicit opening, hidden-video pause and generation changes. Rust tests cover both fixed entry URLs, origin checks, cold restoration and configuration backup round-trips. The fixtures contain no private messages or sessions.
 

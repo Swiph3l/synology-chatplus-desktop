@@ -536,7 +536,7 @@ pub(crate) fn deliver_for(app: &AppHandle, delivery: NotificationDelivery<'_>) -
     let focused = crate::unread::actively_viewed(app, id, visibility_generation, provider_viewed);
     let policy = &settings.notification_policy;
     let service_policy = policy.services.get(id);
-    if let Some(reason) = policy.suppression(id, chrono::Local::now()) {
+    if let Some(reason) = policy.suppression(id, time::OffsetDateTime::now_utc()) {
         return suppress(reason);
     }
     // Swiph3l: A trusted live browser notification is already an incoming event; a post-navigation delay silently drops real messages.

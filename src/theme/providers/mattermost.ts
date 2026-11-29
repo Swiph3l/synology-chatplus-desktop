@@ -197,7 +197,7 @@ export function createMattermostAdapter(
   };
 
   const scope = () => {
-    if (!base || !view) return null;
+    if (!base || !view || view.navigator?.onLine === false) return null;
     const route = view.location.pathname;
     if (
       !route.startsWith(base.pathname) ||
@@ -419,7 +419,15 @@ export function createMattermostAdapter(
         return () => {
           disposed = true;
         };
+      const offline = () => {
+        previousActivity = null;
+        invalidate();
+        cancelRemote();
+        channelAction.cancel();
+        callback();
+      };
       const update = () => {
+        if (view?.navigator?.onLine === false) return offline();
         const root = document.getElementById("sidebar-left");
         const activity = mattermostActivity(document, base);
         if (root !== activityRoot || activity === null) {
@@ -445,6 +453,7 @@ export function createMattermostAdapter(
       document.addEventListener("visibilitychange", updateContext, true);
       view?.addEventListener("blur", updateContext, true);
       view?.addEventListener("online", recover);
+      view?.addEventListener("offline", offline);
       view?.addEventListener("pageshow", recover);
       view?.addEventListener("popstate", update);
       return () => {
@@ -456,6 +465,7 @@ export function createMattermostAdapter(
         document.removeEventListener("visibilitychange", updateContext, true);
         view?.removeEventListener("blur", updateContext, true);
         view?.removeEventListener("online", recover);
+        view?.removeEventListener("offline", offline);
         view?.removeEventListener("pageshow", recover);
         view?.removeEventListener("popstate", update);
       };

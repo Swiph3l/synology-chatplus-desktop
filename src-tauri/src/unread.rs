@@ -505,11 +505,12 @@ pub fn begin_incoming_for(
 pub(crate) fn provider_tracks_browser_arrivals(provider: crate::providers::ProviderId) -> bool {
     // Swiph3l: Discord's dot follows DM evidence; WhatsApp mirrors its official
     // attention counter. Browser events deliver banners, not either unread scope.
-    !matches!(
+    matches!(
         provider,
-        crate::providers::ProviderId::Discord
-            | crate::providers::ProviderId::Whatsapp
-            | crate::providers::ProviderId::CustomWeb
+        crate::providers::ProviderId::SynologyChatplus
+            | crate::providers::ProviderId::SynologyChat
+            | crate::providers::ProviderId::Messenger
+            | crate::providers::ProviderId::Mattermost
     )
 }
 
@@ -4683,7 +4684,6 @@ mod tests {
             ProviderId::SynologyChat,
             ProviderId::Messenger,
             ProviderId::Mattermost,
-            ProviderId::Slack,
         ] {
             assert!(provider_tracks_browser_arrivals(provider), "{provider:?}");
             let mut tracking = Tracking::default();
@@ -4712,6 +4712,9 @@ mod tests {
         }
         assert!(!provider_tracks_browser_arrivals(ProviderId::Discord));
         assert!(!provider_tracks_browser_arrivals(ProviderId::Whatsapp));
+        assert!(!provider_tracks_browser_arrivals(ProviderId::Spotify));
+        assert!(!provider_tracks_browser_arrivals(ProviderId::Tiktok));
+        assert!(!provider_tracks_browser_arrivals(ProviderId::Slack));
     }
 
     #[test]
