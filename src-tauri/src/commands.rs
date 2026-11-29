@@ -758,6 +758,53 @@ pub fn get_validation_fixture_service_ids(
 }
 
 #[tauri::command]
+pub fn open_spotify_web_player(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    launch_spotify_web_player(&app, &id)
+}
+
+pub(crate) fn launch_spotify_web_player(app: &tauri::AppHandle, id: &str) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let settings = state::current(app);
+    if !crate::spotify_handoff::configured(&settings, id) {
+        return Err("Choose an enabled Spotify service.".into());
+    }
+    app.opener()
+        .open_url(crate::providers::SPOTIFY_WEB_PLAYER, None::<&str>)
+        .map_err(|_| "Could not open Spotify Web Player.".into())
+}
+
+#[tauri::command]
+pub async fn spotify_app_available(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<bool, String> {
+    local_view(&window, &["main"])?;
+    if !crate::spotify_handoff::configured(&state::current(&app), &id) {
+        return Ok(false);
+    }
+    Ok(crate::spotify_handoff::available().await)
+}
+
+#[tauri::command]
+pub async fn open_spotify_app(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    if !crate::spotify_handoff::configured(&state::current(&app), &id) {
+        return Err("Choose an enabled Spotify service.".into());
+    }
+    crate::spotify_handoff::launch(&app, id).await
+}
+
+#[tauri::command]
 pub fn get_providers(
     window: tauri::Webview,
 ) -> Result<Vec<crate::providers::ProviderDefinition>, String> {
@@ -772,6 +819,8 @@ pub fn get_providers(
         ProviderId::Mattermost,
         ProviderId::Whatsapp,
         ProviderId::Messenger,
+        ProviderId::Spotify,
+        ProviderId::Tiktok,
     ]
     .into_iter()
     .map(|id| id.definition())

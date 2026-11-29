@@ -13,7 +13,10 @@ pub enum ProviderId {
     Messenger,
     Mattermost,
     CustomWeb,
+    Spotify,
+    Tiktok,
 }
+pub const SPOTIFY_WEB_PLAYER: &str = "https://open.spotify.com/";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +47,7 @@ pub struct IntegrationCapabilities {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MediaCapabilities {
+    playback: &'static str,
     file_and_clipboard_input: &'static str,
     capture_permission: &'static str,
     voice_video_calls: &'static str,
@@ -73,6 +77,8 @@ impl ProviderId {
             Mattermost => ("Mattermost", "M", Some("sidebar-and-browser-arrivals")),
             Slack => ("Slack", "S", None),
             CustomWeb => ("Custom web app", "Web", None),
+            Spotify => ("Spotify", "SP", None),
+            Tiktok => ("TikTok", "TT", None),
         };
         let unread = binary_unread_source.is_some();
         let notifications = unread || self == CustomWeb;
@@ -108,13 +114,26 @@ impl ProviderId {
                 background_updates: (notifications || unread)
                     .then_some("requires-loaded-provider-view"),
                 media: MediaCapabilities {
-                    file_and_clipboard_input: "provider-webview-dependent",
-                    capture_permission: if cfg!(target_os = "linux") {
+                    playback: if self == Spotify {
+                        "external-spotify-web-player"
+                    } else {
+                        "provider-webview-dependent"
+                    },
+                    file_and_clipboard_input: if self == Spotify {
+                        "unavailable"
+                    } else {
+                        "provider-webview-dependent"
+                    },
+                    capture_permission: if self == Spotify {
+                        "unavailable"
+                    } else if cfg!(target_os = "linux") {
                         "webkitgtk-runtime-policy"
                     } else {
                         "runtime-and-os-consent"
                     },
-                    voice_video_calls: if cfg!(target_os = "linux") && self == Whatsapp {
+                    voice_video_calls: if self == Spotify
+                        || (cfg!(target_os = "linux") && self == Whatsapp)
+                    {
                         "unsupported"
                     } else {
                         "unverified"
@@ -124,6 +143,17 @@ impl ProviderId {
         }
     }
     pub fn validate_url(self, value: &str) -> Result<String, String> {
+        if self == Self::Spotify {
+            return match value.trim() {
+                "" | "https://open.spotify.com" | SPOTIFY_WEB_PLAYER => {
+                    Ok(SPOTIFY_WEB_PLAYER.into())
+                }
+                _ => Err("Use the official Spotify Web Player.".into()),
+            };
+        }
+        if self == Self::Tiktok {
+            return crate::tiktok::entry(value);
+        }
         if self == Self::Discord && value.trim().is_empty() {
             return Ok("https://discord.com/app/".into());
         }
@@ -175,6 +205,12 @@ impl ProviderId {
         url
     }
     pub fn allows(self, configured: &str, target: &Url) -> bool {
+        if self == Self::Spotify {
+            return false; // Playback and authentication belong to the external application.
+        }
+        if self == Self::Tiktok {
+            return crate::tiktok::allows(target);
+        }
         if self == Self::Slack {
             return slack_origin(target);
         }
@@ -315,6 +351,17 @@ pub struct WebPreferences {
     pub mute_audio: bool,
     pub spell_check: bool,
     pub load_on_demand: bool,
+    #[serde(skip_serializing_if = "is_true")]
+    pub show_mini_player: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub control_spotify_app: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub tiktok_experimental: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pause_background_video: bool,
+}
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 impl Default for WebPreferences {
@@ -328,6 +375,10 @@ impl Default for WebPreferences {
             mute_audio: false,
             spell_check: false,
             load_on_demand: false,
+            show_mini_player: true,
+            control_spotify_app: false,
+            tiktok_experimental: false,
+            pause_background_video: false,
         }
     }
 }
@@ -401,7 +452,11 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
         {
             return Err("Service IDs must not use reserved Windows device names.".into());
         }
-        if service.provider == ProviderId::CustomWeb && profile_id == "chatplus" {
+        if matches!(
+            service.provider,
+            ProviderId::CustomWeb | ProviderId::Tiktok | ProviderId::Spotify
+        ) && profile_id == "chatplus"
+        {
             return Err("Add a separate instance for a custom web app.".into());
         }
         if !ids.insert(profile_id) {
@@ -414,6 +469,20 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
         }
         if service.provider != ProviderId::Discord {
             service.discord_indicator = DiscordIndicator::default();
+        }
+        if matches!(service.provider, ProviderId::Spotify | ProviderId::Tiktok) {
+            service.web.load_on_demand = true;
+            service.notifications = false;
+        }
+        if service.provider == ProviderId::Tiktok {
+            service.enabled &= service.web.tiktok_experimental;
+        } else {
+            service.web.tiktok_experimental = false;
+            service.web.pause_background_video = false;
+        }
+        if service.provider != ProviderId::Spotify {
+            service.web.show_mini_player = true;
+            service.web.control_spotify_app = false;
         }
         if let NotificationColor::Custom(value) = &service.notification_color {
             service.notification_color =
@@ -466,6 +535,41 @@ mod tests {
         );
         assert!(value(ProviderId::CustomWeb)["integration"]["binaryUnreadSource"].is_null());
         assert!(value(ProviderId::Slack)["integration"]["backgroundUpdates"].is_null());
+    }
+
+    #[test]
+    fn optional_media_config_is_fixed_and_preserves_older_settings() {
+        let old: WebPreferences = serde_json::from_str("{}").unwrap();
+        let exported = serde_json::to_value(&old).unwrap();
+        assert!(old.show_mini_player);
+        assert!(!old.control_spotify_app);
+        assert!(exported.get("showMiniPlayer").is_none());
+        assert!(exported.get("tiktokExperimental").is_none());
+        let mut spotify = profile_service("music");
+        spotify.provider = ProviderId::Spotify;
+        spotify.url = String::new();
+        normalize_services(std::slice::from_mut(&mut spotify)).unwrap();
+        assert_eq!(spotify.url, SPOTIFY_WEB_PLAYER);
+        assert!(spotify.web.load_on_demand);
+        assert!(!spotify.notifications && !spotify.supports_unread());
+        assert!(!ProviderId::Spotify
+            .allows(SPOTIFY_WEB_PLAYER, &Url::parse(SPOTIFY_WEB_PLAYER).unwrap()));
+        for value in [
+            "https://open.spotify.com/track/id",
+            "https://open.spotify.com/?x=1",
+            "https://open.spotify.com.example/",
+            "spotify:",
+        ] {
+            assert!(ProviderId::Spotify.validate_url(value).is_err());
+        }
+        let mut tiktok = profile_service("video");
+        tiktok.provider = ProviderId::Tiktok;
+        tiktok.url = String::new();
+        normalize_services(std::slice::from_mut(&mut tiktok)).unwrap();
+        assert!(!tiktok.enabled);
+        assert!(tiktok.web.load_on_demand);
+        tiktok.id = "chatplus".into();
+        assert!(normalize_services(std::slice::from_mut(&mut tiktok)).is_err());
     }
     #[test]
     fn bare_nas_addresses_launch_the_selected_synology_package() {

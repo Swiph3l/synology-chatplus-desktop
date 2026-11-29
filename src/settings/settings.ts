@@ -419,6 +419,10 @@ export async function renderSettings() {
       spellCheck: service.spellCheck ?? false,
       muteAudio: service.muteAudio ?? false,
       loadOnDemand: service.loadOnDemand ?? false,
+      tiktokExperimental: service.tiktokExperimental ?? false,
+      pauseBackgroundVideo: service.pauseBackgroundVideo ?? false,
+      showMiniPlayer: service.showMiniPlayer ?? true,
+      controlSpotifyApp: service.controlSpotifyApp ?? false,
       backgroundPolicy: service.backgroundPolicy ?? "inherit",
       discordIndicator: service.discordIndicator ?? "direct-messages",
       notificationColor: normalizeNotificationColor(service.notificationColor),
@@ -670,6 +674,8 @@ export async function renderSettings() {
           "spellCheck",
           "muteAudio",
           "loadOnDemand",
+          "tiktokExperimental",
+          "pauseBackgroundVideo",
           "backgroundPolicy",
         ] as const) {
           const beforeValue =

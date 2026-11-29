@@ -41,6 +41,10 @@ const SERVICE_FIELDS: &[&str] = &[
     "loadOnDemand",
     "muteAudio",
     "spellCheck",
+    "tiktokExperimental",
+    "pauseBackgroundVideo",
+    "showMiniPlayer",
+    "controlSpotifyApp",
 ];
 
 fn select(value: &Value, fields: &[&str]) -> Value {
@@ -306,6 +310,36 @@ mod tests {
         assert!(!restored.services[0].web.hide_badge_on_open);
         file["configuration"]["services"][0]["hideBadgeOnOpen"] = json!(true);
         assert!(parse(&file.to_string()).is_err());
+    }
+    #[test]
+    fn optional_media_fields_round_trip_and_old_v2_exports_keep_their_defaults() {
+        let old = export(&sample()).unwrap();
+        let service = &old["configuration"]["services"][0];
+        for field in [
+            "tiktokExperimental",
+            "pauseBackgroundVideo",
+            "showMiniPlayer",
+            "controlSpotifyApp",
+        ] {
+            assert!(service.get(field).is_none());
+        }
+        assert!(parse(&old.to_string()).is_ok());
+        let mut settings = Settings::default();
+        settings.services = serde_json::from_value(json!([
+            {"id":"one","provider":"tiktok","name":"Messages","url":"https://www.tiktok.com/messages","enabled":true,"tiktokExperimental":true,"pauseBackgroundVideo":true},
+            {"id":"two","provider":"tiktok","name":"Site","url":"https://www.tiktok.com/","enabled":false},
+            {"id":"music","provider":"spotify","name":"Music","url":"https://open.spotify.com/","enabled":true,"showMiniPlayer":false,"controlSpotifyApp":true}
+        ])).unwrap();
+        settings.migrate_services().unwrap();
+        let file = export(&settings).unwrap();
+        let restored = parse(&file.to_string()).unwrap();
+        assert_eq!(export(&restored).unwrap(), file);
+        assert!(restored.services[0].web.pause_background_video);
+        assert!(restored.services[0].web.tiktok_experimental);
+        assert!(!restored.services[1].enabled);
+        assert!(!restored.services[1].web.tiktok_experimental);
+        assert!(!restored.services[2].web.show_mini_player);
+        assert!(restored.services[2].web.control_spotify_app);
     }
     #[test]
     fn invalid_or_private_input_cannot_replace_settings_or_rebind_an_account() {

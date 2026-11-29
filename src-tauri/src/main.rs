@@ -29,9 +29,11 @@ mod services;
 mod shell;
 mod sidebar;
 mod single_instance;
+mod spotify_handoff;
 #[cfg(windows)]
 mod startup_guard;
 mod state;
+mod tiktok;
 mod tray;
 mod unread;
 mod updates;
@@ -126,6 +128,9 @@ fn main() {
             commands::remove_service,
             commands::close_settings,
             commands::get_providers,
+            commands::open_spotify_web_player,
+            commands::spotify_app_available,
+            commands::open_spotify_app,
             commands::get_validation_fixture_service_ids,
             commands::get_notification_permission,
             commands::get_notification_center,

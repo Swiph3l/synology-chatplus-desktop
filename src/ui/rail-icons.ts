@@ -9,6 +9,8 @@ const assets: Record<ProviderId, string> = {
   whatsapp: "/providers/whatsapp.svg",
   messenger: "/providers/messenger.svg",
   mattermost: "/providers/mattermost.svg",
+  spotify: "/providers/spotify.svg",
+  tiktok: "/providers/tiktok.svg",
 };
 
 export function providerIcon(provider: ProviderId) {
