@@ -491,7 +491,19 @@ export function createDiscordAdapter(
   let activityPath: string | undefined;
   let cachedActivity: DiscordActivity | undefined;
   let activityDirty = true;
+  const online = () => view?.navigator?.onLine !== false;
+  const viewportForRead = (latest: boolean) =>
+    online() ? directMessageViewport(document, latest) : null;
+  const inbox = createDiscordInboxRead(document);
   const snapshot = (): ProviderUnreadSnapshot => {
+    if (!online()) {
+      return {
+        hasUnread: null,
+        count: null,
+        unreadScope: "direct-messages",
+        currentConversation: null,
+      };
+    }
     if (/^\/(?:login|register)\/?$/.test(view?.location.pathname ?? "")) {
       cachedActivity = undefined;
       activityDirty = true;
@@ -569,7 +581,7 @@ export function createDiscordAdapter(
       if (mapped) positive.add(mapped);
       else unattributedUnread = true;
     }
-    const current = directMessageViewport(document, true)?.channel ?? null;
+    const current = viewportForRead(true)?.channel ?? null;
     const currentLinks = links.filter((link) => channelOf(link) === current);
     const currentRead =
       current !== null &&
@@ -662,7 +674,7 @@ export function createDiscordAdapter(
       activityDirty = true;
       rebindObservation?.();
     },
-    readAllStep: createDiscordInboxRead(document),
+    readAllStep: (operation) => (online() ? inbox(operation) : "unavailable"),
     source: "discord-dom",
     // Swiph3l: Browser tags identify messages but not DM versus guild scope.
     // They still drive toast delivery/viewing, never the DM-only unread latch.
@@ -670,7 +682,8 @@ export function createDiscordAdapter(
     snapshot,
     // Swiph3l: Inbox read-all is provider-wide. A DM-only zero must never certify
     // unread guilds, folders or Favorites as read.
-    providerAllUnreadZero: () => providerSnapshot().hasUnread === false,
+    providerAllUnreadZero: () =>
+      online() && providerSnapshot().hasUnread === false,
     providerUnreadZero: () => snapshot().hasUnread === false,
     onHostForegroundChanged(foreground) {
       if (hostForeground === foreground) return;
@@ -679,16 +692,16 @@ export function createDiscordAdapter(
       if (!foreground) blur();
       else if (browserHasFocus()) view?.dispatchEvent(new Event("focus"));
     },
-    readContext: () => directMessageViewport(document, true)?.channel ?? null,
+    readContext: () => viewportForRead(true)?.channel ?? null,
     contentContext() {
-      const viewport = directMessageViewport(document, false);
+      const viewport = viewportForRead(false);
       if (!viewport) return null;
       // Swiph3l: A conversation gesture must stay attached to actual message content. Scroll position and older virtualized rows can change independently, so use the newest retained message snowflake.
       const newest = messageId.exec(newestMessage(viewport.rows).id)![2];
       return `${viewport.channel}:${newest}`;
     },
     interactionContext(event) {
-      const viewport = directMessageViewport(document, false);
+      const viewport = viewportForRead(false);
       const target = event
         .composedPath()
         .find(
@@ -708,14 +721,15 @@ export function createDiscordAdapter(
         : null;
     },
     notificationConversation(tag) {
-      if (!new RegExp(`^${snowflake}$`).test(tag)) return null;
+      if (!online() || !new RegExp(`^${snowflake}$`).test(tag)) return null;
       const channel = conversationChannel(document);
       if (!channel) return null;
       const row = document.getElementById(`chat-messages-${channel}-${tag}`);
       return row?.closest('[data-list-id="chat-messages"]') ? channel : null;
     },
     isViewingNotification(notification: ProviderNotification) {
-      if (!new RegExp(`^${snowflake}$`).test(notification.tag)) return false;
+      if (!online() || !new RegExp(`^${snowflake}$`).test(notification.tag))
+        return false;
       const viewport = conversationViewport(document, true);
       if (!viewport) return false;
       // Swiph3l: Discord's browser Notification tag is the message snowflake, not a channel ID. Match the actual visible message row; titles cannot distinguish same-named conversations.
@@ -836,14 +850,16 @@ export function createDiscordAdapter(
         activityDirty = true;
         changed();
       };
-      view?.addEventListener("popstate", navigated);
+      const lifecycle = ["popstate", "online", "offline", "pageshow"];
+      for (const event of lifecycle) view?.addEventListener(event, navigated);
       return () => {
         rebindObservation = undefined;
         scoped?.disconnect();
         discovery?.disconnect();
         document.removeEventListener("scroll", scroll, true);
         view?.removeEventListener("resize", changed);
-        view?.removeEventListener("popstate", navigated);
+        for (const event of lifecycle)
+          view?.removeEventListener(event, navigated);
         view?.removeEventListener("focus", preventBackgroundFocus, true);
         if (
           projected &&

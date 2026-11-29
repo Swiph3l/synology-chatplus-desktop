@@ -1246,6 +1246,9 @@ pub fn publish_for(
         settings.active_service.as_deref() == Some(id) && crate::window::is_foreground(app);
     let service = app.state::<Service>();
     let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+    if source == Source::MattermostDom && has_unread == Some(true) {
+        invalidate_attention(&mut tracking, id);
+    }
     let valid_read = read_acknowledged(&tracking, id, foreground, acknowledgement);
     let was_unread = tracking
         .observations
@@ -1902,6 +1905,28 @@ fn observe_provider_scoped(
     provider_zero: bool,
 ) -> ProviderObservation {
     let valid_read = read_acknowledged(tracking, id, foreground, acknowledgement);
+    apply_provider_observation(
+        tracking,
+        id,
+        has_unread,
+        valid_read,
+        read_arrivals,
+        proof_only,
+        at,
+        provider_zero,
+    )
+}
+
+fn apply_provider_observation(
+    tracking: &mut Tracking,
+    id: &str,
+    has_unread: bool,
+    valid_read: bool,
+    read_arrivals: &[u64],
+    proof_only: bool,
+    at: u64,
+    provider_zero: bool,
+) -> ProviderObservation {
     if !proof_only {
         if has_unread {
             tracking.provider_unread_latched.insert(id.into());
@@ -1982,6 +2007,109 @@ fn observe_provider_scoped(
     }
 }
 
+pub(crate) fn begin_mattermost_zero_query(
+    app: &AppHandle,
+    id: &str,
+    through: u64,
+) -> Option<AttentionQuery> {
+    let service = app.state::<Service>();
+    let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+    (tracking.incoming_generations.get(id).copied().unwrap_or(0) == through)
+        .then(|| begin_attention(&mut tracking, id, Instant::now()))
+}
+
+fn reconcile_mattermost_zero(
+    tracking: &mut Tracking,
+    id: &str,
+    query: &AttentionQuery,
+    epoch: &str,
+    revision: u64,
+    through: u64,
+    at: u64,
+    completed: Instant,
+) -> Option<Vec<u64>> {
+    if !attention_query_current(tracking, id, query, completed)
+        || query.incoming != through
+        || tracking
+            .pending_generations
+            .get(id)
+            .is_some_and(|tokens| !tokens.is_empty())
+        || tracking
+            .attention_revisions
+            .get(id)
+            .is_some_and(|(token, _)| token == epoch)
+        || !tracking
+            .observations
+            .get(id)
+            .is_some_and(|state| state.has_unread || state.locally_acknowledged)
+    {
+        return None;
+    }
+    tracking.attention_queries.remove(id);
+    tracking
+        .attention_revisions
+        .insert(id.into(), (epoch.into(), revision));
+    let outcome = apply_provider_observation(tracking, id, false, true, &[], false, at, true);
+    record_provider_evidence(
+        tracking,
+        id,
+        None,
+        Some(false),
+        &ProviderEvidence {
+            certainty: Certainty::KnownRead,
+            revision: Some(revision),
+            ..Default::default()
+        },
+        at,
+        false,
+    );
+    let state = tracking.observations.get_mut(id)?;
+    state.source = Some(Source::MattermostDom.label());
+    state.last_read_evidence = Some(at);
+    Some(outcome.accepted)
+}
+
+pub(crate) fn publish_mattermost_zero(
+    app: &AppHandle,
+    configured: &crate::providers::ServiceConfig,
+    bridge: u64,
+    query: &AttentionQuery,
+    epoch: &str,
+    revision: u64,
+    through: u64,
+) -> AttentionPublication {
+    let result = crate::services::with_configured(app, configured, || {
+        if configured.provider != crate::providers::ProviderId::Mattermost
+            || !crate::notification_bridge::current_bridge(app, &configured.id, bridge)
+        {
+            return Ok(None);
+        }
+        let service = app.state::<Service>();
+        let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(reconcile_mattermost_zero(
+            &mut tracking,
+            &configured.id,
+            query,
+            epoch,
+            revision,
+            through,
+            now(),
+            Instant::now(),
+        ))
+    });
+    match result {
+        Ok(Some(accepted)) => {
+            accept_read_for(app, &configured.id, &accepted);
+            refresh(app);
+        }
+        Err(_) if attention_query_remaining_for(app, &configured.id, query).is_some() => {
+            return AttentionPublication::Retry
+        }
+        _ => {}
+    }
+    AttentionPublication::Complete
+}
+
 fn read_acknowledged(
     tracking: &Tracking,
     id: &str,
@@ -2051,6 +2179,36 @@ fn refresh_presentation(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mattermost_background_server_zero_requires_the_live_uncontested_arrival_and_instance() {
+        let mut tracking = Tracking::default();
+        let start = Instant::now();
+        let (first, _) = begin_browser_event(&mut tracking, "work", true, None, 1, true);
+        begin_browser_event(&mut tracking, "home", true, None, 2, true);
+        let ticket = begin_attention(&mut tracking, "work", start);
+        let checked = |tracking: &mut Tracking, ticket: &AttentionQuery, through| {
+            reconcile_mattermost_zero(tracking, "work", ticket, "receipt", 1, through, 3, start)
+        };
+        assert!(checked(&mut tracking, &ticket, first.read).is_none());
+        finish_event(&mut tracking, "work", first.read, true);
+        assert!(checked(&mut tracking, &ticket, first.read + 1).is_none());
+        invalidate_attention(&mut tracking, "work");
+        assert!(checked(&mut tracking, &ticket, first.read).is_none());
+        let ticket = begin_attention(&mut tracking, "work", start);
+        let (next, _) = begin_browser_event(&mut tracking, "work", true, None, 4, true);
+        assert!(checked(&mut tracking, &ticket, first.read).is_none());
+        finish_event(&mut tracking, "work", next.read, true);
+        let ticket = begin_attention(&mut tracking, "work", start);
+        assert!(checked(&mut tracking, &ticket, next.read).is_some());
+        let state = &tracking.observations["work"];
+        assert!(!state.has_unread);
+        assert_eq!(state.certainty, Certainty::KnownRead);
+        assert_eq!(state.total_unread_count, Some(0));
+        assert_eq!(state.last_read_evidence, Some(3));
+        assert!(tracking.observations["home"].has_unread);
+        assert!(checked(&mut tracking, &ticket, next.read).is_none());
+    }
 
     fn attention_sample(
         tracking: &mut Tracking,

@@ -606,6 +606,7 @@
   "updates.status.versionMismatch": "Versions-Tag, Manifestversion oder Paketidentität stimmen nicht überein. Es wurde nichts installiert.",
   "services.whatsappExperimental": "Die WhatsApp-Web-Integration ist experimentell.",
   "rail.markCurrentReadLocal": "Als gelesen markieren (lokal)",
+  "rail.markCurrentChannelRead": "Aktuellen Kanal in Mattermost als gelesen markieren",
   "rail.markAllReadLocal": "Alles als gelesen markieren (lokal)",
   "rail.readUnsupported": "Leseaktion nicht verfügbar",
   "services.whatsappReadUnsupported": "WhatsApp-Leseaktionen sind erst nach Prüfung einer sicheren Interaktion mit der Weboberfläche verfügbar.",

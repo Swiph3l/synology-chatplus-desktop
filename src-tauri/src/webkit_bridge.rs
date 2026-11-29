@@ -289,6 +289,11 @@ async fn run(
                 if !service.supports_unread() || !observation.accepts_document(&current) {
                     continue;
                 }
+                if observation.server_read_through.is_some()
+                    && !super::mattermost_activity_route(&service.url, &current)
+                {
+                    continue;
+                }
                 if service.provider == crate::providers::ProviderId::Discord
                     && crate::providers::discord_login(&current)
                 {
@@ -299,26 +304,12 @@ async fn run(
                     if batch.attention_epoch.as_deref() != Some(epoch) {
                         continue;
                     }
-                    let Some(query) = crate::unread::begin_attention_query(
-                        app,
-                        service,
-                        observation.known.then_some(observation.has_unread),
-                        epoch,
-                        observation.evidence.revision.unwrap(),
-                    ) else {
+                    let Some(query) = observation.begin_epoch_query(app, service) else {
                         continue;
                     };
                     loop {
-                        let result = crate::unread::publish_attention_for(
-                            app,
-                            service,
-                            bridge,
-                            &query,
-                            epoch,
-                            observation.evidence.revision.unwrap(),
-                            observation.known.then_some(observation.has_unread),
-                            observation.count,
-                        );
+                        let result =
+                            observation.publish_epoch_query(app, service, bridge, &query, epoch);
                         if result != crate::unread::AttentionPublication::Retry {
                             break;
                         }

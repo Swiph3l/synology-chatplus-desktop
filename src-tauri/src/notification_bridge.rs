@@ -904,13 +904,7 @@ fn query_attention_epoch(
     core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
     observation: UnreadObservation,
 ) {
-    let Some(query) = crate::unread::begin_attention_query(
-        app,
-        service,
-        observation.known.then_some(observation.has_unread),
-        observation.attention_epoch.as_deref().unwrap(),
-        observation.evidence.revision.unwrap(),
-    ) else {
+    let Some(query) = observation.begin_epoch_query(app, service) else {
         return;
     };
     start_attention_query(
@@ -1061,18 +1055,19 @@ fn finish_attention_query(app: &tauri::AppHandle, token: u64, succeeded: bool, v
         return;
     }
     let source = CoTaskMemPWSTR::from(source).to_string();
-    if !trusted_origin(&pending.service.url, &source) {
+    if !trusted_origin(&pending.service.url, &source)
+        || (pending.observation.server_read_through.is_some()
+            && !url::Url::parse(&source)
+                .is_ok_and(|url| mattermost_activity_route(&pending.service.url, &url)))
+    {
         return;
     }
-    let result = crate::unread::publish_attention_for(
+    let result = pending.observation.publish_epoch_query(
         app,
         &pending.service,
         pending.bridge,
         &pending.query,
         &epoch,
-        pending.observation.evidence.revision.unwrap(),
-        Some(pending.observation.has_unread),
-        pending.observation.count,
     );
     if result == crate::unread::AttentionPublication::Retry {
         retry_attention_query(app, pending);
@@ -1827,17 +1822,100 @@ struct UnreadObservation {
     provider_zero: bool,
     conversation_read: bool,
     attention_epoch: Option<String>,
+    server_read_through: Option<u64>,
     evidence: crate::unread::ProviderEvidence,
 }
 
+fn mattermost_activity_route(configured: &str, current: &url::Url) -> bool {
+    let Ok(base) = url::Url::parse(configured) else {
+        return false;
+    };
+    if !crate::navigation::same_server(current, &base.origin()) {
+        return false;
+    }
+    let Some(relative) = current
+        .path()
+        .strip_prefix(&format!("{}/", base.path().trim_end_matches('/')))
+    else {
+        return false;
+    };
+    let parts: Vec<_> = relative.trim_end_matches('/').split('/').collect();
+    let Some(team) = parts.first() else {
+        return false;
+    };
+    if team.is_empty()
+        || !team
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    {
+        return false;
+    }
+    matches!(parts.as_slice(), [_, "channels" | "messages", name] if !name.is_empty())
+        || matches!(parts.as_slice(), [_, "threads"])
+        || matches!(parts.as_slice(), [_, "threads", post] if post.len() == 26 && post.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+}
+
 impl UnreadObservation {
+    fn begin_epoch_query(
+        &self,
+        app: &tauri::AppHandle,
+        service: &crate::providers::ServiceConfig,
+    ) -> Option<crate::unread::AttentionQuery> {
+        if !self.source.accepts(service.unread_source_provider()) {
+            return None;
+        }
+        if let Some(through) = self.server_read_through {
+            return (service.provider == crate::providers::ProviderId::Mattermost)
+                .then(|| crate::unread::begin_mattermost_zero_query(app, &service.id, through))
+                .flatten();
+        }
+        crate::unread::begin_attention_query(
+            app,
+            service,
+            self.known.then_some(self.has_unread),
+            self.attention_epoch.as_deref()?,
+            self.evidence.revision?,
+        )
+    }
+
+    fn publish_epoch_query(
+        &self,
+        app: &tauri::AppHandle,
+        service: &crate::providers::ServiceConfig,
+        bridge: u64,
+        query: &crate::unread::AttentionQuery,
+        epoch: &str,
+    ) -> crate::unread::AttentionPublication {
+        let revision = self.evidence.revision.unwrap();
+        if let Some(through) = self.server_read_through {
+            return crate::unread::publish_mattermost_zero(
+                app, service, bridge, query, epoch, revision, through,
+            );
+        }
+        crate::unread::publish_attention_for(
+            app,
+            service,
+            bridge,
+            query,
+            epoch,
+            revision,
+            self.known.then_some(self.has_unread),
+            self.count,
+        )
+    }
     // The Facebook notification origin includes the news feed, checkpoints and
     // login. Only the Messages document can report a visible unread decoration.
     fn accepts_document(&self, current: &url::Url) -> bool {
-        self.source != crate::unread::Source::MessengerDom
-            || !self.has_unread
-            || (crate::providers::ProviderId::Messenger.allows("", current)
-                && (current.path() == "/messages" || current.path().starts_with("/messages/")))
+        if self.source != crate::unread::Source::MessengerDom || !self.has_unread {
+            return true;
+        }
+        let path = current.path();
+        let short_thread = path.strip_prefix("/t/").is_some_and(|id| {
+            let id = id.strip_suffix('/').unwrap_or(id);
+            (1..=32).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_digit())
+        });
+        crate::providers::ProviderId::Messenger.allows("", current)
+            && (path == "/messages" || path.starts_with("/messages/") || short_thread)
     }
 }
 
@@ -2119,6 +2197,7 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
         unattributed_unread: Option<bool>,
         discord_activity: Option<crate::unread::DiscordActivity>,
         observation_epoch: Option<String>,
+        read_through: Option<u64>,
     }
 
     // Swiph3l: Up to 256 u64 read proofs can exceed the old tiny badge payload;
@@ -2128,6 +2207,61 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
     }
     let value: Message = serde_json::from_str(json).ok()?;
     if value.chatplus_unread != 1 {
+        return None;
+    }
+    if value.read_scope.as_deref() == Some("server-zero") {
+        let keys = [
+            "chatplusUnread",
+            "source",
+            "hasUnread",
+            "readScope",
+            "certainty",
+            "readThrough",
+            "providerRevision",
+            "observationEpoch",
+        ];
+        let raw = serde_json::from_str::<serde_json::Value>(json).ok()?;
+        if raw
+            .as_object()?
+            .keys()
+            .any(|key| !keys.contains(&key.as_str()))
+            || value.source.as_deref() != Some("mattermost-dom")
+            || value.has_unread != Some(false)
+            || value.certainty != Some(crate::unread::Certainty::KnownRead)
+            || !value
+                .read_through
+                .is_some_and(|through| through <= 9_007_199_254_740_991)
+            || !value
+                .provider_revision
+                .is_some_and(|revision| (1..=9_007_199_254_740_991).contains(&revision))
+            || !value
+                .observation_epoch
+                .as_deref()
+                .is_some_and(valid_observation_epoch)
+        {
+            return None;
+        }
+        return Some(UnreadObservation {
+            has_unread: false,
+            known: true,
+            count: None,
+            source: crate::unread::Source::MattermostDom,
+            reason: "server-zero".into(),
+            acknowledgement: None,
+            read_arrivals: vec![],
+            proof_only: false,
+            provider_zero: false,
+            conversation_read: false,
+            attention_epoch: value.observation_epoch,
+            server_read_through: value.read_through,
+            evidence: crate::unread::ProviderEvidence {
+                revision: value.provider_revision,
+                certainty: crate::unread::Certainty::KnownRead,
+                ..Default::default()
+            },
+        });
+    }
+    if value.read_through.is_some() {
         return None;
     }
     if value.unread_scope.as_deref() == Some("notification-attention") {
@@ -2175,6 +2309,7 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
             provider_zero: false,
             conversation_read: false,
             attention_epoch: value.observation_epoch,
+            server_read_through: None,
             evidence: crate::unread::ProviderEvidence {
                 revision: value.provider_revision,
                 certainty: crate::unread::Certainty::Unknown,
@@ -2365,6 +2500,7 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
         provider_zero,
         conversation_read,
         attention_epoch: None,
+        server_read_through: None,
         evidence: crate::unread::ProviderEvidence {
             revision: value.provider_revision,
             certainty,
@@ -2426,6 +2562,46 @@ mod tests {
             "count": 3, "certainty": "unknown", "providerRevision": 1,
             "observationEpoch": "12345678-1234-4234-8234-123456789abc"
         })
+    }
+
+    #[test]
+    fn mattermost_server_proof_accepts_only_the_bounded_receipt_schema() {
+        let configured = "https://work.example.test:8443/mm/";
+        for (path, accepted) in [
+            ("/mm/team/channels/general", true),
+            ("/mm/team/messages/@dm", true),
+            ("/mm/team/threads", true),
+            ("/mm/login", false),
+            ("/mm/team/settings", false),
+            ("/other/team/channels/general", false),
+            ("/mm/team/channels/general/other", false),
+        ] {
+            let current = url::Url::parse(configured).unwrap().join(path).unwrap();
+            assert_eq!(mattermost_activity_route(configured, &current), accepted);
+        }
+        let packet = serde_json::json!({"chatplusUnread":1,"source":"mattermost-dom","hasUnread":false,
+            "readScope":"server-zero","certainty":"known-read","readThrough":0,
+            "observationEpoch":"12345678-1234-4234-8234-123456789abc","providerRevision":1});
+        assert_eq!(
+            parse_unread(&packet.to_string())
+                .unwrap()
+                .server_read_through,
+            Some(0)
+        );
+        for (key, value) in [
+            ("source", serde_json::json!("discord-dom")),
+            ("readThrough", serde_json::json!(-1)),
+            ("providerRevision", serde_json::json!(0)),
+            ("certainty", serde_json::json!("unknown")),
+            ("observationEpoch", serde_json::json!("old")),
+            ("hasUnread", serde_json::json!(true)),
+            ("readArrivals", serde_json::json!([1])),
+            ("acknowledgement", serde_json::json!(1)),
+        ] {
+            let mut altered = packet.clone();
+            altered[key] = value;
+            assert!(parse_unread(&altered.to_string()).is_none(), "{key}");
+        }
     }
 
     #[test]
@@ -3316,11 +3492,14 @@ mod tests {
         for value in [
             "https://www.facebook.com/messages",
             "https://www.facebook.com/messages/e2ee/t/42/",
+            "https://www.facebook.com/t/42",
         ] {
             assert!(observation.accepts_document(&url::Url::parse(value).unwrap()));
         }
         for value in [
             "https://www.facebook.com/messages-other",
+            "https://www.facebook.com/t/42/extra",
+            "https://www.facebook.com/t/not-a-thread",
             "https://www.facebook.com/login.php",
             "https://www.facebook.com/",
             "https://accounts.google.com/messages",

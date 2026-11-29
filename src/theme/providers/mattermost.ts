@@ -3,6 +3,12 @@ import { verifyMattermostReadZero } from "./mattermost-read-state";
 import type { ProviderUnreadAdapter } from "./types";
 import type { ProviderHostWindow } from "../provider-unread";
 import { nativeBridge } from "../native-bridge";
+import {
+  mattermostActivity,
+  mattermostChannelAction,
+  mattermostRoute,
+  observeMattermostActivity,
+} from "./mattermost-activity";
 
 interface Options {
   verifyReadZero?: typeof verifyMattermostReadZero;
@@ -42,6 +48,7 @@ export function createMattermostAdapter(
   })();
   const verify = options.verifyReadZero ?? verifyMattermostReadZero;
   const fetcher = view?.fetch?.bind(view);
+  const channelAction = mattermostChannelAction(document, base);
   let disposed = false;
   let foreground = false;
   let generation = 0;
@@ -61,6 +68,118 @@ export function createMattermostAdapter(
   } | null = null;
   let nextAllowedAt = 0;
   let changed = () => {};
+  let stopContext: (() => void) | null = null;
+  let stopReceiptTimer: number | undefined;
+  let previousActivity: boolean | null = null;
+  let activityRoot: Element | null = null;
+  let sawUnread = false;
+  let remoteCheck: AbortController | null = null;
+  let remoteTimer: number | undefined;
+  let remoteNext = 0;
+  let receipt: {
+    token: string;
+    path: string;
+    root: Element;
+    through: number;
+    until: number;
+  } | null = null;
+  let receiptRevision = 0;
+  const liveReceipt = () =>
+    receipt &&
+    !disposed &&
+    Date.now() <= receipt.until &&
+    receipt.through === incoming &&
+    receipt.path === mattermostRoute(document, base) &&
+    receipt.root === document.getElementById("sidebar-left") &&
+    mattermostActivity(document, base) === false
+      ? receipt.token
+      : null;
+  let supportsReceipt = false;
+  if (base && view && typeof globalThis.crypto?.randomUUID === "function") {
+    try {
+      Object.defineProperty(view, "__chatplusUnreadObservationEpoch", {
+        get: liveReceipt,
+      });
+      supportsReceipt = true;
+    } catch {
+      /* An existing document owner retains its bridge. */
+    }
+  }
+  const cancelRemote = () => {
+    receipt = null;
+    remoteCheck?.abort();
+    remoteCheck = null;
+    if (remoteTimer !== undefined) view?.clearTimeout(remoteTimer);
+    remoteTimer = undefined;
+  };
+  const reconcile = () => {
+    if (
+      !supportsReceipt ||
+      !view ||
+      !fetcher ||
+      !base ||
+      remoteCheck ||
+      remoteTimer !== undefined ||
+      disposed
+    )
+      return;
+    const path = mattermostRoute(document, base);
+    const root = document.getElementById("sidebar-left");
+    if (!root || !path || mattermostActivity(document, base) !== false) return;
+    const through = incoming;
+    const eligible = () =>
+      !disposed &&
+      through === incoming &&
+      root === document.getElementById("sidebar-left") &&
+      path === mattermostRoute(document, base) &&
+      mattermostActivity(document, base) === false;
+    const check = () => {
+      remoteTimer = undefined;
+      if (pending || currentZero() || !eligible()) return;
+      const controller = new AbortController();
+      remoteCheck = controller;
+      remoteNext = Date.now() + 30_000;
+      const deadline = view.setTimeout(
+        () => controller.abort(),
+        options.requestTimeoutMs ?? 8_000,
+      );
+      void verify({
+        base: new URL(base),
+        fetch: fetcher,
+        signal: controller.signal,
+      })
+        .then((result) => {
+          if (
+            result !== true ||
+            controller.signal.aborted ||
+            remoteCheck !== controller ||
+            !eligible()
+          )
+            return;
+          const token = globalThis.crypto.randomUUID();
+          receipt = { token, root, path, through, until: Date.now() + 5_000 };
+          nativeBridge(view as ProviderHostWindow)?.postMessage(
+            JSON.stringify({
+              chatplusUnread: 1,
+              source: "mattermost-dom",
+              hasUnread: false,
+              certainty: "known-read",
+              readScope: "server-zero",
+              readThrough: through,
+              observationEpoch: token,
+              providerRevision: ++receiptRevision,
+            }),
+          );
+        })
+        .catch(() => {})
+        .finally(() => {
+          view.clearTimeout(deadline);
+          if (remoteCheck === controller) remoteCheck = null;
+        });
+    };
+    if (Date.now() >= remoteNext) check();
+    else remoteTimer = view.setTimeout(check, remoteNext - Date.now());
+  };
   const diagnostic = (verified: boolean) => {
     try {
       nativeBridge((view ?? {}) as ProviderHostWindow)?.postMessage(
@@ -137,13 +256,34 @@ export function createMattermostAdapter(
     pending?.controller.abort();
     pending = null;
     nextAllowedAt = 0;
+    stopContext?.();
+    stopContext = null;
+    if (stopReceiptTimer !== undefined) view?.clearTimeout(stopReceiptTimer);
+  };
+  const updateContext = () => {
+    const key = scope()?.key;
+    if (
+      (pending && pending.key !== key) ||
+      (zero && zero.key !== key) ||
+      !active()
+    )
+      invalidate();
+    changed();
   };
   const request = (key: string) => {
-    if (!base || !fetcher || !view || !active() || incoming <= readThrough)
+    if (
+      !base ||
+      !fetcher ||
+      !view ||
+      !active() ||
+      remoteCheck ||
+      (incoming <= readThrough && !sawUnread)
+    )
       return;
     if (pending?.key === key && pending.epoch === epoch) return;
     if (currentZero() || Date.now() < nextAllowedAt) return;
     invalidate();
+    stopContext = contexts.observe(updateContext);
     nextAllowedAt = Date.now() + 5_000;
     const candidate = { key, epoch, controller: new AbortController() };
     pending = candidate;
@@ -169,6 +309,10 @@ export function createMattermostAdapter(
           diagnostic(result === true);
           if (result === true) {
             zero = { key, epoch: candidate.epoch, checkedAt: Date.now() };
+            stopReceiptTimer = view.setTimeout(() => {
+              invalidate();
+              changed();
+            }, 1_501);
             changed();
             return;
           }
@@ -194,6 +338,10 @@ export function createMattermostAdapter(
       } finally {
         view.clearTimeout(deadline);
         if (pending === candidate) pending = null;
+        if (!pending && !zero) {
+          stopContext?.();
+          stopContext = null;
+        }
       }
     })();
   };
@@ -203,12 +351,23 @@ export function createMattermostAdapter(
     snapshot: () => ({
       // Metadata is used only as an authoritative zero oracle. It does not
       // manufacture initial unread counts or browser notification content.
-      hasUnread: currentZero() ? false : null,
+      hasUnread:
+        mattermostActivity(document, base) === true
+          ? true
+          : currentZero()
+            ? false
+            : null,
       count: null,
     }),
     providerUnreadZero: currentZero,
-    readContext: () => scope()?.key ?? null,
-    contentContext: () => scope()?.key ?? null,
+    readContext: () =>
+      active() && (pending || zero) ? (scope()?.key ?? null) : null,
+    contentContext: () =>
+      active() && (pending || zero) ? (scope()?.key ?? null) : null,
+    currentChannelReadStep: (operation, begin) =>
+      !disposed && foreground && document.visibilityState === "visible"
+        ? channelAction.step(operation, begin)
+        : "unavailable",
     interactionContext(event) {
       const current = scope();
       if (!current) return null;
@@ -236,7 +395,8 @@ export function createMattermostAdapter(
       // Only native's complete boundary may stop queries/consume this receipt.
       if (completeThrough === undefined) return;
       readThrough = Math.max(readThrough, completeThrough);
-      zero = null;
+      sawUnread = false;
+      invalidate();
     },
     onHostForegroundChanged(value, nextGeneration = 0, nextIncoming = 0) {
       if (
@@ -246,6 +406,8 @@ export function createMattermostAdapter(
       ) {
         epoch += 1;
         invalidate();
+        channelAction.cancel();
+        if (incoming !== nextIncoming) cancelRemote();
       }
       foreground = value;
       generation = nextGeneration;
@@ -253,25 +415,49 @@ export function createMattermostAdapter(
     },
     observe(callback) {
       changed = callback;
+      if (!base)
+        return () => {
+          disposed = true;
+        };
       const update = () => {
-        const key = scope()?.key;
-        if (
-          (pending !== null && pending.key !== key) ||
-          (zero !== null && zero.key !== key) ||
-          !active()
-        )
-          invalidate();
+        const root = document.getElementById("sidebar-left");
+        const activity = mattermostActivity(document, base);
+        if (root !== activityRoot || activity === null) {
+          previousActivity = null;
+          sawUnread = false;
+          cancelRemote();
+        }
+        if (activity === true) {
+          sawUnread = true;
+          cancelRemote();
+        }
+        if (previousActivity === true && activity === false) reconcile();
+        previousActivity = activity;
+        activityRoot = root;
         callback();
       };
-      const stop = contexts.observe(update);
-      document.addEventListener("visibilitychange", update, true);
-      view?.addEventListener("blur", update, true);
+      const recover = () => {
+        update();
+        if (sawUnread || incoming > readThrough) reconcile();
+      };
+      const stop = observeMattermostActivity(document, update);
+      update();
+      document.addEventListener("visibilitychange", updateContext, true);
+      view?.addEventListener("blur", updateContext, true);
+      view?.addEventListener("online", recover);
+      view?.addEventListener("pageshow", recover);
+      view?.addEventListener("popstate", update);
       return () => {
         disposed = true;
         invalidate();
+        cancelRemote();
+        channelAction.cancel();
         stop();
-        document.removeEventListener("visibilitychange", update, true);
-        view?.removeEventListener("blur", update, true);
+        document.removeEventListener("visibilitychange", updateContext, true);
+        view?.removeEventListener("blur", updateContext, true);
+        view?.removeEventListener("online", recover);
+        view?.removeEventListener("pageshow", recover);
+        view?.removeEventListener("popstate", update);
       };
     },
   };

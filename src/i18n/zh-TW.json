@@ -606,6 +606,7 @@
   "updates.status.versionMismatch": "版本標籤、資訊清單版本或套件識別資訊不符。未安裝任何內容。",
   "services.whatsappExperimental": "WhatsApp Web 整合為實驗性功能。",
   "rail.markCurrentReadLocal": "標示為已讀（本機）",
+  "rail.markCurrentChannelRead": "在 Mattermost 中將目前頻道標示為已讀",
   "rail.markAllReadLocal": "全部標示為已讀（本機）",
   "rail.readUnsupported": "無法使用已讀操作",
   "services.whatsappReadUnsupported": "WhatsApp 的已讀操作須待安全的網頁介面互動經過驗證後才能使用。",

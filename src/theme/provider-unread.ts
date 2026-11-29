@@ -21,6 +21,7 @@ export interface ProviderHostWindow extends NativeBridgeHost {
   __chatplusAcceptRead?: (arrivals: number[], completeThrough?: number) => void;
   __chatplusCompleteArrival?: (arrival: number) => void;
   __chatplusMarkCurrentRead?: () => boolean;
+  __chatplusCurrentChannelReadStep?: ProviderUnreadAdapter["currentChannelReadStep"];
   __chatplusReadAllStep?: (
     operation: string,
   ) => import("./providers/discord-read").InboxReadStatus;
@@ -549,6 +550,14 @@ export function installUnreadAdapter(
     adapter.onHostForegroundChanged?.(value, generation, incomingSequence);
     schedule();
   };
+  if (adapter.currentChannelReadStep)
+    host.__chatplusCurrentChannelReadStep = (operation, begin) =>
+      !disposed &&
+      foreground &&
+      document.visibilityState === "visible" &&
+      /^[0-9]{1,20}$/.test(operation)
+        ? adapter.currentChannelReadStep!(operation, begin === true)
+        : "unavailable";
   host.__chatplusMarkCurrentRead = () => {
     // Swiph3l: The native menu owns keyboard focus. Its explicit action still
     // requires the selected foreground service and a provider-mapped latest pane.
@@ -833,6 +842,7 @@ export function installUnreadAdapter(
     delete host.__chatplusAcceptRead;
     delete host.__chatplusCompleteArrival;
     delete host.__chatplusMarkCurrentRead;
+    delete host.__chatplusCurrentChannelReadStep;
     delete host.__chatplusReadAllStep;
     delete host.__chatplusAcknowledgeAllLocal;
     delete host.__chatplusPrepareToastRead;

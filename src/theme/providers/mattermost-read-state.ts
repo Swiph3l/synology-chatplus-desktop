@@ -2,6 +2,7 @@ const PAGE_SIZE = 200;
 const MAX_PAGES = 20;
 const MAX_CHANNELS = PAGE_SIZE * MAX_PAGES;
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const primaryVersions = new Set(["11.7.2", "11.7.16", "11.11.5", "12.1.1"]);
 const opaqueId = /^[a-z0-9]{26}$/;
 const mentionFields = [
   "mention_count",
@@ -150,16 +151,23 @@ export async function verifyMattermostReadZero({
     const api = (path: string) => new URL(`api/v4/${path}`, root);
     const endpoint = (path: string) => api(`users/me/${path}`);
     const get = (url: URL) => json(url, fetch, signal);
-    const primaryReads = async () => {
-      // Swiph3l: In audited 11.7.2, GetReplica uses the primary without a license.
+    const primaryReads = async (requiredVersion?: unknown) => {
+      // The audited builds select the primary without a license.
       // Replica-backed zeros can predate an arrival; other versions/topologies are
       // unknown. Recheck these public fields after every complete count snapshot.
       const config = record(await get(api("config/client?format=old")));
-      if (config.Version !== "11.7.2") invalid();
+      if (requiredVersion !== undefined && config.Version !== requiredVersion)
+        invalid();
+      if (
+        typeof config.Version !== "string" ||
+        !primaryVersions.has(config.Version)
+      )
+        invalid();
       const license = record(await get(api("license/client?format=old")));
       if (license.IsLicensed !== "false") invalid();
+      return config.Version;
     };
-    await primaryReads();
+    const version = await primaryReads();
     const members = new Map<string, MemberState>();
     let user: string | undefined;
     let terminalPage = false;
@@ -239,7 +247,7 @@ export async function verifyMattermostReadZero({
     const remainder = new Set(teams);
     remainder.delete(excluded);
     teamZero(await get(unread), remainder);
-    await primaryReads();
+    await primaryReads(version);
     return signal.aborted ? null : true;
   } catch {
     // Authentication, partial pagination, malformed metadata and cancellation

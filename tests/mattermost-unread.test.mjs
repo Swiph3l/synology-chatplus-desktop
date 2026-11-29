@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { parseHTML } from "linkedom";
 import { runInNewContext } from "node:vm";
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { bridgeMessages } from "./helpers/bridge-messages.mjs";
 
 const built = await build({
@@ -19,6 +21,10 @@ const built = await build({
 
 const post = "a".repeat(26);
 const nextPost = "b".repeat(26);
+const navigation = await readFile(
+  new URL("./fixtures/mattermost-navigation.html", import.meta.url),
+  "utf8",
+);
 const settle = () => new Promise(setImmediate);
 
 function fixtureClock() {
@@ -71,9 +77,11 @@ function fixture({
   configured = "https://chat.example.test/mm/",
   path = "/mm/team/channels/town-square",
   timeout = 1000,
+  sidebar = false,
 } = {}) {
   const clock = fixtureClock();
   const { document, window: dom } = parseHTML(`<html><body>
+    ${sidebar ? navigation : ""}
     <header><button id="header">Channel header</button></header>
     <div id="postListContent"><div id="postListScrollContainer">
       <div data-testid="postView" id="post_${post}"><div id="message-body">Example message</div></div>
@@ -147,6 +155,7 @@ function fixture({
   const bridge = bridgeMessages();
   host.chrome = { webview: { postMessage: bridge.postMessage } };
   const context = {
+    crypto: { randomUUID },
     URL,
     Date: clock.Date,
     AbortController,
@@ -577,4 +586,162 @@ test("Mattermost disposal aborts an in-flight query and ignores its later succes
   assert.equal(f.messages.length, before);
   assert.equal(f.adapter.snapshot().hasUnread, null);
   assert.equal(f.host.__chatplusSetForeground, undefined);
+});
+
+test("Mattermost deduplicates positive DM, group, mention, channel, team and followed-thread evidence without counting intersecting badges", async (t) => {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  const row = f.document.querySelector("#sidebarItem_direct");
+  row.classList.add("unread-title");
+  await settle();
+  assert.equal(f.messages.at(-1).hasUnread, true);
+  assert.equal(f.messages.at(-1).count, null);
+  const messages = f.messages.length;
+  f.document.querySelector("#sidebarItem_group").classList.add("unread-title");
+  f.document
+    .querySelector("#sidebarItem_town-square")
+    .classList.add("unread-title");
+  for (let n = 0; n < 100; n++) row.className = "SidebarLink unread-title";
+  await settle();
+  assert.equal(f.messages.length, messages);
+  assert.equal(f.calls.length, 0);
+  row.className = "SidebarLink muted unread-title";
+  f.document
+    .querySelector("#sidebarItem_group")
+    .classList.remove("unread-title");
+  f.document
+    .querySelector("#sidebarItem_town-square")
+    .classList.remove("unread-title");
+  assert.equal(f.adapter.snapshot().hasUnread, null);
+  row.insertAdjacentHTML(
+    "beforeend",
+    '<span id="unreadMentions" class="badge"><span class="unreadMentions">2</span></span>',
+  );
+  assert.equal(f.adapter.snapshot().hasUnread, true);
+  row.firstElementChild.remove();
+  f.document.querySelector("#sidebar-threads-button").classList.add("unread");
+  f.document
+    .querySelector("#sidebarItem_threads")
+    .classList.add("unread-title");
+  assert.equal(f.adapter.snapshot().hasUnread, true);
+  f.document
+    .querySelector("#sidebarItem_threads")
+    .classList.remove("unread-title");
+  f.document
+    .querySelector(".team-btn")
+    .insertAdjacentHTML(
+      "beforeend",
+      '<span data-testid="team-badge-aaaaaaaaaaaaaaaaaaaaaaaaaa" class="unread-badge"></span>',
+    );
+  assert.equal(f.adapter.snapshot().hasUnread, true);
+  f.route("/mm/login");
+  assert.equal(f.adapter.snapshot().hasUnread, null);
+});
+
+test("Mattermost remote read transition checks metadata once in background and binds the live receipt to the native arrival", async (t) => {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  f.foreground(false, 1, 4);
+  const row = f.document.querySelector("#sidebarItem_direct");
+  row.classList.add("unread-title");
+  await settle();
+  row.classList.remove("unread-title");
+  await settle();
+  assert.equal(f.calls.length, 1);
+  f.host.dispatchEvent(new Event("online"));
+  assert.equal(f.calls.length, 1);
+  assert.equal(
+    f.messages.some((p) => p.readScope === "server-zero"),
+    false,
+  );
+  f.calls[0].resolve(true);
+  await settle();
+  const proof = f.messages.find((p) => p.readScope === "server-zero");
+  assert.equal(proof.readThrough, 4);
+  assert.equal(proof.observationEpoch, f.host.__chatplusUnreadObservationEpoch);
+  assert.equal(proof.acknowledgement, undefined);
+  assert.equal(proof.hasUnread, false);
+  assert.equal(f.adapter.providerUnreadZero(), false);
+  row.classList.add("unread-title");
+  assert.equal(f.host.__chatplusUnreadObservationEpoch, null);
+  f.foreground(false, 1, 5);
+  assert.equal(f.host.__chatplusUnreadObservationEpoch, null);
+});
+
+for (const [label, change] of [
+  ["next arrival", (f) => f.foreground(false, 2, 6)],
+  ["logout", (f) => f.route("/mm/login")],
+  [
+    "sidebar remount",
+    (f) => f.document.getElementById("sidebar-left").remove(),
+  ],
+  [
+    "new unread",
+    (f) =>
+      f.document
+        .querySelector("#sidebarItem_group")
+        .classList.add("unread-title"),
+  ],
+]) {
+  test(`Mattermost ${label} revokes remote reconciliation while a server reply is in flight`, async (t) => {
+    const f = fixture({ sidebar: true });
+    t.after(() => f.dispose());
+    f.foreground(false, 2, 5);
+    f.host.dispatchEvent(new Event("online"));
+    assert.equal(f.calls.length, 1);
+    change(f);
+    f.calls[0].resolve(true);
+    await settle();
+    assert.equal(
+      f.messages.some((p) => p.readScope === "server-zero"),
+      false,
+    );
+  });
+}
+
+test("Mattermost selected-channel action uses only the matching public provider menu, never asserts acknowledgement", async (t) => {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  const row = f.document.querySelector("#sidebarItem_town-square");
+  row.classList.add("unread-title");
+  const button = row.querySelector("button");
+  let opened = 0;
+  button.addEventListener("click", () => {
+    opened++;
+    button.setAttribute("aria-expanded", "true");
+  });
+  let marked = 0;
+  const menu = () => {
+    f.document.body.insertAdjacentHTML(
+      "beforeend",
+      `<ul role="menu" id="${button.getAttribute("aria-controls")}"><li role="menuitem" id="markAsRead-${"c".repeat(26)}"></li></ul>`,
+    );
+    f.document
+      .querySelector('li[role="menuitem"]')
+      .addEventListener("click", () => {
+        marked++;
+      });
+  };
+  const step = f.host.__chatplusCurrentChannelReadStep;
+  assert.equal(step("12", true), "unavailable");
+  f.foreground();
+  assert.equal(step("12", false), "unavailable");
+  assert.equal(step("12", true), "waiting");
+  assert.equal(opened, 1);
+  menu();
+  assert.equal(step("13", false), "unavailable");
+  assert.equal(step("12", false), "submitted");
+  assert.equal(marked, 1);
+  assert.equal(step("12", false), "unavailable");
+  assert.equal(
+    f.messages.some((p) => p.acknowledgement != null),
+    false,
+  );
+  f.route("/mm/team/channels/other");
+  assert.equal(step("15", true), "unavailable");
+  f.route("/mm/team/channels/town-square");
+  f.document.querySelector('li[role="menuitem"]').id =
+    `markAsUnread-${"c".repeat(26)}`;
+  assert.equal(step("16", true), "unavailable");
+  assert.equal(marked, 1);
 });

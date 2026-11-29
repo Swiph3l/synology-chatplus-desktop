@@ -185,7 +185,9 @@ test("configured subpaths are preserved with or without a trailing slash", async
   );
 });
 
-test("only the exact audited server version reaches authenticated count endpoints", async () => {
+test("only exact audited server builds reach authenticated count endpoints", async () => {
+  for (const Version of ["11.7.2", "11.7.16", "11.11.5", "12.1.1"])
+    assert.equal(await fixture({ config: { Version } }).run(), true);
   for (const Version of [
     undefined,
     null,
@@ -224,7 +226,7 @@ test("license or version changes after count collection invalidate an otherwise 
           url.searchParams.has("exclude_team")
         ) {
           if (changed === "license") license.IsLicensed = "true";
-          else config.Version = "11.8.0";
+          else config.Version = "11.11.5";
         }
       },
     });
