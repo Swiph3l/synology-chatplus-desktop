@@ -32,7 +32,25 @@ pub(crate) async fn available() -> bool {
         .is_ok_and(|status| status == LaunchQuerySupportStatus::Available)
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn linux_desktop_entry() -> Option<gtk::gio::DesktopAppInfo> {
+    // The spotify-client Debian package owns this entry and links /usr/bin/spotify
+    // to the adjacent binary. Ignore user-overridden desktop IDs and PATH entries.
+    let entry = gtk::gio::DesktopAppInfo::from_filename("/usr/share/spotify/spotify.desktop")?;
+    let resolved = gtk::glib::find_program_in_path("spotify")?
+        .canonicalize()
+        .ok()?;
+    let installed = std::path::Path::new("/usr/share/spotify/spotify");
+    (resolved == installed && entry.string("Exec").as_deref() == Some("spotify %U"))
+        .then_some(entry)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn available() -> bool {
+    linux_desktop_entry().is_some()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) async fn available() -> bool {
     false
 }
@@ -70,7 +88,19 @@ pub(crate) async fn launch(app: &tauri::AppHandle, id: String) -> Result<(), Str
         .ok_or_else(|| "Could not open Spotify.".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub(crate) async fn launch(app: &tauri::AppHandle, id: String) -> Result<(), String> {
+    use gtk::gio::{prelude::AppInfoExt, AppLaunchContext};
+    if !configured(&crate::state::current(app), &id) {
+        return Err("Choose an enabled Spotify service.".into());
+    }
+    linux_desktop_entry()
+        .ok_or("Spotify desktop app unavailable.")?
+        .launch(&[], None::<&AppLaunchContext>)
+        .map_err(|_| "Could not open Spotify.".into())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) async fn launch(_app: &tauri::AppHandle, _id: String) -> Result<(), String> {
     Err("Spotify desktop app unavailable.".into())
 }

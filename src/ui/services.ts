@@ -642,7 +642,9 @@ export async function renderServices() {
   const setConnection = (id: string, value: Connection) => {
     if (
       !Object.hasOwn(connectionLabels, value) ||
-      !settings.services.some((s) => s.id === id)
+      !settings.services.some(
+        (s) => s.id === id && s.enabled && s.provider !== "spotify",
+      )
     )
       return;
     connections.set(id, value);
@@ -675,9 +677,18 @@ export async function renderServices() {
       previousIds.some((id, index) => id !== nextIds[index])
     )
       reorder?.cancel();
+    for (const id of connections.keys()) {
+      const previous = settings.services.find((s) => s.id === id);
+      const next = payload.services.find((s) => s.id === id);
+      if (
+        !next?.enabled ||
+        next.url !== previous?.url ||
+        next.provider !== previous?.provider
+      ) {
+        connections.delete(id);
+      }
+    }
     settings = payload;
-    for (const id of connections.keys())
-      if (!settings.services.some((s) => s.id === id)) connections.delete(id);
     remember(settings.activeService);
     setLanguage(settings.language ?? "en");
     pane?.refresh();

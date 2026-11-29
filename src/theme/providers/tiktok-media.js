@@ -8,21 +8,35 @@
     return;
   let enabled = false;
   let hidden = false;
+  let awaitingInteraction = false;
   let generation = -1;
   const pause = (video) => {
     if (!video.paused && !video.ended) video.pause();
   };
   const pauseHidden = () => {
-    if (enabled && (hidden || document.hidden))
-      for (const video of document.querySelectorAll("video")) pause(video);
+    if (!enabled || !(hidden || document.hidden)) return;
+    for (const video of document.querySelectorAll("video")) {
+      if (!video.ended) awaitingInteraction = true;
+      pause(video);
+    }
   };
   const started = (event) => {
-    if (
-      enabled &&
-      (hidden || document.hidden) &&
-      event.target instanceof HTMLVideoElement
-    )
-      pause(event.target);
+    if (!enabled || !(event.target instanceof HTMLVideoElement)) return;
+    if (hidden || document.hidden) awaitingInteraction = true;
+    if (awaitingInteraction) pause(event.target);
+  };
+  // TikTok can call play() itself when WebView2 restores its controller.
+  // An actual interaction in the visible site lets the user play or scroll on.
+  const interacted = (event) => {
+    if (event.isTrusted && !hidden && !document.hidden)
+      awaitingInteraction = false;
+  };
+  const observe = (on) => {
+    const method = on ? "addEventListener" : "removeEventListener";
+    document[method]("play", started, true);
+    document[method]("visibilitychange", pauseHidden);
+    for (const type of ["pointerdown", "keydown", "wheel"])
+      document[method](type, interacted, { capture: true, passive: true });
   };
   window.__chatplusTikTokPlayback = (allow, background, revision) => {
     if (
@@ -35,13 +49,8 @@
     generation = revision;
     if (allow === enabled && background === hidden) return;
     if (enabled !== allow) {
-      if (allow) {
-        document.addEventListener("play", started, true);
-        document.addEventListener("visibilitychange", pauseHidden);
-      } else {
-        document.removeEventListener("play", started, true);
-        document.removeEventListener("visibilitychange", pauseHidden);
-      }
+      observe(allow);
+      awaitingInteraction = false;
     }
     enabled = allow;
     hidden = background;
@@ -49,8 +58,7 @@
   };
   const leave = (event) => {
     if (!event.isTrusted || event.persisted) return;
-    document.removeEventListener("play", started, true);
-    document.removeEventListener("visibilitychange", pauseHidden);
+    observe(false);
     window.removeEventListener("pagehide", leave);
     delete window.__chatplusTikTokPlayback;
   };

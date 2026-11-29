@@ -152,6 +152,7 @@ export function mountSpotifyPlayer(
       option.selected = option.value === selected?.id;
     }
     const session = playback?.available ? playback : undefined;
+    info.hidden = !session?.title && !session?.artists.length;
     title.textContent = session?.title || selected?.name || "";
     artist.textContent = session?.artists.join(", ") ?? "";
     state.textContent =
@@ -268,6 +269,8 @@ export function mountSpotifyPlayer(
     checkApp(landingId);
     if (primary) {
       name.textContent = primary.name;
+      name.hidden = primary.name.trim().toLowerCase() === "spotify";
+      landing.setAttribute("aria-label", primary.name);
       if (!landing.isConnected) app.append(landing);
     } else landing.remove();
     sources = configured.filter((s) => s.showMiniPlayer !== false);
