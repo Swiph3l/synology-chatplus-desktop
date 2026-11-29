@@ -1,12 +1,20 @@
 use crate::{providers::ServiceConfig, state::NotificationPreview};
-use chrono::Timelike;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
+use time::OffsetDateTime;
 
 const HISTORY_LIMIT: usize = 128;
 const MAX_TIMESTAMP_MS: i64 = 8_640_000_000_000_000;
+
+fn timestamp_ms(now: OffsetDateTime) -> i64 {
+    (now.unix_timestamp_nanos().div_euclid(1_000_000)) as i64
+}
+
+pub(crate) fn now_ms() -> i64 {
+    timestamp_ms(OffsetDateTime::now_utc())
+}
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
@@ -90,20 +98,24 @@ impl Policy {
     pub fn suppression(
         &self,
         id: &str,
-        now: chrono::DateTime<chrono::Local>,
+        now: OffsetDateTime,
     ) -> Option<crate::diagnostics::NotificationReason> {
         use crate::diagnostics::NotificationReason;
         if self.do_not_disturb
-            || self
-                .quiet_hours
-                .is_some_and(|hours| hours.contains((now.hour() * 60 + now.minute()) as u16))
+            || self.quiet_hours.is_some_and(|hours| {
+                // Respect quiet hours if the OS cannot resolve its own clock.
+                time::UtcOffset::local_offset_at(now).map_or(true, |offset| {
+                    let local = now.to_offset(offset);
+                    hours.contains(u16::from(local.hour()) * 60 + u16::from(local.minute()))
+                })
+            })
         {
             Some(NotificationReason::QuietMode)
         } else if self
             .services
             .get(id)
             .and_then(|policy| policy.mute_until)
-            .is_some_and(|until| until > now.timestamp_millis())
+            .is_some_and(|until| until > timestamp_ms(now))
         {
             Some(NotificationReason::ServiceMuted)
         } else {
@@ -318,7 +330,7 @@ pub fn record(app: &AppHandle, service: &ServiceConfig, first: bool) -> Option<u
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .record(service, chrono::Utc::now().timestamp_millis());
+        .record(service, now_ms());
     drop(settings);
     changed(app);
     Some(id)
@@ -453,7 +465,7 @@ mod tests {
         assert!(matches!(
             settings
                 .notification_policy
-                .suppression("alpha", chrono::Local::now()),
+                .suppression("alpha", OffsetDateTime::now_utc()),
             Some(crate::diagnostics::NotificationReason::QuietMode)
         ));
         apply_change(
@@ -504,10 +516,8 @@ mod tests {
             0,
         )
         .unwrap();
-        let instant = |ms| {
-            chrono::DateTime::from_timestamp_millis(ms)
-                .unwrap()
-                .with_timezone(&chrono::Local)
+        let instant = |ms: i64| {
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(ms) * 1_000_000).unwrap()
         };
         assert!(settings
             .notification_policy

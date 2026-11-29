@@ -18,6 +18,7 @@ export function mattermostRoute(document: Document, base: URL | null) {
   const location = document.defaultView?.location;
   if (
     !base ||
+    document.defaultView?.navigator?.onLine === false ||
     !location ||
     location.origin !== base.origin ||
     !location.pathname.startsWith(base.pathname)

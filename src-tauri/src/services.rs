@@ -934,7 +934,7 @@ pub fn change_notification_policy(
     crate::notification_center::apply_change(
         &mut settings,
         change,
-        chrono::Utc::now().timestamp_millis(),
+        crate::notification_center::now_ms(),
     )?;
     let policy = settings.notification_policy.clone();
     state::persist(app, settings)?;

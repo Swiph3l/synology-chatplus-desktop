@@ -117,6 +117,7 @@ function fixture({
   }
   const host = Object.assign(new EventTarget(), {
     __chatplusServiceBase: configured,
+    navigator: { onLine: true },
     location: {
       origin: "https://chat.example.test",
       pathname: path,
@@ -669,6 +670,13 @@ test("Mattermost remote read transition checks metadata once in background and b
 });
 
 for (const [label, change] of [
+  [
+    "offline retained document",
+    (f) => {
+      f.host.navigator.onLine = false;
+      f.host.dispatchEvent(new Event("offline"));
+    },
+  ],
   ["next arrival", (f) => f.foreground(false, 2, 6)],
   ["logout", (f) => f.route("/mm/login")],
   [

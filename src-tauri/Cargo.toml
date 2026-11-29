@@ -22,7 +22,7 @@ semver = "1"
 time = { version = "0.3", features = ["formatting"] }
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
+time = { version = "0.3.55", features = ["local-offset"] }
 tauri = { version = "~2.12.5", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-store = "2"
 tauri-plugin-autostart = "2"
