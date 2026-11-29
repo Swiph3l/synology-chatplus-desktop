@@ -1485,6 +1485,38 @@ test("Spotify stays dormant until configured and hands off only on a user gestur
   assert.equal(f.document.querySelector(".spotify-landing"), null);
 });
 
+test("switching a TikTok entry discards the previous document's connection status", async () => {
+  const f = await contextFixture();
+  const messages = {
+    id: "social",
+    name: "Messages",
+    enabled: true,
+    provider: "tiktok",
+    url: "https://www.tiktok.com/messages",
+    tiktokExperimental: true,
+  };
+  const update = (service) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        activeService: service.id,
+        services: [service],
+      },
+    });
+  update(messages);
+  assert.ok(f.document.querySelector(".tiktok-landing"));
+  f.events.get("service-connection-changed")({
+    payload: { id: "social", connection: "connected" },
+  });
+  assert.equal(f.document.querySelector(".tiktok-landing"), null);
+  update({ ...messages, url: "https://www.tiktok.com/" });
+  assert.ok(f.document.querySelector(".tiktok-landing"));
+  assert.equal(
+    f.calls.some((c) => c.command === "activate_service"),
+    false,
+  );
+});
+
 test("Mini Player routes supported commands to the bound session while a chat is active and drops stale metadata", async () => {
   const pending = [];
   const f = await contextFixture((command) => {

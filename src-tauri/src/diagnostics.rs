@@ -693,7 +693,18 @@ fn selected_capabilities(service: &crate::providers::ServiceConfig) -> serde_jso
 fn selected_provider_summary(
     app: &tauri::AppHandle,
     service: &crate::providers::ServiceConfig,
+    services: &[crate::providers::ServiceConfig],
 ) -> serde_json::Value {
+    let spotify = (service.provider == crate::providers::ProviderId::Spotify).then(|| {
+        let actions = crate::spotify_controls::tray_actions(app, services)
+            .filter(|(id, _, _)| id == &service.id)
+            .map(|(_, _, actions)| actions)
+            .unwrap_or_default();
+        serde_json::json!({
+            "desktopControlOptIn": service.web.control_spotify_app,
+            "lastObservedTransportActions": actions,
+        })
+    });
     let (source, observed) = crate::unread::last_observer_evidence(app, &service.id);
     let (sender, bridge) = {
         let state = app.state::<crate::desktop_notifications::Service>();
@@ -721,7 +732,7 @@ fn selected_provider_summary(
             _ => None,
         })
         .unwrap_or("unknown");
-    serde_json::json!({
+    let mut summary = serde_json::json!({
         "provider": service.provider.definition().display_name,
         "capabilities": selected_capabilities(service),
         "load": load,
@@ -734,7 +745,11 @@ fn selected_provider_summary(
             || serde_json::json!("unknown"),
             |event| serde_json::json!({"event": event.event, "reason": event.reason})
         ),
-    })
+    });
+    if let Some(spotify) = spotify {
+        summary["spotifyPlayback"] = spotify;
+    }
+    summary
 }
 
 fn exported_notification(event: &NotificationDiagnostic) -> serde_json::Value {
@@ -753,7 +768,7 @@ pub fn report(app: &tauri::AppHandle) -> String {
     let settings = state::current(app);
     let summary = settings
         .active()
-        .map(|service| selected_provider_summary(app, service))
+        .map(|service| selected_provider_summary(app, service, &settings.services))
         .unwrap_or_else(|| serde_json::json!({"provider":"none selected"}));
     report.push_str("\nSelected provider diagnostics:\n");
     report.push_str(&serde_json::to_string_pretty(&summary).unwrap_or_default());

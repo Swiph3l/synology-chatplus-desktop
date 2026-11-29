@@ -210,6 +210,86 @@ def test_switcher(host):
                 raise
 
 
+def test_media_panel(host):
+    """Invoke the bundled shell's accessible button without clicking another window."""
+    assert_workspace(host)
+    _, _, width, height = bounds(host, host)
+    controllers = [child for child in windows(host)
+                   if class_name(child) == "WRY_WEBVIEW" and user32.IsWindowVisible(child)]
+    service, = [child for child in controllers if bounds(child, host)[0] > 0]
+    original = bounds(service, host)
+    script = r"""
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$hostElement = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]__HANDLE__)
+$name = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::NameProperty, 'Spotify Mini Player')
+$button = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+$match = [Windows.Automation.AndCondition]::new($name, $button)
+$deadline = [DateTime]::UtcNow.AddSeconds(12)
+do {
+    $item = $hostElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    if ($item) {
+        $invoke = $null
+        if ($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+            $invoke.Invoke()
+            return
+        }
+        # Chromium exposes aria-expanded buttons through ExpandCollapse on
+        # some WebView2 builds. Both patterns activate the same shell control.
+        $toggle = $null
+        if ($item.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$toggle)) {
+            if ($toggle.Current.ExpandCollapseState -eq [Windows.Automation.ExpandCollapseState]::Collapsed) {
+                $toggle.Expand()
+            } else {
+                $toggle.Collapse()
+            }
+            return
+        }
+    }
+    Start-Sleep -Milliseconds 150
+} while ([DateTime]::UtcNow -lt $deadline)
+$patterns = if ($item) { @($item.GetSupportedPatterns() | ForEach-Object { $_.ProgrammaticName }) }
+throw ('The fixture shell Mini Player button was unavailable. Supported patterns: ' + ($patterns -join ', '))
+"""
+    for expand in (True, False):
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        script.replace("__HANDLE__", str(host))], timeout=25, check=True)
+        deadline = time.monotonic() + 6
+        while time.monotonic() < deadline:
+            current = bounds(service, host)
+            if (user32.IsWindowVisible(service) and current[:3] == original[:3]
+                    and (0 < current[3] < original[3] if expand else current == original)):
+                break
+            time.sleep(0.05)
+        else:
+            raise AssertionError(("Mini Player native child bounds", expand, original, current))
+        assert bounds(host, host)[2:] == (width, height)
+        print(f"Mini Player expanded={expand}, same service controller {current}.")
+
+
+def test_restored_media(binary, profile, local_profile):
+    entries = [dict(id="cold-music", provider="spotify", name="Music",
+                    url="https://open.spotify.com/", enabled=True),
+               dict(id="cold-video", provider="tiktok", name="Video",
+                    url="https://www.tiktok.com/messages", enabled=True, tiktokExperimental=True)]
+
+    def exercise(host):
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            controllers = [child for child in windows(host) if class_name(child) == "WRY_WEBVIEW"]
+            _, _, width, height = bounds(host, host)
+            assert len(controllers) == 1 and bounds(controllers[0], host) == (0, 0, width, height)
+            assert all(not (local_profile / "services" / item["id"]).exists() for item in entries)
+            time.sleep(.1)
+
+    for selected in (entries, list(reversed(entries))):
+        test_geometry(binary, profile, False, services=selected, exercise=exercise)
+        print(f'Restored {selected[0]["provider"]} with only the local shell and no media profiles.')
+
+
 def invoke_menu(host, title):
     user32.GetMenu.restype = wintypes.HMENU
     user32.GetSubMenu.argtypes = [wintypes.HMENU, ctypes.c_int]
@@ -407,6 +487,13 @@ if __name__ == "__main__":
             test_geometry(binary, profile, True, sidebar=sidebar)
             test_recovery(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
             test_profile_isolation(binary, profile)
+            test_restored_media(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
+            test_geometry(binary, profile, False, services=[
+                dict(id="fixture", provider="synology-chatplus", name="Fixture",
+                     url="http://127.0.0.1:9/", enabled=True),
+                dict(id="music", provider="spotify", name="Music",
+                     url="https://open.spotify.com/", enabled=True, showMiniPlayer=True),
+            ], exercise=test_media_panel)
             test_geometry(binary, profile, False, exercise=test_monitor_move)
             test_geometry(binary, profile, False, exercise=test_switcher)
         finally:

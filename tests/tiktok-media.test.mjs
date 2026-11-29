@@ -94,6 +94,12 @@ test("TikTok pause is opt-in, per-instance, generation-bound and never resumes v
   assert.equal(started.pauses, 1);
   apply(true, false, 5);
   assert.equal(playing.paused, true);
+  const resumedBySite = new a.Video();
+  a.listeners.get("pointerdown")({ isTrusted: false });
+  a.listeners.get("play")({ target: resumedBySite });
+  assert.equal(resumedBySite.paused, true);
+  assert.equal(a.queries(), 1);
+  a.listeners.get("pointerdown")({ isTrusted: true });
   const userVideo = new a.Video();
   a.listeners.get("play")({ target: userVideo });
   assert.equal(userVideo.paused, false);
@@ -106,6 +112,29 @@ test("TikTok pause is opt-in, per-instance, generation-bound and never resumes v
   a.windowEvents.get("pagehide")({ isTrusted: true, persisted: false });
   assert.equal(a.window.__chatplusTikTokPlayback, undefined);
   assert.equal(a.windowEvents.size, 0);
+});
+
+test("first visible TikTok playback stays available; hidden playback attempts never reopen it", () => {
+  const f = fixture();
+  const apply = f.window.__chatplusTikTokPlayback;
+  apply(true, false, 1);
+  const first = new f.Video();
+  f.listeners.get("play")({ target: first });
+  assert.equal(first.paused, false);
+  f.videos.push(first);
+  apply(true, true, 2);
+  f.listeners.get("keydown")({ isTrusted: true });
+  apply(true, false, 3);
+  for (let n = 0; n < 100; n++) {
+    first.paused = false;
+    f.listeners.get("play")({ target: first });
+    assert.equal(first.paused, true);
+  }
+  assert.equal(f.queries(), 1);
+  f.listeners.get("wheel")({ isTrusted: true });
+  first.paused = false;
+  f.listeners.get("play")({ target: first });
+  assert.equal(first.paused, false);
 });
 
 test("login handoffs and embedded documents receive no TikTok hook", () => {

@@ -48,6 +48,7 @@ pub struct IntegrationCapabilities {
 #[serde(rename_all = "camelCase")]
 struct MediaCapabilities {
     playback: &'static str,
+    desktop_controls: Option<&'static str>,
     file_and_clipboard_input: &'static str,
     capture_permission: &'static str,
     voice_video_calls: &'static str,
@@ -118,6 +119,15 @@ impl ProviderId {
                         "external-spotify-web-player"
                     } else {
                         "provider-webview-dependent"
+                    },
+                    desktop_controls: match self {
+                        Spotify if cfg!(windows) => {
+                            Some("opt-in-exact-packaged-spotify-gsmtc-session")
+                        }
+                        Spotify if cfg!(target_os = "linux") => {
+                            Some("opt-in-exact-spotify-mpris-owner")
+                        }
+                        _ => None,
                     },
                     file_and_clipboard_input: if self == Spotify {
                         "unavailable"
@@ -552,6 +562,14 @@ mod tests {
         assert_eq!(spotify.url, SPOTIFY_WEB_PLAYER);
         assert!(spotify.web.load_on_demand);
         assert!(!spotify.notifications && !spotify.supports_unread());
+        let definition = serde_json::to_value(spotify.provider.definition()).unwrap();
+        let media = &definition["integration"]["media"];
+        assert_eq!(media["playback"], "external-spotify-web-player");
+        assert_eq!(media["voiceVideoCalls"], "unsupported");
+        assert_eq!(
+            media["desktopControls"].is_string(),
+            cfg!(any(windows, target_os = "linux"))
+        );
         assert!(!ProviderId::Spotify
             .allows(SPOTIFY_WEB_PLAYER, &Url::parse(SPOTIFY_WEB_PLAYER).unwrap()));
         for value in [
