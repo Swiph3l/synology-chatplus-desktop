@@ -1,11 +1,14 @@
-# Developer documentation
+# Chat+ Desktop documentation
 
-Start with [Development](DEVELOPMENT.md) to build and run Chat+ Desktop.
-Read [Architecture](ARCHITECTURE.md) before changing native state, provider sessions
-or IPC boundaries. User installation and feature information is in the
-[project README](../README.md).
+## Using Chat+ Desktop
+
+- [Download and install Chat+](../README.md#download) for Windows, macOS or Linux.
+- [Use services in the upcoming 1.1 alpha](PROVIDER_INTEGRATION_UPGRADE.md) to add a chat account, understand unread indicators, control Spotify or open TikTok.
+- [Report a problem](../README.md#reporting-bugs) with the app or a service.
 
 ## Build and contribute
+
+Start with [Development](DEVELOPMENT.md) to run Chat+ from source. Read [Architecture](ARCHITECTURE.md) before changing native state, provider sessions or IPC boundaries.
 
 | Guide                                       | Contents                                                             |
 | ------------------------------------------- | -------------------------------------------------------------------- |
@@ -18,15 +21,15 @@ or IPC boundaries. User installation and feature information is in the
 
 ## Understand the application
 
-| Guide                                                          | Contents                                                            |
-| -------------------------------------------------------------- | ------------------------------------------------------------------- |
-| [Architecture](ARCHITECTURE.md)                                | State ownership, storage, sessions and trust boundaries             |
-| [Service startup](SERVICE_STARTUP.md)                          | Sequential background loading and lifecycle guards                  |
-| [Providers](PROVIDERS.md)                                      | Supported origins, capabilities and adding an integration           |
-| [Provider integration report](PROVIDER_INTEGRATION_UPGRADE.md) | v1.1.0 provider behavior, reviewed source, licensing and validation |
-| [Notifications and unread](NOTIFICATIONS.md)                   | Arrival, read proof, permissions and native delivery                |
-| [Theming](THEMING.md)                                          | Shell design system, provider theme bootstrap and checks            |
-| [Links and downloads](LINKS_AND_DOWNLOADS.md)                  | Navigation confirmation and authenticated file transfers            |
+| Guide                                                                  | Contents                                                              |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| [Architecture](ARCHITECTURE.md)                                        | State ownership, storage, sessions and trust boundaries               |
+| [Service startup](SERVICE_STARTUP.md)                                  | Sequential background loading and lifecycle guards                    |
+| [Providers](PROVIDERS.md)                                              | Supported origins, capabilities and adding an integration             |
+| [Provider integration report](maintainers/PROVIDER_INTEGRATION_1_1.md) | Maintainer reference for source reviews, licensing and 1.1 validation |
+| [Notifications and unread](NOTIFICATIONS.md)                           | Arrival, read proof, permissions and native delivery                  |
+| [Theming](THEMING.md)                                                  | Shell design system, provider theme bootstrap and checks              |
+| [Links and downloads](LINKS_AND_DOWNLOADS.md)                          | Navigation confirmation and authenticated file transfers              |
 
 ## Maintain and release
 

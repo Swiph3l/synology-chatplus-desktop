@@ -44,7 +44,7 @@ A service set to start on demand can receive desktop events after its first
 open. A signed-in provider and OS permission are prerequisites for real
 delivery.
 
-See the [provider integration report](PROVIDER_INTEGRATION_UPGRADE.md) for v1.1.0 evidence and limits. The [v1.0.4 compatibility matrix](PROVIDER_COMPATIBILITY.md) records earlier platform checks and the authenticated acceptance procedure.
+See the [provider integration report](maintainers/PROVIDER_INTEGRATION_1_1.md) for v1.1.0 evidence and limits. The [v1.0.4 compatibility matrix](PROVIDER_COMPATIBILITY.md) records earlier platform checks and the authenticated acceptance procedure.
 
 ## Identity and storage
 

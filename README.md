@@ -53,6 +53,8 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
+The table describes `main`, where the first 1.1 alpha (`1.1.0-alpha.1`) is being prepared. The new Spotify and TikTok integrations appear in that development version. [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md).
+
 | Service           | Status                                                                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                                         |
@@ -174,14 +176,14 @@ own privacy policy still applies. See [security reporting](SECURITY.md).
 
 Spotify opens in your browser or a supported desktop app and uses that application's account.
 Desktop controls require explicit binding to one Chat+ service. Now-playing metadata stays in memory.
-TikTok uses a separate Chat+ WebView profile per configured instance. [Provider integration and privacy boundaries](docs/PROVIDER_INTEGRATION_UPGRADE.md).
+TikTok uses a separate Chat+ WebView profile per configured instance.
 
 The project's [GitHub Security page](https://github.com/Swiph3l/synology-chatplus-desktop/security)
 lists its security policy and published advisories.
 
 ## Contributing
 
-Start with [developer documentation](docs/README.md) and
+Start with the [development guide](docs/DEVELOPMENT.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md). Contributions to bug fixes, provider integration,
 translations, accessibility, documentation and native platform testing are welcome.
 
