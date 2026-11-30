@@ -145,9 +145,15 @@ def close(app, host):
         app.wait(timeout=5)
 
 
-def capture_media(args):
+def capture_media(args, profile):
     # This separate process runs after all samples. Only its synthetic local
     # shell gets a temporary loopback DevTools listener.
+    prefs = dict(services=media_services(), activeService="fixture-tiktok", serviceSchema=1,
+                 onboardingCompleted=True, automaticUpdates=False, closeToTray=False, language="en")
+    (profile / "settings.json").write_text(json.dumps({"settings": prefs}), encoding="utf-8")
+    state = dict(width=920, height=610, x=30, y=30, prev_x=30, prev_y=30,
+                 maximized=False, visible=True, decorated=True, fullscreen=False)
+    (profile / ".window-state.json").write_text(json.dumps({"main": state}))
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = str(reservation.getsockname()[1])
@@ -164,6 +170,40 @@ def capture_media(args):
         close(app, host)
 
 
+def live_video(args, profile, url):
+    prefs = dict(serviceSchema=1, onboardingCompleted=True, activeService="fixture-tiktok",
+                 automaticUpdates=False, closeToTray=False, desktopNotifications=True, language="en",
+                 services=[
+                     dict(id="fixture-tiktok", name="TikTok", provider="tiktok", url="https://www.tiktok.com/",
+                          enabled=True, tiktokExperimental=True, pauseBackgroundVideo=True, muteAudio=True),
+                     dict(id="fixture-spotify", name="Spotify", provider="spotify", url="https://open.spotify.com/",
+                          enabled=True),
+                     dict(id="fixture-nas", name="Local fixture", provider="mattermost", url=url, enabled=True,
+                          notifications=True, loadOnDemand=True)])
+    (profile / "settings.json").write_text(json.dumps({"settings": prefs}), encoding="utf-8")
+    env = dict(os.environ, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
+               "--remote-debugging-address=127.0.0.1 --remote-debugging-port=0")
+    app = subprocess.Popen([args.binary], env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    host = None
+    try:
+        host = until(lambda: workspace(app.pid), "No capture workspace")
+        subprocess.run(["node", str(ROOT / "tests/windows-tiktok-playback.mjs"),
+                        str(Path(os.environ["LOCALAPPDATA"]) / args.identifier),
+                        str(app.pid), str(args.output.resolve())], cwd=ROOT, timeout=160, check=True)
+    finally:
+        close(app, host)
+
+
+def media_services():
+    return [
+        dict(id="fixture-tiktok", name="TikTok Messages", provider="tiktok", enabled=True,
+             tiktokExperimental=True, loadOnDemand=True, url="https://www.tiktok.com/messages"),
+        dict(id="fixture-spotify", name="Spotify", provider="spotify", enabled=True,
+             loadOnDemand=True, url="https://open.spotify.com/"),
+    ]
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
@@ -171,6 +211,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--media", action="store_true")
     parser.add_argument("--screenshots", action="store_true", help="Capture local media landings after sampling")
+    parser.add_argument("--screenshots-only", action="store_true", help="Capture local media landings in a fresh test profile")
+    parser.add_argument("--live-tiktok-only", action="store_true", help="Open the public full site in a new muted test profile and measure playing and hidden video")
     parser.add_argument("--idle-seconds", type=int, default=120, choices=range(12, 14401), metavar="12..14400")
     args = parser.parse_args()
     if not re.fullmatch(r"io\.github\.swiph3l\.chatplus-desktop\.bench[a-z0-9]+", args.identifier):
@@ -192,20 +234,21 @@ if __name__ == "__main__":
     scenarios = [("empty", [], 0), ("synology", synology, 0), ("switching", fixtures, 12),
                  ("tray", synology, 0), ("extended-idle", [], 0)]
     if args.media:
-        scenarios.append(("media", [
-            dict(id="fixture-tiktok", name="TikTok Messages", provider="tiktok", enabled=True,
-                 tiktokExperimental=True, loadOnDemand=True, url="https://www.tiktok.com/messages"),
-            dict(id="fixture-spotify", name="Spotify", provider="spotify", enabled=True,
-                 loadOnDemand=True, url="https://open.spotify.com/"),
-        ], 0))
+        scenarios.append(("media", media_services(), 0))
     results = []
     try:
+        if args.screenshots_only:
+            capture_media(args, profile)
+            sys.exit(0)
+        if args.live_tiktok_only:
+            live_video(args, profile, url)
+            sys.exit(0)
         for scenario in scenarios:
             result = collect(args, profile, *scenario)
             results.append(result)
             print(json.dumps(result), flush=True)
             (args.output / "summary.json").write_text(json.dumps(results, indent=2))
         if args.media and args.screenshots:
-            capture_media(args)
+            capture_media(args, profile)
     finally:
         server.shutdown()

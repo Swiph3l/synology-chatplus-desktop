@@ -1536,6 +1536,12 @@ test("Mini Player routes supported commands to the bound session while a chat is
     });
   render([...f.settings.services, music]);
   await f.flush();
+  assert.equal(pending.length, 0);
+  assert.equal(f.events.has("spotify-playback-changed"), false);
+  const compact = f.document.querySelector(".spotify-compact");
+  compact.click();
+  await f.flush();
+  assert.equal(pending.length, 1);
   const sample = {
     serviceId: "music",
     sessionId: "session-A",
@@ -1549,7 +1555,6 @@ test("Mini Player routes supported commands to the bound session while a chat is
   };
   pending.shift()(sample);
   await f.flush();
-  f.document.querySelector(".spotify-compact").click();
   const panel = f.document.querySelector(".spotify-panel");
   assert.equal(panel.querySelector("strong").textContent, "<b>Example</b>");
   assert.equal(panel.querySelector("strong b"), null);
@@ -1567,6 +1572,17 @@ test("Mini Player routes supported commands to the bound session while a chat is
     { ...call.args },
     { serviceId: "music", sessionId: "session-A", action: "pause" },
   );
+  await f.flush();
+  assert.equal(pending.length, 1);
+  compact.click();
+  pending.shift()(sample);
+  await f.flush();
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  assert.doesNotMatch(panel.textContent, /Example|1:01/);
+  assert.equal(pending.length, 0);
+  compact.click();
+  await f.flush();
+  assert.equal(pending.length, 1);
   render([...f.settings.services, { ...music, controlSpotifyApp: false }]);
   pending.shift()(sample);
   await f.flush();
@@ -1575,4 +1591,15 @@ test("Mini Player routes supported commands to the bound session while a chat is
     panel.querySelectorAll(".spotify-transport button:not([hidden])").length,
     0,
   );
+  render([...f.settings.services, music]);
+  await f.flush();
+  render([...f.settings.services, { ...music, id: "studio", name: "Studio" }]);
+  await f.flush();
+  pending.shift()(sample);
+  await f.flush();
+  assert.doesNotMatch(panel.textContent, /Example|1:01/);
+  assert.equal(f.calls.at(-1).args.serviceId, "studio");
+  pending.shift()({ ...sample, serviceId: "studio", title: "Current fixture" });
+  await f.flush();
+  assert.equal(panel.querySelector("strong").textContent, "Current fixture");
 });

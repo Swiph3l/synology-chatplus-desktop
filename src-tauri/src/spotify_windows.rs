@@ -1,4 +1,4 @@
-use super::{bounded_text, PlaybackAction, PlaybackState, SpotifyPlayback};
+use super::{bounded_text, PlaybackAction, PlaybackDetail, PlaybackState, SpotifyPlayback};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex, Weak,
@@ -174,7 +174,7 @@ fn milliseconds(start: i64, point: i64) -> Option<u64> {
         .map(|ticks| ticks / 10_000)
 }
 
-pub(crate) fn snapshot(id: &str) -> SpotifyPlayback {
+pub(crate) fn snapshot(id: &str, detail: PlaybackDetail) -> SpotifyPlayback {
     let mut result = SpotifyPlayback::unavailable(id);
     let Some((session, key)) = resolve() else {
         return result;
@@ -192,6 +192,17 @@ pub(crate) fn snapshot(id: &str) -> SpotifyPlayback {
     result.available = true;
     result.session_id = Some(key);
     result.actions = actions(&session);
+    if detail == PlaybackDetail::Track {
+        track_details(&session, &mut result);
+    }
+    // The player can close, be replaced or become ambiguous during WinRT reads.
+    if resolve().as_ref().map(|(_, key)| key) != result.session_id.as_ref() {
+        return SpotifyPlayback::unavailable(id);
+    }
+    result
+}
+
+fn track_details(session: &Session, result: &mut SpotifyPlayback) {
     if let Ok(media) = session
         .TryGetMediaPropertiesAsync()
         .and_then(|op| op.join())
@@ -218,13 +229,13 @@ pub(crate) fn snapshot(id: &str) -> SpotifyPlayback {
                 .filter(|p| result.duration_ms.is_some_and(|d| *p <= d));
         }
     }
-    result
 }
 
 pub(crate) fn control(
     id: &str,
     session_id: &str,
     action: PlaybackAction,
+    detail: PlaybackDetail,
     authorized: &dyn Fn() -> bool,
 ) -> Result<SpotifyPlayback, String> {
     let (session, key) = resolve().ok_or("media_unavailable")?;
@@ -241,7 +252,12 @@ pub(crate) fn control(
     if !operation.and_then(|op| op.join()).unwrap_or(false) {
         return Err("media_action_unavailable".into());
     }
-    Ok(snapshot(id))
+    let updated = snapshot(id, detail);
+    if updated.session_id.as_deref() == Some(session_id) {
+        Ok(updated)
+    } else {
+        Ok(SpotifyPlayback::unavailable(id))
+    }
 }
 
 #[cfg(test)]
@@ -282,12 +298,14 @@ mod tests {
             ))
         ])
         .is_err());
-        assert!(!snapshot("unconfigured").available);
-        assert!(
-            control("unconfigured", "old-session", PlaybackAction::Next, &|| {
-                false
-            })
-            .is_err()
-        );
+        assert!(!snapshot("unconfigured", PlaybackDetail::Track).available);
+        assert!(control(
+            "unconfigured",
+            "old-session",
+            PlaybackAction::Next,
+            PlaybackDetail::Transport,
+            &|| { false }
+        )
+        .is_err());
     }
 }

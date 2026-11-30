@@ -18,7 +18,7 @@ On December 1, 2026, the baseline and candidate used the same number of processe
 | Two-minute idle, empty workspace                               | RC    |                  423 |               1 |                  8 |                182.5 |               −5.3 |              0 |
 | Selected TikTok Messages and configured Spotify, both unloaded | RC    |                  390 |               1 |                  8 |                190.7 |               −2.8 |              0 |
 
-Restoring the two configured media services added zero service controllers. The shell showed the local TikTok landing. Selecting Spotify showed its local launcher. These captures contain only the synthetic local workspace. [TikTok landing](screenshots/desktop-110-tiktok-landing.png) · [Spotify landing](screenshots/desktop-110-spotify-landing.png)
+Restoring the two configured media services added zero service controllers. The shell showed the local TikTok landing. Selecting Spotify showed its local launcher. The screenshots were refreshed at revision `1181805` and contain only the synthetic local workspace. [TikTok landing](screenshots/desktop-110-tiktok-landing.png) · [Spotify landing](screenshots/desktop-110-spotify-landing.png)
 
 All six samples in each 12-second run and all 60 samples in each two-minute run had complete process-tree counters. The collector walks the host's descendant process tree with process creation-time matching. Private bytes measure committed memory private to those processes and can be added without counting shared pages twice. CPU is the sum of process CPU-time deltas divided by wall time and 32 logical processors. A median of zero means at least half the measured intervals rounded to zero. Private MiB change is the final complete sample minus the first. The two-minute observation cannot establish long-term memory growth.
 
@@ -34,6 +34,19 @@ The runs used Windows build 26300, 32 logical processors, 125.7 GiB of physical 
 | v1.1.0-rc.1 | `fd8e8b7a77817eb7f199fb8384d5d910d1de0e08` | `b3220cde4c0846e9537d814c86b9f25a149ccf03fcf2f4373383df266da44f36` |       29,122,048 |                                       715,085 / 32 |
 
 The production web bundle grew by 37,301 uncompressed bytes (5.5%). These byte counts cover the complete `dist` directory. The native executable figures apply to the instrumented build configuration above. Installer compression and platform-specific runtime redistribution affect release download size.
+
+## Signed-out TikTok playback and a synthetic notification
+
+An additional Windows run used native candidate revision `1181805a482e673509c2a3a7c3664345051e2cc5` (debug executable SHA-256 `bb9a864c713d2bb5e76f54523cc225a9b7530badcc01e87e5de9bd095cf7b59b`). A new profile had three configured services. TikTok was explicitly opened in Full TikTok mode with per-service audio muted and background pause enabled. Spotify retained its local landing, and the synthetic Mattermost service remained unloaded throughout the media samples. Only the live probe enabled scoped loopback WebView2 debugging to confirm HTML video state. The private-byte and CPU figures include every attributed descendant. All six two-second samples were complete in both workloads.
+
+| Workload                                     | Processes (median) | Private MiB (median) | CPU % (median) | Observed video state                        |
+| -------------------------------------------- | -----------------: | -------------------: | -------------: | ------------------------------------------- |
+| Full TikTok active, signed out               |                 16 |              1,161.1 |         0.7726 | Playing, time advanced from 0.15 to 12.84 s |
+| Spotify landing selected, TikTok kept loaded |                 16 |              1,035.8 |         0.0246 | Paused at 12.871 s throughout the capture   |
+
+On returning to TikTok, its page attempted to resume. Chat+ paused it by the next media event. The video was paused at 12.938 seconds when checked 750 ms after the switch. Trusted interaction within the visible site releases the hold. A live feed varies with content, network, region and runtime. These are individual observations from one video with no audio output.
+
+After those captures, the harness opened the loopback Mattermost fixture, switched back to Spotify and fired one silent Web Notification in the background fixture. Its WebView permission was granted. Within 65 ms the rail displayed unread activity. Within 85 ms the local Settings window reported successful native submission. These are upper bounds that include WebView inspection and polling, for one event. OS display time and delivery from an authenticated remote sender remain unmeasured.
 
 ## Reproduction
 
@@ -52,4 +65,4 @@ python -B $harness --binary $bin --identifier $id --output $output
 
 The harness checks that the identifier is embedded in the binary and that its Windows profile directories are unused. It writes one summary plus the collector's per-process samples, role totals and runtime provenance under the output directory. Both isolated profiles remain available for local inspection. Only synthetic screenshots explicitly captured from the local application shell belong in documentation.
 
-The signed-in Spotify app, Spotify playback alongside active workspaces, cross-platform authenticated messaging, and notification delivery latency require eligible test sessions. See the [provider compatibility matrix](PROVIDER_COMPATIBILITY.md) and [TikTok verification](providers/tiktok.md) for the corresponding coverage.
+To repeat the live check, build revision `1181805` under a new benchmark identifier and add `--live-tiktok-only` to the Python invocation. This opens the public site, verifies foreground and hidden playback through HTML video state, and submits one silent synthetic notification. The output adds two process-tree captures and `playback.json`. Use `--screenshots-only` with another fresh identifier to capture just the local landings. The signed-in Spotify app, Spotify playback alongside active workspaces, and authenticated cross-platform messaging require eligible test sessions. See the [provider compatibility matrix](PROVIDER_COMPATIBILITY.md) and [TikTok verification](providers/tiktok.md) for the corresponding coverage.
