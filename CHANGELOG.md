@@ -2,7 +2,7 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
-## 1.1.0-rc.1 - local release candidate
+## 1.1.0-alpha.1 - unreleased
 
 ### Added
 

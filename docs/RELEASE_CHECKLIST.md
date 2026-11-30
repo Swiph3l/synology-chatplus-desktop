@@ -100,6 +100,7 @@ must use an artifact intended for public distribution.
 
 ## Publication
 
+- [ ] For `v1.1.0-alpha.1`, verify in the packaged app that selecting a GIF in Mattermost inserts it in the composer and ordinary external links still ask for confirmation. Once the prerelease is public and the fix is verified, close [issue #68](https://github.com/Swiph3l/synology-chatplus-desktop/issues/68) with a link to the published prerelease.
 - [ ] Review the generated Download section and the draft verification step. It
       matches uploaded files, URLs, sizes and GitHub SHA-256 digests to the staged
       installers, updater payloads, sidecar signatures, channel manifest and checksums.
