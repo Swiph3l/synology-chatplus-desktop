@@ -734,6 +734,15 @@ test("Mattermost selected-channel action uses only the matching public provider 
   assert.equal(step("12", true), "unavailable");
   f.foreground();
   assert.equal(step("12", false), "unavailable");
+  row.parentElement.classList.remove("active");
+  row.classList.add("selected");
+  assert.equal(
+    step("12", true),
+    "unavailable",
+    "drag multi-selection does not select the active conversation",
+  );
+  row.classList.remove("selected");
+  row.parentElement.classList.add("active");
   assert.equal(step("12", true), "waiting");
   assert.equal(opened, 1);
   menu();

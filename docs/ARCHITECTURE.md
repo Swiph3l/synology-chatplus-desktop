@@ -20,6 +20,13 @@ receive events without first being selected. Preloading does not change selectio
 take focus or acknowledge unread. See [service startup](SERVICE_STARTUP.md) for the
 queue and shutdown rules.
 
+Spotify's selected service renders a bundled local landing. Its OS session
+monitor starts only after explicit service binding. TikTok can restore its
+local landing on startup and creates its child on explicit selection. The
+collapsible Mini Player occupies a grid row alongside the measured service
+cell. Its controls can operate the bound player while a chat owns the visible
+child. [Media compatibility and state ownership](providers/spotify.md).
+
 The bundled services page measures the margins around its grid cell. Native code
 uses the current host client size and scale to set child controller bounds in
 physical pixels. The same calculation applies when a saved maximized window is

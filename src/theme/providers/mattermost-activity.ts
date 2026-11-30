@@ -153,7 +153,7 @@ export function mattermostChannelAction(document: Document, base: URL | null) {
         return "unavailable";
       const row = unique(
         document,
-        `${sidebar} ${channel}.selected.unread-title`,
+        `${sidebar} li.SidebarChannel.active > ${channel}.unread-title`,
       );
       const href = row?.getAttribute("href");
       if (!row || !href || !base) return "unavailable";

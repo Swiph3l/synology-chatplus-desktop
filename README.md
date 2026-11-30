@@ -53,15 +53,17 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-| Service           | Status                                                                                                                      |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                   |
-| Synology Chat     | Supported, with dedicated unread and notification integration                                                               |
-| Discord           | Dedicated unread/notification integration; Experimental service UI                                                          |
-| WhatsApp          | Experimental Web integration; positive unread evidence/native notifications; no read actions or unread totals               |
-| Messenger         | Experimental Facebook messages integration; browser-event unread/native notifications; no read actions or DOM unread totals |
-| Mattermost        | Experimental browser notifications; unread from incoming notification events, explicit local acknowledgement only           |
-| Slack             | Experimental web sessions; desktop unread/notifications disabled                                                            |
+| Service           | Status                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                                         |
+| Synology Chat     | Supported, with dedicated unread and notification integration                                                                                     |
+| Discord           | Dedicated unread/notification integration; Experimental service UI                                                                                |
+| WhatsApp          | Experimental. Shows the official notification-attention count when the linked chat list can verify it.                                            |
+| Messenger         | Experimental. Shows a binary indicator for eligible unread thread markers and notification arrivals.                                              |
+| Mattermost        | Experimental. Recognizes channel, thread and team activity and supports marking the selected unread channel as read.                              |
+| Spotify           | Experimental. Opens the official Web Player. An optional Mini Player can control a bound desktop session on compatible Windows and Linux systems. |
+| TikTok            | Experimental, opt-in. Opens Messages or the full site on selection. Hidden-video pause is optional.                                               |
+| Slack             | Experimental web sessions; desktop unread/notifications disabled                                                                                  |
 
 Discord has a dedicated notification adapter and remains experimental. Provider login/SSO, calls
 and other features depend on each web app and its policies.
@@ -169,6 +171,10 @@ Optional update checks contact GitHub for release metadata/packages. Notificatio
 previews use the provider's supplied content according to your preference. Diagnostics
 omit message content, credentials, cookies/tokens and private URLs. Your provider's
 own privacy policy still applies. See [security reporting](SECURITY.md).
+
+Spotify opens in your browser or a supported desktop app and uses that application's account.
+Desktop controls require explicit binding to one Chat+ service. Now-playing metadata stays in memory.
+TikTok uses a separate Chat+ WebView profile per configured instance. [Provider integration and privacy boundaries](docs/PROVIDER_INTEGRATION_UPGRADE.md).
 
 The project's [GitHub Security page](https://github.com/Swiph3l/synology-chatplus-desktop/security)
 lists its security policy and published advisories.

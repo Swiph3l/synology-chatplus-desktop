@@ -18,14 +18,15 @@ or IPC boundaries. User installation and feature information is in the
 
 ## Understand the application
 
-| Guide                                         | Contents                                                  |
-| --------------------------------------------- | --------------------------------------------------------- |
-| [Architecture](ARCHITECTURE.md)               | State ownership, storage, sessions and trust boundaries   |
-| [Service startup](SERVICE_STARTUP.md)         | Sequential background loading and lifecycle guards        |
-| [Providers](PROVIDERS.md)                     | Supported origins, capabilities and adding an integration |
-| [Notifications and unread](NOTIFICATIONS.md)  | Arrival, read proof, permissions and native delivery      |
-| [Theming](THEMING.md)                         | Shell design system, provider theme bootstrap and checks  |
-| [Links and downloads](LINKS_AND_DOWNLOADS.md) | Navigation confirmation and authenticated file transfers  |
+| Guide                                                          | Contents                                                            |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| [Architecture](ARCHITECTURE.md)                                | State ownership, storage, sessions and trust boundaries             |
+| [Service startup](SERVICE_STARTUP.md)                          | Sequential background loading and lifecycle guards                  |
+| [Providers](PROVIDERS.md)                                      | Supported origins, capabilities and adding an integration           |
+| [Provider integration report](PROVIDER_INTEGRATION_UPGRADE.md) | v1.1.0 provider behavior, reviewed source, licensing and validation |
+| [Notifications and unread](NOTIFICATIONS.md)                   | Arrival, read proof, permissions and native delivery                |
+| [Theming](THEMING.md)                                          | Shell design system, provider theme bootstrap and checks            |
+| [Links and downloads](LINKS_AND_DOWNLOADS.md)                  | Navigation confirmation and authenticated file transfers            |
 
 ## Maintain and release
 

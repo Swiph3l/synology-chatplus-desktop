@@ -24,7 +24,6 @@ pub(crate) enum PlaybackAction {
 pub(crate) enum PlaybackState {
     Playing,
     Paused,
-    Buffering,
     Stopped,
     Unknown,
 }

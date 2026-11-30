@@ -97,7 +97,7 @@ used. See [Service startup](SERVICE_STARTUP.md) for background view lifetime.
 
 ## Read acknowledgement
 
-Automatic acknowledgement requires all of:
+Foreground conversation acknowledgement requires all of:
 
 - The current native foreground generation and correct selected enabled service.
 - Genuine trusted interaction in the uniquely mapped conversation/main composer,
@@ -153,13 +153,13 @@ provider permission repair and notification settings. Unsupported actions are
 omitted. Local acknowledgement is labelled **local** and makes no server-side read
 claim.
 
-| Provider                          | Mark current                                             | Mark all                                |
-| --------------------------------- | -------------------------------------------------------- | --------------------------------------- |
-| Synology ChatPlus / Synology Chat | Unavailable without exact message mapping                | Local acknowledgement for that instance |
-| Discord                           | Local acknowledgement for a mapped, previously unread DM | Bounded public Inbox action             |
-| WhatsApp / Messenger              | Unavailable                                              | Local acknowledgement for that instance |
-| Mattermost                        | Unavailable                                              | Local acknowledgement for that instance |
-| Slack                             | Unavailable                                              | Unavailable                             |
+| Provider                          | Mark current                                                    | Mark all                                |
+| --------------------------------- | --------------------------------------------------------------- | --------------------------------------- |
+| Synology ChatPlus / Synology Chat | Unavailable without exact message mapping                       | Local acknowledgement for that instance |
+| Discord                           | Local acknowledgement for a mapped, previously unread DM        | Bounded public Inbox action             |
+| WhatsApp / Messenger              | Unavailable                                                     | Local acknowledgement for that instance |
+| Mattermost                        | Submit the public action for the matched current unread channel | Local acknowledgement for that instance |
+| Slack                             | Unavailable                                                     | Unavailable                             |
 
 Discord current read requires the service to be active in the native foreground,
 a stable visible latest DM pane and read evidence for the exact previously
@@ -311,14 +311,17 @@ archived, locked and hidden conversations from this counter. Browser events stil
 deliver banners but cannot independently latch its indicator. Local **Mark all
 as read** suppresses the current attention baseline; a new native event rearms
 fresh counter observation even when the numeric counter has not changed.
-Unavailable or unsupported counter metadata preserves the last known state.
+The rail displays the verified number separately from total unread messages.
+Unavailable counter metadata withdraws the exact number and preserves cached
+binary activity. Explicit local acknowledgement clears the displayed number.
 Every counter packet carries a document nonce and revision. Native rechecks the
 current document, configured instance, bridge and incoming boundary before using
 it, so an old page or delayed packet cannot clear a newer observation.
 
-Messenger browser events come from the whole Facebook origin and may include
-non-messaging notifications; provider-side categories remain authoritative. See
-[Provider adapter contracts](PROVIDERS.md#adapter-contracts).
+Messenger browser events can come from the whole Facebook origin. A visible
+thread marker on the Messages route can also establish binary activity. Markers
+never generate a toast. Removing one does not prove a remote read across all
+conversations. [Messenger evidence and limitations](providers/messenger.md)
 
 ### Mattermost
 
@@ -331,15 +334,16 @@ can be repaired with **More > Allow provider notifications** for that instance,
 followed by reload if the provider caches its permission state. See
 [Mattermost Web notification settings](https://docs.mattermost.com/end-user-guide/preferences/manage-your-web-notifications).
 
-Real arrivals latch unread. Older releases, including 11.7.2, put the notification
-body in `Notification.tag`, so tags cannot identify a post. Exact foreground toast
-suppression and current-conversation acknowledgement remain unavailable. The
-adapter instead checks documented same-origin read metadata after trusted
-engagement in the mapped main conversation/composer.
+Real arrivals and explicit sidebar markers can establish binary unread activity.
+Older releases, including 11.7.2, put the notification body in `Notification.tag`,
+so tags cannot identify a post. Exact foreground toast suppression remains
+unavailable. The adapter checks documented same-origin read metadata after
+trusted engagement or an eligible sidebar transition.
 
-Automatic verification currently requires the audited server version 11.7.2 and
-an unlicensed deployment. The public client config/license must confirm this both
-before and after the query. In that version unlicensed stores read the primary;
+Automatic verification covers exact unlicensed server builds 11.7.2, 11.7.16,
+11.11.5 and 12.1.1. Public client configuration and licensing metadata must
+confirm the same build and primary-read topology before and after the query.
+In these versions unlicensed stores read the primary;
 licensed servers may use lagging replicas, so matching counters alone cannot prove
 that a new arrival was included. Other versions, missing license evidence or a
 changed server configuration remain unknown and retain local all-read. See
@@ -357,15 +361,14 @@ no authorization header/private store/post-body endpoint and perform no server
 mark-read action. Channel metadata is reduced to IDs/counters in memory and never
 logged or persisted. Responses and pagination are bounded.
 
-Only a complete, fresh zero can acknowledge completed native arrivals. Positive
-or unavailable metadata does not manufacture initial unread or counts. Native
-foreground/generation/arrival and route/content changes invalidate queries. Fresh
-trusted conversation engagement is required; focus, service/toast selection and
-mere metadata availability cannot mark messages read. A bounded retry may wait for
-Mattermost's own read updater; a timer itself never clears unread. A server receipt
-supplies read evidence rather than a physical-bottom guess over virtualized
-history; receipts expire and native acceptance stops repeated queries until a new
-arrival.
+Only a complete, fresh zero can acknowledge completed native arrivals. The
+foreground conversation check remains tied to trusted input in a mapped pane.
+When the provider removes its last rendered unread marker, a separate trigger
+can run the same read-only verification in the background. Restoration and
+reconnection can recheck outstanding activity. Rust checks the receipt against
+the current document, service, bridge and captured arrival generation before
+clearing anything. A newer or pending arrival keeps its unread state.
+[Source contracts and fixtures](providers/mattermost.md)
 
 **Mark all as read (local)** remains available when verification cannot establish
 zero. It clears only the clicked instance's captured Chat+ unread; later arrivals

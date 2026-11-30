@@ -48,10 +48,20 @@ impl Drop for Observer {
 
 fn unique_spotify(manager: &Manager) -> WinResult<Option<Session>> {
     let sessions = manager.GetSessions()?;
-    let mut matched = None;
-    for index in 0..sessions.Size()? {
+    let candidates = (0..sessions.Size()?).map(|index| {
         let session = sessions.GetAt(index)?;
-        if session.SourceAppUserModelId()?.to_string_lossy() == SPOTIFY_APP {
+        Ok((session.SourceAppUserModelId()?.to_string_lossy(), session))
+    });
+    unique_packaged_session(candidates)
+}
+
+fn unique_packaged_session<T>(
+    candidates: impl IntoIterator<Item = WinResult<(String, T)>>,
+) -> WinResult<Option<T>> {
+    let mut matched = None;
+    for candidate in candidates {
+        let (source, session) = candidate?;
+        if source == SPOTIFY_APP {
             if matched.is_some() {
                 return Ok(None);
             }
@@ -247,7 +257,31 @@ mod tests {
 
     #[test]
     fn packaged_identity_is_exact_and_unbound_commands_fail_closed() {
-        assert_ne!(SPOTIFY_APP, "Spotify.exe");
+        let choose = |ids: &[&str]| {
+            unique_packaged_session(
+                ids.iter()
+                    .enumerate()
+                    .map(|(index, id)| Ok((id.to_string(), index))),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            choose(&[
+                "Spotify.exe",
+                "browser",
+                "SpotifyAB.SpotifyMusic_fake!Spotify"
+            ]),
+            None
+        );
+        assert_eq!(choose(&["browser", SPOTIFY_APP]), Some(1));
+        assert_eq!(choose(&[SPOTIFY_APP, SPOTIFY_APP]), None);
+        assert!(unique_packaged_session([
+            Ok((SPOTIFY_APP.to_owned(), 1)),
+            Err(windows::core::Error::from_hresult(
+                windows::Win32::Foundation::E_ACCESSDENIED
+            ))
+        ])
+        .is_err());
         assert!(!snapshot("unconfigured").available);
         assert!(
             control("unconfigured", "old-session", PlaybackAction::Next, &|| {
