@@ -28,7 +28,7 @@ relicense the vendored crate. Include the patched source and provenance in the
 corresponding-source distribution, and retain the glib notices with binary
 distribution notices. See the [backport policy](DEPENDENCY_POLICY.md#linux-advisory-boundary).
 
-The [provider integration attribution record](PROVIDER_INTEGRATION_UPGRADE.md#upstream-source-and-attribution)
+The [provider integration attribution record](maintainers/PROVIDER_INTEGRATION_1_1.md#upstream-source-and-attribution)
 links each reviewed wrapper, recipe and upstream implementation to its pinned
 revision, inspected files, license and adoption decision.
 
