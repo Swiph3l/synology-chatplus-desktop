@@ -1,5 +1,7 @@
 //! The Linux desktop session bus can identify one named MPRIS player. Never enumerate players.
-use super::{bounded_text, PlaybackAction, PlaybackState, SpotifyPlayback, UNAVAILABLE};
+use super::{
+    bounded_text, PlaybackAction, PlaybackDetail, PlaybackState, SpotifyPlayback, UNAVAILABLE,
+};
 use glib::{prelude::ObjectExt, variant::ToVariant};
 use gtk::{gio, glib};
 use std::{
@@ -96,7 +98,7 @@ fn session(bus: &gio::DBusConnection, owner: &str) -> String {
 fn milliseconds(value: Option<&glib::Variant>) -> Option<u64> {
     u64::try_from(value?.get::<i64>()?).ok().map(|us| us / 1000)
 }
-fn playback(id: &str, session: String, p: &Properties) -> SpotifyPlayback {
+fn playback(id: &str, session: String, p: &Properties, detail: PlaybackDetail) -> SpotifyPlayback {
     let mut result = SpotifyPlayback::unavailable(id);
     result.state = match p.get("PlaybackStatus").and_then(glib::Variant::str) {
         Some("Playing") => PlaybackState::Playing,
@@ -127,6 +129,9 @@ fn playback(id: &str, session: String, p: &Properties) -> SpotifyPlayback {
             }
         }
     }
+    if detail == PlaybackDetail::Transport {
+        return result;
+    }
     let metadata = p
         .get("Metadata")
         .and_then(|v| v.get::<Properties>())
@@ -150,7 +155,12 @@ fn playback(id: &str, session: String, p: &Properties) -> SpotifyPlayback {
         .filter(|pos| result.duration_ms.is_none_or(|duration| *pos <= duration));
     result
 }
-fn from_owner(bus: &gio::DBusConnection, id: &str, name: &str) -> Option<SpotifyPlayback> {
+fn from_owner(
+    bus: &gio::DBusConnection,
+    id: &str,
+    name: &str,
+    detail: PlaybackDetail,
+) -> Option<SpotifyPlayback> {
     let reply = call(
         bus,
         name,
@@ -163,14 +173,14 @@ fn from_owner(bus: &gio::DBusConnection, id: &str, name: &str) -> Option<Spotify
         return None;
     }
     let (properties,) = reply.get::<(Properties,)>()?;
-    let state = playback(id, session(bus, name), &properties);
+    let state = playback(id, session(bus, name), &properties, detail);
     (owner(bus).as_deref() == Some(name)).then_some(state)
 }
-pub(super) fn snapshot(id: &str) -> SpotifyPlayback {
+pub(super) fn snapshot(id: &str, detail: PlaybackDetail) -> SpotifyPlayback {
     let read = || {
         let bus = bus()?;
         let name = owner(&bus)?;
-        from_owner(&bus, id, &name)
+        from_owner(&bus, id, &name, detail)
     };
     read().unwrap_or_else(|| SpotifyPlayback::unavailable(id))
 }
@@ -178,6 +188,7 @@ pub(super) fn control(
     id: &str,
     expected: &str,
     action: PlaybackAction,
+    detail: PlaybackDetail,
     authorized: &dyn Fn() -> bool,
 ) -> Result<SpotifyPlayback, String> {
     let bus = bus().ok_or(UNAVAILABLE)?;
@@ -185,7 +196,7 @@ pub(super) fn control(
     if session(&bus, &name) != expected || !authorized() {
         return Err(UNAVAILABLE.into());
     }
-    let current = from_owner(&bus, id, &name).ok_or(UNAVAILABLE)?;
+    let current = from_owner(&bus, id, &name, PlaybackDetail::Transport).ok_or(UNAVAILABLE)?;
     if !current.actions.contains(&action) || !authorized() {
         return Err(UNAVAILABLE.into());
     }
@@ -200,7 +211,7 @@ pub(super) fn control(
     if !authorized() {
         return Err(UNAVAILABLE.into());
     }
-    Ok(from_owner(&bus, id, &name).unwrap_or_else(|| SpotifyPlayback::unavailable(id)))
+    Ok(from_owner(&bus, id, &name, detail).unwrap_or_else(|| SpotifyPlayback::unavailable(id)))
 }
 
 pub(super) struct Watch {
@@ -319,7 +330,11 @@ mod tests {
             ])
             .to_variant(),
         );
-        let state = playback("music", "bus@:1.8".into(), &p);
+        let transport = playback("music", "bus@:1.8".into(), &p, PlaybackDetail::Transport);
+        assert!(transport.available && !transport.actions.is_empty());
+        assert!(transport.title.is_none() && transport.artists.is_empty());
+        assert!(transport.position_ms.is_none() && transport.duration_ms.is_none());
+        let state = playback("music", "bus@:1.8".into(), &p, PlaybackDetail::Track);
         assert!(state.available);
         assert_eq!(
             state.actions,
@@ -333,9 +348,13 @@ mod tests {
         );
         assert!(!serde_json::to_string(&state).unwrap().contains("https:"));
         p.insert("CanControl".into(), false.to_variant());
-        assert!(playback("music", "id".into(), &p).actions.is_empty());
+        assert!(
+            playback("music", "id".into(), &p, PlaybackDetail::Transport)
+                .actions
+                .is_empty()
+        );
         p.remove("PlaybackStatus");
-        assert!(!playback("music", "id".into(), &p).available);
+        assert!(!playback("music", "id".into(), &p, PlaybackDetail::Track).available);
     }
     #[test]
     fn volume_only_signals_are_ignored_and_invalidated_metadata_refreshes() {

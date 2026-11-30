@@ -823,7 +823,14 @@ pub async fn control_spotify_playback(
     action: crate::spotify_controls::PlaybackAction,
 ) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
     local_view(&window, &["main"])?;
-    crate::spotify_controls::control(&app, &service_id, &session_id, action).await
+    crate::spotify_controls::control(
+        &app,
+        &service_id,
+        &session_id,
+        action,
+        crate::spotify_controls::PlaybackDetail::Track,
+    )
+    .await
 }
 
 #[tauri::command]

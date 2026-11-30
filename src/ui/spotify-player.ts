@@ -76,11 +76,7 @@ export function mountSpotifyPlayer(
 
   const compact = button(() => {
     expanded = !expanded;
-    draw();
-    if (expanded) {
-      checkApp(selected?.id);
-      void refresh();
-    }
+    select(selected);
   });
   compact.className = "spotify-compact";
   compact.setAttribute("aria-controls", "spotify-panel");
@@ -207,7 +203,8 @@ export function mountSpotifyPlayer(
   function select(source: ServiceConfig | undefined) {
     selected = source;
     if (expanded) checkApp(source?.id);
-    const target = source?.controlSpotifyApp === true ? source.id : "";
+    const target =
+      expanded && source?.controlSpotifyApp === true ? source.id : "";
     if (target !== observed) {
       observed = target;
       playback = undefined;

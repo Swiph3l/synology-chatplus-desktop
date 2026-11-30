@@ -407,6 +407,32 @@ mod tests {
     }
 
     #[test]
+    fn quiet_hours_use_the_os_wall_clock_for_the_notification_instant() {
+        let now = OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap();
+        let offset = time::UtcOffset::local_offset_at(now).expect("system time zone");
+        let local = now.to_offset(offset);
+        let minute = u16::from(local.hour()) * 60 + u16::from(local.minute());
+        let policy = Policy {
+            quiet_hours: Some(QuietHours {
+                start_minute: minute,
+                end_minute: (minute + 1) % 1440,
+            }),
+            ..Policy::default()
+        };
+        assert!(matches!(
+            policy.suppression("service", now),
+            Some(crate::diagnostics::NotificationReason::QuietMode)
+        ));
+        assert!(policy
+            .suppression("service", now + time::Duration::minutes(1))
+            .is_none());
+        assert_eq!(
+            timestamp_ms(OffsetDateTime::from_unix_timestamp_nanos(-1).unwrap()),
+            -1
+        );
+    }
+
+    #[test]
     fn overnight_and_daytime_quiet_hours_use_local_minutes_with_exclusive_end() {
         for (start, end, samples) in [
             (

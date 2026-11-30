@@ -149,7 +149,7 @@ fn private_mpris_bus_handles_reconnects_permissions_and_unrelated_players() {
         return;
     }
     let unrelated = Player::new("org.mpris.MediaPlayer2.other");
-    assert!(!snapshot("music").available);
+    assert!(!snapshot("music", PlaybackDetail::Track).available);
     let observations = Arc::new(AtomicUsize::new(0));
     let signals = observations.clone();
     let watcher = watch(
@@ -173,29 +173,38 @@ fn private_mpris_bus_handles_reconnects_permissions_and_unrelated_players() {
     let player = Player::new(PLAYER);
     await_signal(0);
     let before = observations.load(Ordering::Relaxed);
-    let s = snapshot("music");
+    let s = snapshot("music", PlaybackDetail::Track);
     assert_eq!(s.title.as_deref(), Some("Fixture"));
     let session = s.session_id.unwrap();
-    assert!(control("music", &session, PlaybackAction::Pause, &|| false).is_err());
-    assert!(control("music", &session, PlaybackAction::Next, &|| true).is_err());
+    let send = |action, authorized| {
+        control(
+            "music",
+            &session,
+            action,
+            PlaybackDetail::Transport,
+            &|| authorized,
+        )
+    };
+    assert!(send(PlaybackAction::Pause, false).is_err());
+    assert!(send(PlaybackAction::Next, true).is_err());
     assert_eq!(player.commands.load(Ordering::Relaxed), 0);
     assert_eq!(
-        control("music", &session, PlaybackAction::Pause, &|| true)
-            .unwrap()
-            .state,
+        send(PlaybackAction::Pause, true).unwrap().state,
         PlaybackState::Paused
     );
     await_signal(before);
     let before = observations.load(Ordering::Relaxed);
     drop(player);
     await_signal(before);
-    assert!(!snapshot("music").available);
+    assert!(!snapshot("music", PlaybackDetail::Track).available);
     let replacement = Player::new(PLAYER);
     assert_ne!(
-        snapshot("music").session_id.as_deref(),
+        snapshot("music", PlaybackDetail::Track)
+            .session_id
+            .as_deref(),
         Some(session.as_str())
     );
-    assert!(control("music", &session, PlaybackAction::Pause, &|| true).is_err());
+    assert!(send(PlaybackAction::Pause, true).is_err());
     assert_eq!(replacement.commands.load(Ordering::Relaxed), 0);
     assert_eq!(unrelated.commands.load(Ordering::Relaxed), 0);
     assert_eq!(unrelated.reads.load(Ordering::Relaxed), 0);

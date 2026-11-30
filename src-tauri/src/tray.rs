@@ -277,14 +277,23 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         service,
                         session,
                         action,
-                    } => spotify_controls::control(&app, &service, &session, action)
-                        .await
-                        .map(|_| ()),
+                    } => spotify_controls::control(
+                        &app,
+                        &service,
+                        &session,
+                        action,
+                        spotify_controls::PlaybackDetail::Transport,
+                    )
+                    .await
+                    .map(|_| ())
+                    .map_err(|_| "common.unavailable"),
                     SpotifyCommand::Open(service) => {
                         crate::commands::launch_spotify_web_player(&app, &service)
+                            .map_err(|_| "externalLink.failed")
                     }
                 };
-                if let Err(message) = result {
+                if let Err(key) = result {
+                    let message = crate::i18n::text(&crate::state::current(&app).language, key);
                     crate::shell::report(&app, message);
                 }
             });

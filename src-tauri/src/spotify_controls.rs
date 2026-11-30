@@ -18,12 +18,22 @@ pub(crate) enum PlaybackAction {
     Next,
     Previous,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PlaybackDetail {
+    Transport,
+    Track,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PlaybackState {
     Playing,
     Paused,
+    #[allow(
+        dead_code,
+        reason = "GSMTC and MPRIS do not distinguish buffering from other transitions"
+    )]
+    Buffering,
     Stopped,
     Unknown,
 }
@@ -182,7 +192,7 @@ fn request_refresh(app: &AppHandle, id: &str, generation: u64) {
     let id = id.to_owned();
     tauri::async_runtime::spawn(async move {
         loop {
-            let _ = sample(&app, &id, generation, None).await;
+            let _ = sample(&app, &id, generation, PlaybackDetail::Transport, None).await;
             let again = app.state::<Monitor>().with(|m| {
                 let b = m.current(&id, generation)?;
                 if std::mem::take(&mut b.refresh_pending) {
@@ -236,6 +246,7 @@ async fn sample(
     app: &AppHandle,
     id: &str,
     version: u64,
+    detail: PlaybackDetail,
     action: Option<(String, PlaybackAction)>,
 ) -> Result<SpotifyPlayback, String> {
     let app = app.clone();
@@ -264,9 +275,9 @@ async fn sample(
                     .strip_prefix(&prefix)
                     .filter(|s| !s.is_empty() && s.len() <= 256)
                     .ok_or(UNAVAILABLE)?;
-                platform::control(&id, owner, action, &authorized)?
+                platform::control(&id, owner, action, detail, &authorized)?
             }
-            None => platform::snapshot(&id),
+            None => platform::snapshot(&id, detail),
         };
         if !authorized() {
             return Err(UNAVAILABLE.into());
@@ -300,16 +311,17 @@ async fn sample(
 pub(crate) async fn get(app: &AppHandle, id: &str) -> Result<SpotifyPlayback, String> {
     settings_changed(app);
     let version = generation(app, id).ok_or(UNAVAILABLE)?;
-    sample(app, id, version, None).await
+    sample(app, id, version, PlaybackDetail::Track, None).await
 }
 pub(crate) async fn control(
     app: &AppHandle,
     id: &str,
     session: &str,
     action: PlaybackAction,
+    detail: PlaybackDetail,
 ) -> Result<SpotifyPlayback, String> {
     let version = generation(app, id).ok_or(UNAVAILABLE)?;
-    let result = sample(app, id, version, Some((session.to_owned(), action))).await;
+    let result = sample(app, id, version, detail, Some((session.to_owned(), action))).await;
     if result.is_ok() {
         let _ = app.emit_to("main", "spotify-playback-changed", id);
     }
@@ -333,13 +345,14 @@ mod platform {
     pub(super) fn watch(_: u64, _: Arc<dyn Fn() + Send + Sync>) -> Result<Box<dyn Send>, String> {
         Err(UNAVAILABLE.into())
     }
-    pub(super) fn snapshot(id: &str) -> SpotifyPlayback {
+    pub(super) fn snapshot(id: &str, _: PlaybackDetail) -> SpotifyPlayback {
         SpotifyPlayback::unavailable(id)
     }
     pub(super) fn control(
         _: &str,
         _: &str,
         _: PlaybackAction,
+        _: PlaybackDetail,
         _: &dyn Fn() -> bool,
     ) -> Result<SpotifyPlayback, String> {
         Err(UNAVAILABLE.into())
