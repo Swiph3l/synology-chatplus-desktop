@@ -28,6 +28,10 @@ relicense the vendored crate. Include the patched source and provenance in the
 corresponding-source distribution, and retain the glib notices with binary
 distribution notices. See the [backport policy](DEPENDENCY_POLICY.md#linux-advisory-boundary).
 
+The [provider integration attribution record](PROVIDER_INTEGRATION_UPGRADE.md#upstream-source-and-attribution)
+links each reviewed wrapper, recipe and upstream implementation to its pinned
+revision, inspected files, license and adoption decision.
+
 WebView2 is separately supplied by Microsoft. Synology's web application and marks
 remain third-party property. This project's license does not relicense dependencies.
 Before binary distribution, assemble required notices and corresponding source for

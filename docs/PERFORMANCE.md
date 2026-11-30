@@ -1,5 +1,7 @@
 # Performance policies and measurements
 
+Spotify uses a local landing page. Configuring it creates no provider WebView. Binding desktop controls explicitly enables OS event subscriptions. The Mini Player reads the selected session on changes and when expanded. External playback remains with the owning app during profile changes, minimization and service switching. TikTok creates its WebView on first explicit selection. An instance can pause its visible document's video when hidden and leaves resuming to the user. [RC measurements](PROVIDER_BENCHMARKS.md).
+
 ## Runtime policy
 
 Settings > Performance edits the preferences persisted with the local configuration.

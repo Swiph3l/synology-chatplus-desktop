@@ -29,13 +29,20 @@ Preserve these provider differences instead of applying a shared selector fix:
   muted and channel activity in the presentation summary. Exact mention counts
   need complete disjoint guild rows. Inbox read-all has its own completeness
   contract. Exercise per-instance modes, local clear and the default DM path.
-- WhatsApp uses its official notification-attention title counter. Zero is scoped
-  attention, not account-wide read. Current-chat correlation is unavailable.
-- Messenger's adapter reports unknown; browser notification arrivals own unread.
-  Its Facebook/Google verification navigation allowance does not establish that
-  fresh embedded Google login works.
-- Mattermost automatic zero requires the currently supported server/version and
-  primary-store metadata contract; other deployments retain explicit local read.
+- WhatsApp numeric attention belongs to the current linked chat list. Test title
+  replacement, scoped zero, logout/relink, offline fallback to a dot, and recovery.
+  Keep the number separate from total unread messages. No public tag-to-chat
+  mapping was verified. [Reviewed sources](../../../docs/providers/whatsapp.md)
+- Messenger accepts a positive explicitly labelled decoration in a recognized
+  visible inbox thread. Missing, muted or partial rows cannot confirm a remote
+  read. Browser notifications own toast content and click routing. Test the
+  Facebook Messages document separately from login, checkpoints and unrelated
+  Facebook pages. [Reviewed sources](../../../docs/providers/messenger.md)
+- Mattermost channel, thread and team decorations overlap. Report binary
+  activity. For cross-device zero validate the exact build, topology, complete
+  counters, document and incoming generation. Match the row, header and public
+  menu ID before submitting a user-requested channel read. Keep team-wide and
+  instance-local actions distinct. [Reviewed sources](../../../docs/providers/mattermost.md)
 - Slack has no unread or native notification adapter. Preserve Experimental
   status for integrations unless actual acceptance supports a status change.
 

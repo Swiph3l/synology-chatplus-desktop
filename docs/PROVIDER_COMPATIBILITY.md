@@ -1,5 +1,7 @@
 # Messenger compatibility in v1.0.4
 
+For the current development adapters, read the [v1.1.0 integration report](PROVIDER_INTEGRATION_UPGRADE.md). The observations below describe v1.0.4.
+
 Both Synology products have the Supported product designation. Discord, WhatsApp,
 Messenger, Mattermost and Slack are Experimental. The tables cover the Windows
 WebView2 implementation. An authenticated test run requires consented accounts,

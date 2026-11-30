@@ -10,38 +10,41 @@ closed registry, not a general browser or plugin framework.
 The table describes Windows integration. Experimental providers retain their own
 Web UI and may have account, browser or server-version compatibility limits.
 
-| Provider          | Status       | Unread evidence                         | Native browser notifications   | ChatPlus theme |
-| ----------------- | ------------ | --------------------------------------- | ------------------------------ | -------------- |
-| Synology ChatPlus | Supported    | Aggregate DOM                           | Yes                            | Yes            |
-| Synology Chat     | Supported    | Aggregate DOM                           | Yes                            | No             |
-| Discord           | Experimental | DM evidence and optional guild activity | Yes                            | No             |
-| WhatsApp          | Experimental | Official notification-attention counter | Yes                            | No             |
-| Messenger         | Experimental | Browser notification arrivals only      | Yes                            | No             |
-| Slack             | Experimental | Unavailable                             | No                             | No             |
-| Mattermost        | Experimental | Browser arrivals; verified server zero  | Yes                            | No             |
-| Custom web app    | Experimental | No DOM adapter                          | Yes, for its configured origin | No             |
+| Provider          | Status       | Unread evidence                                             | Native browser notifications   | ChatPlus theme |
+| ----------------- | ------------ | ----------------------------------------------------------- | ------------------------------ | -------------- |
+| Synology ChatPlus | Supported    | Aggregate DOM                                               | Yes                            | Yes            |
+| Synology Chat     | Supported    | Aggregate DOM                                               | Yes                            | No             |
+| Discord           | Experimental | DM evidence and optional guild activity                     | Yes                            | No             |
+| WhatsApp          | Experimental | Official notification-attention counter                     | Yes                            | No             |
+| Messenger         | Experimental | Explicit inbox markers and browser arrivals                 | Yes                            | No             |
+| Slack             | Experimental | Unavailable                                                 | No                             | No             |
+| Mattermost        | Experimental | Sidebar activity, browser arrivals and verified server zero | Yes                            | No             |
+| Custom web app    | Experimental | No DOM adapter                                              | Yes, for its configured origin | No             |
+| Spotify           | Experimental | Unavailable                                                 | No                             | No             |
+| TikTok            | Experimental | Unavailable                                                 | No                             | No             |
+
+Spotify is a local launcher with an optional desktop-session Mini Player. Choose one service in Settings to control the compatible installed Spotify client. The browser or Spotify app owns its account. TikTok has an explicit per-instance opt-in, two fixed entries and an optional pause-when-hidden preference. Both media providers skip automatic WebView startup. [Spotify](providers/spotify.md) · [TikTok](providers/tiktok.md).
 
 The following actions apply to a live, enabled service. A Windows toast can
 return a click to the originating browser notification. The provider determines
 whether that click opens a conversation. A local Notification Center entry
 opens its originating account. See [Notifications and unread](NOTIFICATIONS.md).
 
-| Provider                   | Categories and count scope                                                                            | Explicit read or clear action                                        |
-| -------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Synology ChatPlus and Chat | Aggregate navigation evidence. A partial list cannot establish an exact total.                        | Local clear and supported current-conversation evidence.             |
-| Discord                    | DMs, optional guild mentions and general activity. A number requires complete, distinct mention rows. | Public Inbox action with scope checks, or clear the local indicator. |
-| WhatsApp                   | Notification-attention count reported by the provider.                                                | Clear local state. Observed zero applies to the attention counter.   |
-| Messenger                  | Validated browser arrivals. Facebook can emit notifications outside Messenger.                        | Clear local state.                                                   |
-| Mattermost                 | Browser arrivals, with fresh server metadata for the supported zero check.                            | Clear local state.                                                   |
-| Slack and custom web apps  | No provider-specific read evidence.                                                                   | Provider UI owns remote read state.                                  |
+| Provider                   | Categories and count scope                                                                                                        | Explicit read or clear action                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Synology ChatPlus and Chat | Aggregate navigation evidence. A partial list cannot establish an exact total.                                                    | Local clear and supported current-conversation evidence.               |
+| Discord                    | DMs, optional guild mentions and general activity. A number requires complete, distinct mention rows.                             | Public Inbox action with scope checks, or clear the local indicator.   |
+| WhatsApp                   | Notification-attention count reported by the provider.                                                                            | Clear local state. Observed zero applies to the attention counter.     |
+| Messenger                  | Binary unread marker on an eligible Messages thread or a validated browser arrival. Facebook can also emit other notifications.   | Clear local state.                                                     |
+| Mattermost                 | Binary channel, direct/group message, thread and team activity. A complete server-zero check is available on audited deployments. | Submit the selected channel’s public read action or clear local state. |
+| Slack and custom web apps  | No provider-specific read evidence.                                                                                               | Provider UI owns remote read state.                                    |
 
 Configured providers keep their live views while the main window is hidden.
 A service set to start on demand can receive desktop events after its first
 open. A signed-in provider and OS permission are prerequisites for real
 delivery.
 
-See the [v1.0.4 compatibility matrix](PROVIDER_COMPATIBILITY.md) for capability-level
-evidence, unverified authenticated flows and a repeatable acceptance checklist.
+See the [provider integration report](PROVIDER_INTEGRATION_UPGRADE.md) for v1.1.0 evidence and limits. The [v1.0.4 compatibility matrix](PROVIDER_COMPATIBILITY.md) records earlier platform checks and the authenticated acceptance procedure.
 
 ## Identity and storage
 
@@ -79,15 +82,17 @@ change provider-side mute, membership or server administration.
 Configured URLs reject credentials, query parameters and fragments. Provider
 navigation can use normal routes and query parameters within its allowed origin.
 
-| Provider                          | Allowed embedded origin                    |
-| --------------------------------- | ------------------------------------------ |
-| Synology ChatPlus / Synology Chat | Exact configured HTTP(S) origin            |
-| Discord                           | `https://discord.com:443`                  |
-| WhatsApp                          | `https://web.whatsapp.com:443`             |
-| Messenger                         | `https://www.facebook.com:443`             |
-| Slack                             | HTTPS `slack.com` or a subdomain, port 443 |
-| Mattermost                        | Exact configured HTTP(S) origin            |
-| Custom web app                    | Exact configured HTTPS origin              |
+| Provider                          | Allowed embedded origin                                                    |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| Synology ChatPlus / Synology Chat | Exact configured HTTP(S) origin                                            |
+| Discord                           | `https://discord.com:443`                                                  |
+| WhatsApp                          | `https://web.whatsapp.com:443`                                             |
+| Messenger                         | `https://www.facebook.com:443`                                             |
+| Slack                             | HTTPS `slack.com` or a subdomain, port 443                                 |
+| Mattermost                        | Exact configured HTTP(S) origin                                            |
+| TikTok                            | `https://www.tiktok.com:443`, after user opt-in and selection              |
+| Spotify                           | Local landing with a fixed external handoff to `https://open.spotify.com/` |
+| Custom web app                    | Exact configured HTTPS origin                                              |
 
 Messenger also permits `https://accounts.google.com:443` for Facebook account
 verification navigation, including related popups and same-window redirects. This
@@ -213,8 +218,9 @@ WhatsApp excludes some muted, archived, locked and otherwise hidden chats from
 that counter. Zero means no attention in this scope, not that all account
 messages have been read. A recognized zero can clear the indicator after reading
 on another device or opening the conversation through WhatsApp's own sidebar.
-Unknown titles, incomplete or missing authenticated UI and loading screens retain
-the previous known attention state. Contact, preview and photo labels are not
+The rail displays the verified attention count with its own localized label. An
+offline page, unknown title or loading view falls back to cached binary activity.
+Replacing the chat list requires fresh readiness evidence. Contact, preview and photo labels are not
 inspected; visible row positions and bare message IDs are not treated as chat
 identities.
 
@@ -270,12 +276,13 @@ cause or remedy yet. A working session that was already signed in does not
 verify fresh login. Retain these as separate acceptance results when reporting
 authentication behavior.
 
-The dedicated DOM adapter reports unknown. Browser notification arrivals supply
-unread and native delivery; Facebook navigation badges, contact labels, title
-counts and missing/filtered lists are not message evidence. Counts, conversation
-correlation and provider read actions are unavailable. **Mark all as read (local)**
-clears only that instance's Chat+ unread state; it does not read messages on
-the server. Later native arrivals restore unread.
+A recognized thread in the Facebook Messages list can contribute a binary unread
+marker. The adapter checks visible, explicitly labelled unread decorations and
+skips recognized muted rows. Missing or filtered rows give unknown evidence.
+Browser notifications provide native delivery and can independently establish
+unread. **Mark all as read (local)** clears the captured state for that instance.
+Numeric totals, conversation correlation and remote read actions remain
+unverified. See the [Messenger source and fixture report](providers/messenger.md).
 
 This is a whole-origin Facebook session: navigation and browser notifications can
 include non-Messenger Facebook content. Chat+ cannot reliably classify every
@@ -289,23 +296,22 @@ and Meta.
 Mattermost requires an explicit server URL and uses its normal Web login in an
 isolated profile. Standard browser `Notification` events pass through the shared
 native bridge, validated against that instance's exact configured origin and live
-session. Browser arrivals own unread. A dedicated adapter maps the main message
-pane/composer and checks complete channel, membership and team/thread read metadata
-through documented same-origin GET endpoints after trusted conversation engagement.
+session. The adapter also recognizes rendered channel, DM, group, thread and team
+activity. These indicators overlap, so the sidebar shows a dot. Disappearance
+of a previously observed indicator can trigger a read-only check of complete
+channel, membership and team/thread metadata through same-origin API v4 endpoints.
 The existing WebView session authenticates requests; tokens/cookies and private
 stores are not read. Requests do not mark server messages read, and message bodies
 are not fetched. Metadata is reduced in memory and never logged or persisted.
 
-Automatic verification currently requires version 11.7.2 and a public unlicensed
-status, which establishes primary-store reads in the audited release. Licensed or
-unknown deployments and other versions retain explicit local all-read: lagging
-read replicas cannot provide the required fresh-zero guarantee. Incomplete or
-incompatible metadata also remains unknown; no account-wide count is invented.
-Legacy text tags are not treated as post IDs, so exact foreground suppression and
-current-conversation read remain unavailable. **Mark all as read (local)** provides
-an instance-scoped fallback. Later arrivals restore unread. See
-[Notifications and unread](NOTIFICATIONS.md#mattermost). ChatPlus theme CSS is not
-injected.
+Automatic verification requires an audited version and public unlicensed status
+to establish primary-store reads. Licensed installations may read from replicas.
+Missing or incompatible metadata gives unknown evidence. In the active service,
+**More → Mark current channel as read in Mattermost** operates the provider's
+public menu when the selected unread row, header and menu item identify the
+same channel. **Mark all as read (local)** clears this instance's Chat+ indicator.
+Mattermost's own confirmed team-wide action remains in its Web UI.
+[Supported versions, API evidence and limits](providers/mattermost.md)
 
 Browser permission, Chat+ global delivery, the instance's notification toggle
 and Mattermost's own **Desktop and mobile notifications** preference must allow

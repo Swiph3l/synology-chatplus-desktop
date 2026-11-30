@@ -14,11 +14,22 @@ provider plus URL additionally define the live session. Renaming or reordering
 must preserve profiles. Removing a service closes the view and retains its disk
 profile. The migrated `chatplus` service keeps its legacy default store.
 
+The Windows geometry harness also opens two Mattermost services on one
+loopback origin. After a restart, rename, reorder and URL-path swap, verify each
+service still reads its original synthetic storage value. The configured top
+page receives the provider observer and its same-origin iframe receives none.
+
 For geometry work, use `service_layout.rs` for creation and synchronization.
 Register window listeners before restoring and presenting Main. The local
 services grid reports chrome insets, while queued native work reads current
 client size and DPI on the UI thread. Keep partially created background views
 offscreen. Test both a saved maximized window and a normal window.
+
+Media providers have distinct lifecycles. Spotify uses the local shell and the
+selected OS session. TikTok opens on explicit selection. Keep the Mini Player
+in the measured grid so native child bounds follow expansion and collapse.
+Gate platform actions on current per-instance consent, session identity and
+reported transport capabilities. See `docs/providers/spotify.md` before changing playback.
 
 Creation reserves identity and a generation ticket before UI dispatch. Revalidate
 late load callbacks and completion against that ticket; an old callback must not
