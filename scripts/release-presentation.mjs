@@ -33,6 +33,13 @@ export function publicNames(version) {
   return names;
 }
 
+export function releaseTitle(version) {
+  const alpha = /^(\d+\.\d+\.\d+)-alpha\.(\d+)$/.exec(version);
+  return alpha
+    ? `Chat+ Desktop ${alpha[1]} Alpha ${alpha[2]}`
+    : `Chat+ Desktop v${version}`;
+}
+
 export function releaseNotes(project, version, changelog) {
   const changes = changesForVersion(changelog, version);
   const link = (label, name) =>
@@ -40,6 +47,12 @@ export function releaseNotes(project, version, changelog) {
   const windows = packageNames("windows-x86_64", version);
   const linux = packageNames("linux-x86_64", version);
   return [
+    ...(manifestName(version) === "latest-prerelease.json"
+      ? [
+          "This is a prerelease. To find it in an existing Chat+ installation, enable **Include beta updates** in Settings → Updates and check for updates.",
+          "",
+        ]
+      : []),
     "## Download Chat+",
     "",
     `- **Windows (64-bit)** — ${link("Download Windows Setup", windows.updater)}. Run the installer.`,
@@ -155,19 +168,28 @@ if (
 ) {
   const project = JSON.parse(await readFile("project.json", "utf8"));
   const { version } = JSON.parse(await readFile("package.json", "utf8"));
-  const notes = releaseNotes(
-    project,
-    version,
-    await readFile("CHANGELOG.md", "utf8"),
-  );
-  if (process.argv[2] === "--verify-draft") {
-    const release = JSON.parse(await readFile(process.argv[3], "utf8"));
-    await verifyDraft(project, version, release, "public-release", notes);
-    console.log(
-      `Verified download URLs, notes, sizes and SHA-256 for ${release.assets.length} draft files.`,
-    );
+  if (process.argv[2] === "--title") {
+    console.log(releaseTitle(version));
   } else {
-    await stageRelease(project, version, "release-artifacts", "public-release");
-    await writeFile("release-notes.md", notes);
+    const notes = releaseNotes(
+      project,
+      version,
+      await readFile("CHANGELOG.md", "utf8"),
+    );
+    if (process.argv[2] === "--verify-draft") {
+      const release = JSON.parse(await readFile(process.argv[3], "utf8"));
+      await verifyDraft(project, version, release, "public-release", notes);
+      console.log(
+        `Verified download URLs, notes, sizes and SHA-256 for ${release.assets.length} draft files.`,
+      );
+    } else {
+      await stageRelease(
+        project,
+        version,
+        "release-artifacts",
+        "public-release",
+      );
+      await writeFile("release-notes.md", notes);
+    }
   }
 }

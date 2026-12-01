@@ -1164,6 +1164,52 @@ mod tests {
     }
 
     #[test]
+    fn alpha_one_preview_sequence_keeps_stable_updates_separate() {
+        let releases = [
+            ("v1.0.6", false),
+            ("v1.1.0-alpha.1", true),
+            ("v1.1.0-alpha.2", true),
+            ("v1.1.0-beta.1", true),
+            ("v1.1.0-rc.1", true),
+            ("v1.1.0", false),
+        ];
+        let cases = [
+            ("1.0.5", false, 2, Some("1.0.6")),
+            ("1.0.6", false, 2, None),
+            ("1.0.6", true, 2, Some("1.1.0-alpha.1")),
+            ("1.1.0-alpha.1", true, 3, Some("1.1.0-alpha.2")),
+            ("1.1.0-alpha.2", true, 4, Some("1.1.0-beta.1")),
+            ("1.1.0-beta.1", true, 5, Some("1.1.0-rc.1")),
+            ("1.1.0-rc.1", false, 6, Some("1.1.0")),
+        ];
+        for (installed, preview, published, expected) in cases {
+            let candidates = releases[..published]
+                .iter()
+                .map(|&(tag, prerelease)| github_release(tag, false, prerelease))
+                .collect();
+            let selected = select_release(
+                candidates,
+                &Version::parse(installed).unwrap(),
+                preview,
+                &configuration(),
+            )
+            .unwrap_or_else(|error| panic!("{installed}: {}", error.message));
+            match (selected, expected) {
+                (EndpointSelection::Found(selected), Some(next)) => {
+                    let version = Version::parse(next).unwrap();
+                    assert_eq!(selected.version, version);
+                    assert!(selected
+                        .manifest
+                        .path()
+                        .ends_with(manifest_name(!version.pre.is_empty())));
+                }
+                (EndpointSelection::NoEligibleRelease, None) => {}
+                _ => panic!("Unexpected update selection for {installed} (preview={preview})"),
+            }
+        }
+    }
+
+    #[test]
     fn published_release_selection_covers_stable_and_beta_upgrade_matrix() {
         for (case, current, include_beta_updates, releases, expected) in [
             (

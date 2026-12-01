@@ -7,6 +7,7 @@ import path from "node:path";
 import {
   publicNames,
   releaseNotes,
+  releaseTitle,
   stageRelease,
   verifyDraft,
 } from "../scripts/release-presentation.mjs";
@@ -25,6 +26,15 @@ const changelog =
   "# Changelog\n\n## 1.0.4 - Prepared\n\n### Added\n\n- New feature.\n\n## 1.0.3 - Earlier\n\nOlder changes.\n";
 const canonical = `ChatPlus-Desktop-${version}-x86_64.AppImage`;
 const updater = `linux-x86_64--ChatPlus-Desktop_${version}_amd64.AppImage`;
+
+test("the first alpha draft has the requested title, preview opt-in and versioned downloads", () => {
+  const alpha = "1.1.0-alpha.1";
+  assert.equal(releaseTitle(alpha), "Chat+ Desktop 1.1.0 Alpha 1");
+  assert.equal(releaseTitle(version), "Chat+ Desktop v1.0.4");
+  const notes = releaseNotes(project, alpha, changelog.replace(version, alpha));
+  assert.match(notes, /enable \*\*Include beta updates\*\*/);
+  assert.match(notes, /\/download\/v1\.1\.0-alpha\.1\//);
+});
 
 test("download choices match the public files and only describe the target release", () => {
   const notes = releaseNotes(project, version, changelog);

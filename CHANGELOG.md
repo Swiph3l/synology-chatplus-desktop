@@ -12,6 +12,7 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 - Add an isolated HTTPS web app, set zoom per account, and preview a local configuration backup before restoring it.
 - View recent notices by account in the local Notification Center. Set priority, temporary mute, quiet hours and preview privacy independently.
 - Search desktop settings and choose a performance profile. On supported Windows runtimes, eligible background services can use WebView2's low memory target while remaining open.
+- Start notification-priority accounts first and choose which services load on demand. The Performance panel reports resource usage when the platform exposes the required counters.
 
 ### Improved
 
@@ -28,6 +29,17 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 - Restore the service viewport on maximized Windows startup and synchronize its bounds when the desktop layout or display scale changes.
 - Preserve the originating service on Windows when a provider notification click callback fails. Deduplicate repeated Discord WebKit events with the same validated message identifier.
 - Let Mattermost's GIF picker insert the selected GIF into the composer.
+
+### Upgrade and test
+
+- Back up your service configuration before upgrading if you need to restore it later. The export contains preferences and service definitions. Your WebView profiles hold your sign-ins separately.
+- Test account switching and notifications with your usual services. For Mattermost, select a GIF and confirm it appears in the composer. If you report a problem, include the app version, platform and provider. Share a sanitized report with the [issue tracker](https://github.com/Swiph3l/synology-chatplus-desktop/issues).
+
+### Known limitations
+
+- Spotify opens in the official desktop player where supported or in a browser. The Mini Player offers native controls only for compatible desktop sessions on Windows and Linux.
+- TikTok is experimental and requires opt-in. Video depends on the system web runtime and codecs. Read and send messages in TikTok itself.
+- macOS and Linux remain candidate platforms. See the [provider guide](https://github.com/Swiph3l/synology-chatplus-desktop/blob/main/docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup and provider limits.
 
 ## 1.0.6 - 2026-11-20
 
