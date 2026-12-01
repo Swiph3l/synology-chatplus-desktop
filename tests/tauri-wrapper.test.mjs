@@ -17,6 +17,7 @@ test("macOS preview metadata preserves permissions and uses Apple version fields
   const plist = await readFile("src-tauri/Info.plist", "utf8");
   for (const [version, build] of [
     ["1.1.0-alpha.1", "1.1.0a1"],
+    ["1.1.0-alpha.3", "1.1.0a3"],
     ["1.1.0-beta.2", "1.1.0b2"],
     ["1.1.0-rc.3", "1.1.0fc3"],
   ]) {

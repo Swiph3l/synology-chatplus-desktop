@@ -97,13 +97,19 @@ async function fixture(overrides = {}, behavior = {}) {
   await context.externalLinkUi.renderExternalLink();
   const responses = () =>
     calls.filter(({ command }) => command === "respond_external_link_prompt");
-  const key = (value, target = document, composing = false) => {
+  const key = (
+    value,
+    target = document,
+    composing = false,
+    shiftKey = false,
+  ) => {
     const event = new window.Event("keydown", {
       bubbles: true,
       cancelable: true,
     });
     Object.defineProperty(event, "key", { value });
     Object.defineProperty(event, "isComposing", { value: composing });
+    Object.defineProperty(event, "shiftKey", { value: shiftKey });
     target.dispatchEvent(event);
     return event;
   };
@@ -185,6 +191,22 @@ test("Cancel and Escape reject; Enter on page/URL cannot approve and IME Escape 
   click.document.querySelector(".external-link-cancel").click();
   await settle();
   assert.equal(click.responses()[0].args.accepted, false);
+});
+
+test("Tab and Shift+Tab wrap inside the prompt and skip an unavailable Open action", async () => {
+  for (const prompt of [{}, { origin: "https://different.test" }]) {
+    const f = await fixture(prompt);
+    const url = f.document.querySelector(".external-link-url");
+    const last = f.document.querySelector(
+      prompt.origin ? ".external-link-cancel" : ".external-link-open",
+    );
+    last.focus();
+    assert.equal(f.key("Tab").defaultPrevented, true);
+    assert.equal(f.document.activeElement, url);
+    assert.equal(f.key("Tab", url, false, true).defaultPrevented, true);
+    assert.equal(f.document.activeElement, last);
+    assert.equal(f.responses().length, 0);
+  }
 });
 
 test("language, explicit theme and live theme updates use the narrow prompt/event contract", async () => {

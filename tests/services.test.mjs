@@ -1439,7 +1439,7 @@ test("arrow navigation and connection events leave selection and service nodes i
   );
 });
 
-test("Spotify stays dormant until configured and hands off only on a user gesture", async () => {
+test("Spotify stays dormant until configured and opens the isolated player before offering external playback", async () => {
   const f = await contextFixture();
   const render = (services, activeService) =>
     f.events.get("services-changed")({
@@ -1458,7 +1458,8 @@ test("Spotify stays dormant until configured and hands off only on a user gestur
   assert.equal(
     f.calls.some(
       (c) =>
-        c.command === "get_spotify_playback" ||
+        (c.command === "get_spotify_playback" &&
+          c.args.detail !== "transport") ||
         c.command.startsWith("open_spotify"),
     ),
     false,
@@ -1468,6 +1469,9 @@ test("Spotify stays dormant until configured and hands off only on a user gestur
     "Studio",
   );
   f.document.querySelector(".spotify-landing button").click();
+  assert.equal(f.calls.at(-1).command, "activate_service");
+  assert.equal(f.calls.at(-1).args.id, "music");
+  f.document.querySelectorAll(".spotify-landing button")[1].click();
   assert.equal(f.calls.at(-1).command, "open_spotify_web_player");
   assert.equal(f.calls.at(-1).args.id, "music");
   f.document.querySelector(".spotify-compact").click();
@@ -1481,8 +1485,144 @@ test("Spotify stays dormant until configured and hands off only on a user gestur
   assert.equal(f.document.querySelector(".spotify-compact"), null);
   assert.equal(f.document.querySelector(".spotify-panel"), null);
   assert.ok(f.document.querySelector(".spotify-landing"));
+  f.events.get("service-connection-changed")({
+    payload: { id: "music", connection: "connected" },
+  });
+  assert.equal(f.document.querySelector(".spotify-landing"), null);
   render([], null);
   assert.equal(f.document.querySelector(".spotify-landing"), null);
+});
+
+test("the Spotify preview form routes pasted and current tracks to the selected service, including when its Mini Player is hidden", async () => {
+  let rejectNavigation;
+  const f = await contextFixture((command) => {
+    if (command === "open_spotify_track" && rejectNavigation)
+      return Promise.reject("invalidTrack");
+  });
+  const services = [
+    { id: "music", provider: "spotify", name: "Music", enabled: true },
+    {
+      id: "second-music",
+      provider: "spotify",
+      name: "Studio",
+      enabled: true,
+      showMiniPlayer: false,
+    },
+  ];
+  f.events.get("services-changed")({
+    payload: { ...f.settings, services, activeService: "music" },
+  });
+  f.document.querySelector(".spotify-compact").click();
+  const form = f.document.querySelector(".spotify-preview form");
+  // LinkeDOM supplies DOM events but does not implement native form validation.
+  form.reportValidity = () => true;
+  const input = form.querySelector("input");
+  const link = "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl?si=share";
+  input.value = link;
+  f.dispatch(form, "submit");
+  await f.flush();
+  let requests = () =>
+    f.calls
+      .filter((c) => c.command === "open_spotify_track")
+      .map((c) => ({ ...c.args }));
+  assert.deepEqual(requests(), [
+    { id: "music", trackUrl: link, destination: "preview" },
+  ]);
+  assert.equal(input.value, "");
+  form.querySelector(".spotify-open-track").click();
+  await f.flush();
+  assert.deepEqual(requests().at(-1), {
+    id: "music",
+    trackUrl: null,
+    destination: "fullTrack",
+  });
+  input.value = link;
+  f.events.get("spotify-track-preview")({ payload: "second-music" });
+  assert.equal(f.document.activeElement, input);
+  assert.equal(input.value, "");
+  assert.ok(f.document.querySelector(".spotify-panel.spotify-preview-only"));
+  rejectNavigation = true;
+  f.dispatch(form, "submit");
+  await f.flush();
+  assert.deepEqual(requests().at(-1), {
+    id: "second-music",
+    trackUrl: null,
+    destination: "preview",
+  });
+  assert.match(
+    form.querySelector('[role="status"]').textContent,
+    /open.spotify.com/,
+  );
+  form.querySelector(".spotify-preview-close").click();
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  assert.ok(
+    !f.calls.some(
+      (c) =>
+        c.command === "open_spotify_web_player" ||
+        c.command === "open_spotify_app" ||
+        (c.command === "get_spotify_playback" &&
+          c.args.serviceId === "second-music"),
+    ),
+  );
+});
+
+test("Spotify sign-in guidance follows the active account document and remains visible with the Mini Player hidden", async () => {
+  const pending = [];
+  const f = await contextFixture((command) => {
+    if (command === "spotify_sign_in_page")
+      return new Promise((resolve) => pending.push(resolve));
+  });
+  const services = [
+    ...f.settings.services,
+    {
+      id: "music",
+      provider: "spotify",
+      name: "Music",
+      enabled: true,
+      showMiniPlayer: false,
+    },
+  ];
+  const select = (activeService) =>
+    f.events.get("services-changed")({
+      payload: { ...f.settings, services, activeService },
+    });
+  const notice = (id, method) =>
+    f.events.get("spotify-sign-in")({ payload: [id, method] });
+  select("music");
+  assert.equal(pending.length, 1);
+  notice("music", "email");
+  assert.match(
+    f.document.querySelector(".spotify-sign-in-help").textContent,
+    /Spotify account email/,
+  );
+  notice("music", "google");
+  notice("music", "email");
+  pending.shift()(false);
+  await f.flush();
+  assert.match(
+    f.document.querySelector(".spotify-sign-in-help").textContent,
+    /Google sign-in requires a separate browser/,
+  );
+  select("first");
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  notice("music", "google");
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  select("music");
+  pending.shift()(true);
+  await f.flush();
+  assert.match(
+    f.document.querySelector(".spotify-sign-in-help").textContent,
+    /Spotify account email/,
+  );
+  notice("music", "");
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  assert.ok(
+    !f.calls.some(
+      (c) =>
+        c.command.startsWith("open_spotify") ||
+        c.command === "get_spotify_playback",
+    ),
+  );
 });
 
 test("switching a TikTok entry discards the previous document's connection status", async () => {
@@ -1517,10 +1657,126 @@ test("switching a TikTok entry discards the previous document's connection statu
   );
 });
 
+test("the collapsed Spotify footer controls the embedded session from another chat without loading the player or reading track metadata", async () => {
+  let state;
+  let finishControl;
+  let rejectControl;
+  const f = await contextFixture((command, args) => {
+    if (command === "get_spotify_playback") {
+      assert.equal(args.detail, "transport");
+      assert.equal(args.checkMedia, false);
+      return state;
+    }
+    if (command === "control_spotify_playback")
+      return new Promise((resolve, reject) => {
+        finishControl = resolve;
+        rejectControl = reject;
+      });
+  });
+  const music = {
+    id: "music",
+    provider: "spotify",
+    name: "Studio",
+    enabled: true,
+  };
+  const desktop = { ...music, id: "desktop", controlSpotifyApp: true };
+  const render = (sources) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [...f.settings.services, ...sources],
+        activeService: "first",
+      },
+    });
+  render([desktop, music]);
+  await f.flush();
+  const notify = (id = "music") =>
+    f.events.get("spotify-playback-changed")({ payload: id });
+  const quick = f.document.querySelector(
+    ".footer-actions .spotify-quick-control",
+  );
+  assert.equal(quick.hidden, true);
+  const reads = () =>
+    f.calls.filter((c) => c.command === "get_spotify_playback");
+  assert.deepEqual(
+    reads().map((c) => c.args.serviceId),
+    ["music"],
+  );
+  notify("desktop");
+  await f.flush();
+  assert.equal(reads().length, 1);
+  state = {
+    serviceId: "music",
+    sessionId: "web/fixture",
+    available: true,
+    actions: ["play", "pause"],
+    state: "playing",
+  };
+  notify();
+  await f.flush();
+  assert.equal(quick.textContent, "Pause");
+  assert.equal(quick.hidden, false);
+  assert.match(quick.getAttribute("aria-label"), /Pause.*Studio/);
+  assert.equal(quick.title, quick.getAttribute("aria-label"));
+  quick.focus();
+  assert.equal(f.document.activeElement, quick);
+  assert.equal(f.document.querySelector(".spotify-panel"), null);
+  quick.click();
+  assert.equal(quick.disabled, true);
+  quick.click();
+  const controls = () =>
+    f.calls.filter((c) => c.command === "control_spotify_playback");
+  assert.deepEqual(
+    controls().map((c) => ({ ...c.args })),
+    [
+      {
+        serviceId: "music",
+        sessionId: "web/fixture",
+        action: "pause",
+        detail: "transport",
+      },
+    ],
+  );
+  state = { ...state, state: "paused" };
+  notify();
+  finishControl();
+  await f.flush();
+  assert.equal(quick.textContent, "Play");
+  assert.equal(quick.disabled, false);
+  quick.click();
+  assert.equal(controls()[1].args.action, "play");
+  state = { ...state, sessionId: "web/replacement", actions: ["pause"] };
+  notify();
+  await f.flush();
+  rejectControl(new Error("previous session closed"));
+  await f.flush();
+  assert.equal(quick.textContent, "Pause");
+  quick.click();
+  assert.equal(controls()[2].args.sessionId, "web/replacement");
+  finishControl();
+  state = { ...state, actions: ["next"] };
+  notify();
+  await f.flush();
+  assert.equal(quick.hidden, true);
+  quick.click();
+  assert.equal(controls().length, 3);
+  assert.equal(
+    f.calls.some(
+      (c) =>
+        c.command === "activate_service" ||
+        c.command.startsWith("open_spotify"),
+    ),
+    false,
+  );
+  render([{ ...music, showMiniPlayer: false }]);
+  await f.flush();
+  assert.equal(f.document.querySelector(".spotify-quick-control"), null);
+});
+
 test("Mini Player routes supported commands to the bound session while a chat is active and drops stale metadata", async () => {
   const pending = [];
-  const f = await contextFixture((command) => {
-    if (command === "get_spotify_playback")
+  const f = await contextFixture((command, args) => {
+    if (command === "get_spotify_playback" && args.detail !== "transport")
       return new Promise((resolve) => pending.push(resolve));
   });
   const music = {
@@ -1537,7 +1793,7 @@ test("Mini Player routes supported commands to the bound session while a chat is
   render([...f.settings.services, music]);
   await f.flush();
   assert.equal(pending.length, 0);
-  assert.equal(f.events.has("spotify-playback-changed"), false);
+  assert.equal(f.events.has("spotify-playback-changed"), true);
   const compact = f.document.querySelector(".spotify-compact");
   compact.click();
   await f.flush();
@@ -1591,6 +1847,10 @@ test("Mini Player routes supported commands to the bound session while a chat is
     panel.querySelectorAll(".spotify-transport button:not([hidden])").length,
     0,
   );
+  // The new web binding starts a distinct sample; it cannot reuse desktop metadata.
+  assert.equal(pending.length, 1);
+  pending.shift()(null);
+  await f.flush();
   render([...f.settings.services, music]);
   await f.flush();
   render([...f.settings.services, { ...music, id: "studio", name: "Studio" }]);

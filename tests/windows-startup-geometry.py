@@ -465,6 +465,112 @@ def test_profile_isolation(binary, profile):
             server.shutdown()
 
 
+def test_embedded_frames(binary, profile):
+    rendered = threading.Event()
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.server is provider and self.path == "/workspace/":
+                body = f'<iframe src="http://127.0.0.1:{media.server_port}/embed/player"></iframe>'
+            elif self.server is media and self.path == "/embed/player":
+                body = '<iframe src="/nested"></iframe>'
+            elif self.server is media and self.path == "/nested":
+                body = """<script>
+                    if (window !== window.top && !('__chatplusProvider' in window))
+                      fetch('/rendered');
+                </script>"""
+            elif self.server is media and self.path == "/rendered":
+                rendered.set()
+                body = ""
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *_):
+            pass
+
+    def exercise(host):
+        assert rendered.wait(10), "The cross-origin nested frame did not render"
+        assert user32.IsWindowEnabled(host), "The frame disabled the provider with a modal"
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as provider, ThreadingHTTPServer(("127.0.0.1", 0), Site) as media:
+        for server in (provider, media):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            for kind in ("synology-chatplus", "synology-chat", "mattermost"):
+                rendered.clear()
+                service = dict(id="frames-" + kind, name=kind, provider=kind, enabled=True,
+                               url=f"http://127.0.0.1:{provider.server_port}/workspace/")
+                test_geometry(binary, profile, False, services=[service], exercise=exercise)
+                print(f"{kind}: cross-origin nested frame loaded without a modal or provider observer.")
+        finally:
+            provider.shutdown()
+            media.shutdown()
+
+
+def test_related_popup(binary, profile):
+    """A trusted top-document form keeps its POST and its isolated profile."""
+    completed = threading.Event()
+
+    class Login(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Set-Cookie", "fixture=sample; Path=/; HttpOnly; SameSite=Strict")
+            self.end_headers()
+            self.wfile.write(b"""<form action="/callback" method="post" target="fixture-auth">
+                <input type="hidden" name="check" value="sample"><button>Test provider sign-in</button></form>""")
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if self.path == "/callback" and self.headers.get("Cookie") == "fixture=sample" and body == b"check=sample":
+                completed.set()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(b"<title>Provider callback</title>")
+
+        def log_message(self, *_):
+            pass
+
+    def exercise(host):
+        script = """
+Add-Type -AssemblyName UIAutomationClient
+$root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]__HANDLE__)
+$match = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::NameProperty, 'Test provider sign-in')
+$end = [DateTime]::UtcNow.AddSeconds(12)
+do {
+    $item = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    if ($item) {
+        $invoke = $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+        $invoke.Invoke()
+        return
+    }
+    Start-Sleep -Milliseconds 100
+} while ([DateTime]::UtcNow -lt $end)
+throw 'The provider sign-in control did not appear'
+"""
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        script.replace("__HANDLE__", str(host))], timeout=20, check=True)
+        assert completed.wait(12), "The related window did not deliver the original form and profile cookie"
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Login) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            service = dict(id="popup-test", name="Popup", provider="mattermost", enabled=True,
+                           url=f"http://127.0.0.1:{server.server_port}/")
+            test_geometry(binary, profile, False, services=[service], exercise=exercise)
+            print("A real related window retained its trusted form POST and isolated session cookie.")
+        finally:
+            server.shutdown()
+
+
 if __name__ == "__main__":
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     identifier = f"io.github.swiph3l.chatplus-desktop.geometry-{uuid.uuid4().hex}"
@@ -487,6 +593,8 @@ if __name__ == "__main__":
             test_geometry(binary, profile, True, sidebar=sidebar)
             test_recovery(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
             test_profile_isolation(binary, profile)
+            test_embedded_frames(binary, profile)
+            test_related_popup(binary, profile)
             test_restored_media(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
             test_geometry(binary, profile, False, services=[
                 dict(id="fixture", provider="synology-chatplus", name="Fixture",

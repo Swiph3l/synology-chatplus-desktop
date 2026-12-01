@@ -26,12 +26,10 @@ try {
     "tiktok-landing",
     "document.querySelector('.tiktok-landing[data-service=fixture-tiktok] button')?.isConnected",
   );
-  await evaluate(
-    "document.querySelector('.service-rail button[data-service=fixture-spotify]')?.click()",
-  );
+  await evaluate("document.querySelector('.spotify-compact')?.click()");
   await capture(
-    "spotify-landing",
-    "document.querySelector('.spotify-landing:not([hidden])')?.isConnected",
+    "spotify-mini",
+    "document.querySelector('.spotify-panel')?.isConnected",
   );
 } finally {
   close();

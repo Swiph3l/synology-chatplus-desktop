@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8" />
+<div id="player"></div>
+<script>
+  const observation = {
+    apiReady: false,
+    embedReady: false,
+    trustedClick: false,
+    framePointerDown: false,
+    frameKeyDown: false,
+    topPointerDown: false,
+    started: false,
+    playingUpdates: 0,
+    firstMs: null,
+    lastMs: null,
+  };
+  let point = null;
+  addEventListener("pointerdown", (e) => {
+    if (e.isTrusted) observation.topPointerDown = true;
+  });
+  addEventListener("message", (e) => {
+    const frame = document.querySelector("iframe");
+    if (
+      e.origin !== "https://open.spotify.com" ||
+      !frame ||
+      e.source !== frame.contentWindow
+    )
+      return;
+    if (e.data?.type === "chatplus-qa-trusted-click")
+      observation.trustedClick = true;
+    if (e.data?.type === "chatplus-qa-pointer-down")
+      observation.framePointerDown = true;
+    if (e.data?.type === "chatplus-qa-key-down")
+      observation.frameKeyDown = true;
+    if (e.data?.type !== "chatplus-qa-play-point") return;
+    const rect = frame.getBoundingClientRect();
+    const { x, y } = e.data;
+    if (x > 0 && x < rect.width && y > 0 && y < rect.height)
+      point = [rect.left + x, rect.top + y];
+  });
+  window.onSpotifyIframeApiReady = (api) => {
+    observation.apiReady = true;
+    api.createController(
+      document.getElementById("player"),
+      { uri: "spotify:track:11dFghVXANMlKmJXsNCbNl", width: 580, height: 352 },
+      (controller) => {
+        controller.addListener("ready", () => (observation.embedReady = true));
+        controller.addListener("playback_started", () => {
+          observation.started = true;
+        });
+        controller.addListener("playback_update", ({ data }) => {
+          if (
+            data.isPaused ||
+            data.isBuffering ||
+            !Number.isFinite(data.position)
+          )
+            return;
+          observation.playingUpdates++;
+          observation.firstMs ??= data.position;
+          observation.lastMs = data.position;
+        });
+      },
+    );
+  };
+</script>
+<script src="https://open.spotify.com/embed/iframe-api/v1" async></script>

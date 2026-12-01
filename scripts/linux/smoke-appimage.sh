@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Run as a regular desktop user in a network namespace with only loopback.
 set -euo pipefail
-image=$(realpath "${1:?Usage: smoke-appimage.sh IMAGE EVIDENCE_DIR}")
+image=$(realpath "${1:?Usage: smoke-appimage.sh IMAGE EVIDENCE_DIR [--navigation]}")
 evidence=$(realpath -m "${2:?Missing evidence directory}")
 script=$(realpath "$(dirname "$0")/observe-startup.py")
+shift 2
+if (( $# > 1 )) || [[ -n ${1:-} && $1 != --navigation ]]; then
+  echo 'Expected --navigation or no scenario argument.' >&2
+  exit 2
+fi
 mkdir -p "$evidence"
 if [[ $EUID == 0 || $(ip -o link show | wc -l) != 1 ]] || ! ip link show lo >/dev/null; then
   echo 'The smoke test requires a non-root user and a loopback-only network namespace.' >&2
@@ -24,4 +29,4 @@ mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR"
 unset WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
 export LANG=C.UTF-8 LC_ALL=C.UTF-8 GDK_BACKEND=x11
 dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24 -nolisten tcp' \
-  python3 "$script" "$image" "$evidence"
+  python3 "$script" "$image" "$evidence" "$@"

@@ -47,6 +47,20 @@ pub(crate) fn macos_user_agent(webkit_build: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "the native macOS smoke explicitly requests this receipt"]
+    fn write_hosted_runtime_identity() {
+        let build = tauri::webview_version().unwrap();
+        let receipt =
+            serde_json::json!({"webKitBuild": build, "selectedUA": macos_user_agent(&build)});
+        std::fs::write(
+            std::env::var_os("CHATPLUS_QA_SLACK_RECEIPT").unwrap(),
+            serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+    }
+
     #[test]
     fn only_a_reviewed_production_branch_receives_a_browser_version() {
         for (build, version) in [

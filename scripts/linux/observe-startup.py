@@ -2,7 +2,9 @@
 
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -10,8 +12,9 @@ import signal
 import struct
 import subprocess
 import sys
-from threading import Thread
+from threading import Event, Thread
 import time
+import wave
 from urllib.parse import parse_qs, urlparse
 
 
@@ -218,5 +221,203 @@ def run():
     print("Observed rendered onboarding, offline workspace and Settings with the original process.")
 
 
+def verify_embedded_navigation():
+    """Run in the smoke harness's isolated XDG profile, X11 display and loopback network."""
+    events = set()
+    attach = Event()
+    guard_started = Event()
+    popup_check = Event()
+    popup_redirect = Event()
+    audio_ended = Event()
+    video_painted = Event()
+    guard = ""
+    sample = io.BytesIO()
+    with wave.open(sample, "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"".join(struct.pack("<h", int(1200 * math.sin(i * 2 * math.pi * 440 / 8000)))
+                                 for i in range(2400)))
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            route = urlparse(self.path).path
+            if self.server is provider and route == "/":
+                # After the nested frame renders, exercise ordinary top-level
+                # routing independently in each fresh process.
+                action = {
+                    "": "",
+                    "get": f"location.assign('{other}/outside')",
+                    "redirect": "location.assign('/redirect-out')",
+                    "post": f"const f=document.createElement('form'); f.method='post'; f.action='{other}/outside'; document.body.append(f); f.submit()",
+                }[guard]
+                body = f"""<title>Navigation fixture</title><body style="margin:0">
+                    <a style="display:block;width:100%;height:100px" href="{other}/outside">Open link</a>
+                    <a style="display:block;width:100%;height:100px" href="/auth" target="serviceAuth">Service window</a>
+                    <button style="position:absolute;right:0;top:0;width:180px;height:95px"
+                        onclick="document.querySelector('audio').play(); document.querySelector('video').play()">Play sample</button>
+                    <audio preload="none" src="/sample.wav" onended="if(this.currentTime >= 0.25) fetch('/audio-ended')"></audio>
+                    <video preload="none" width="32" height="32" muted playsinline src="/sample.webm"></video>
+                    <canvas width="1" height="1" hidden></canvas>
+                    <iframe></iframe><script>
+                    const clip = document.querySelector('video');
+                    clip.addEventListener('ended', () => {{
+                      const ctx = document.querySelector('canvas').getContext('2d');
+                      ctx.drawImage(clip, 0, 0, 1, 1);
+                      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+                      if (clip.currentTime >= 0.5 && g > 150 && r < 50 && b < 50) fetch('/video-painted');
+                    }});
+                    if ({json.dumps(bool(guard))}) addEventListener('message', e => {{
+                      if (e.origin === '{other}' && e.data === 'painted')
+                        fetch('/guard-start').then(() => {{ {action} }});
+                    }});
+                    fetch('/attach').then(() => {{
+                      document.querySelector('iframe').src='{other}/embed/player';
+                    }})</script>""".encode()
+            elif self.server is provider and route == "/sample.wav":
+                body = sample.getvalue()
+            elif self.server is provider and route == "/sample.webm":
+                # One second of 32 x 32 solid green, generated with videotestsrc
+                # pattern=green, vp8enc and webmmux. No network media is required.
+                body = Path(__file__).with_name("green-vp8.webm").read_bytes()
+            elif self.server is provider and route == "/video-painted":
+                video_painted.set()
+                body = b""
+            elif self.server is provider and route == "/audio-ended":
+                audio_ended.set()
+                body = b""
+            elif self.server is provider and route == "/auth":
+                body = f"""<a style="position:fixed;inset:0" href="{other}/outside">Help link</a>
+                    <script>fetch('/popup-ready').then(() => location.assign('/popup-redirect'))</script>""".encode()
+            elif self.server is provider and route == "/popup-ready":
+                popup_check.wait(30)
+                body = b""
+            elif self.server is provider and route == "/guard-start":
+                guard_started.set()
+                body = b""
+            elif self.server is provider and route in ("/redirect-out", "/popup-redirect"):
+                if route == "/popup-redirect":
+                    popup_redirect.set()
+                self.send_response(302)
+                self.send_header("Location", f"{other}/outside")
+                self.end_headers()
+                return
+            elif self.server is provider and route == "/attach":
+                attach.wait(30)
+                body = b""
+            elif self.server is media and route == "/embed/player":
+                body = b'<iframe src="/redirect"></iframe>'
+            elif self.server is media and route == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", "/nested")
+                self.end_headers()
+                return
+            elif self.server is media and route == "/nested":
+                body = b"""<img src="/poster.gif" onload="fetch('/rendered').then(() => top.postMessage('painted','*'))">"""
+            elif self.server is media and route == "/poster.gif":
+                body = bytes.fromhex("47494638396101000100800000ffffff0000002c00000000010001000002024401003b")
+            elif self.server is media and route in ("/rendered", "/outside"):
+                body = b""
+            else:
+                self.send_error(404)
+                return
+            if self.server is media:
+                events.add(route)
+            self.send_response(200)
+            self.send_header("Content-Type", {"/poster.gif": "image/gif", "/sample.wav": "audio/wav",
+                                              "/sample.webm": "video/webm"}.get(route, "text/html"))
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_POST(self):
+            events.add(self.path)
+            self.send_response(204)
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+
+    def prompts():
+        return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Open external link"],
+                              capture_output=True, text=True).stdout.splitlines()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as provider, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as media:
+        other = f"http://127.0.0.1:{media.server_port}"
+        for server in (media, provider):
+            Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            service = {"id": "frames", "provider": "mattermost", "name": "Frame fixture",
+                       "url": f"http://127.0.0.1:{provider.server_port}/", "enabled": True}
+            DATA.mkdir(parents=True, exist_ok=True)
+            if STORE.exists():
+                raise RuntimeError("The navigation check requires a fresh synthetic profile")
+            STORE.write_text(json.dumps({"settings": {"onboardingCompleted": True, "serviceSchema": 1,
+                "services": [service], "activeService": "frames", "externalLinks": True, "language": "en",
+                "automaticUpdates": False, "desktopNotifications": False}}))
+            with launch("navigation") as process:
+                main = observe(process, "frame-provider", "Open link")
+                attach.set()
+                deadline = time.monotonic() + 10
+                while "/rendered" not in events and time.monotonic() < deadline:
+                    check_alive(process)
+                    if prompts():
+                        raise RuntimeError("Ordinary cross-origin iframe opened the native external-link prompt")
+                    time.sleep(.1)
+                assert "/rendered" in events, f"Nested GIF did not render. Media requests: {sorted(events)}"
+                assert not prompts(), "Unexpected external-link confirmation before the user clicked"
+                def verify_link(window, x, y):
+                    output("xdotool", "mousemove", "--window", window, x, y, "click", "1")
+                    deadline = time.monotonic() + 8
+                    while not prompts() and time.monotonic() < deadline:
+                        time.sleep(.1)
+                    shown = prompts()
+                    assert len(shown) == 1, "Explicit external link did not open one confirmation"
+                    output("xdotool", "windowfocus", "--sync", shown[0], "key", "Escape")
+                    deadline = time.monotonic() + 8
+                    while prompts() and time.monotonic() < deadline:
+                        time.sleep(.1)
+                    assert not prompts() and "/outside" not in events, "Cancel did not retain the provider"
+
+                geometry = output("xdotool", "getwindowgeometry", "--shell", main)
+                width = int(re.search(r"^WIDTH=(\d+)$", geometry, re.MULTILINE).group(1))
+                output("xdotool", "mousemove", "--window", main, str(width - 85), "55", "click", "1")
+                assert audio_ended.wait(15), "The bundled media runtime did not finish playing the PCM fixture"
+                assert video_painted.wait(10), "The packaged WebView did not decode and paint the VP8 clip"
+                print("The packaged WebView finished the PCM sample and painted the generated green VP8 clip.")
+                verify_link(main, "230", "50")
+                output("xdotool", "windowfocus", "--sync", main)
+                output("xdotool", "mousemove", "--window", main, "230", "160", "click", "1")
+                popup = observe(process, "frame-related", "Help link", exclude=main)
+                verify_link(popup, "130", "100")
+                popup_check.set()
+                assert popup_redirect.wait(8), "Related window did not exercise the redirect"
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    check_alive(process)
+                    assert not prompts() and "/outside" not in events, "Related external redirect escaped"
+                    time.sleep(.1)
+                print("Cross-origin embed, nested redirect and GIF rendered. Main and related external links each prompted once; Escape dismissed them.")
+            for guard in ("get", "post", "redirect"):
+                guard_started.clear()
+                attach.clear()
+                events.clear()
+                with launch(f"navigation-{guard}") as process:
+                    observe(process, f"frame-{guard}", "Open link")
+                    attach.set()
+                    assert guard_started.wait(15), f"{guard}: frame did not reach the navigation check"
+                    deadline = time.monotonic() + 2
+                    while time.monotonic() < deadline:
+                        check_alive(process)
+                        assert "/outside" not in events, f"{guard}: external server received a top-level request"
+                        assert not prompts(), f"{guard}: automatic navigation opened a confirmation"
+                        time.sleep(.1)
+                    print(f"Automatic {guard}: zero external destination requests and zero visible confirmations.")
+        finally:
+            media.shutdown()
+            provider.shutdown()
+
+
 if __name__ == "__main__":
-    run()
+    if "--navigation" in sys.argv[3:]:
+        verify_embedded_navigation()
+    else:
+        run()

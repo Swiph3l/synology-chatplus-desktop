@@ -326,7 +326,7 @@ test("provider choices control URL visibility and supported notifications withou
     assert.equal(url.required, provider !== "discord");
     assert.equal(
       f.document.getElementById("service-dialog-notifications").disabled,
-      provider === "slack",
+      false,
     );
     chooseProvider(f, provider === "discord" ? "slack" : "discord");
     assert.equal(

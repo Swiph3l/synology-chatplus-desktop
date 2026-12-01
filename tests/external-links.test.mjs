@@ -51,7 +51,26 @@ function fixture({
   const messages = [];
   const dispose = installExternalLinks(
     document,
-    { provider, origin },
+    {
+      provider,
+      origin,
+      authenticationDocuments:
+        provider === "spotify"
+          ? [
+              "https://www.facebook.com/v23.0/dialog/oauth",
+              "https://www.facebook.com/login.php",
+            ]
+          : [],
+      authenticationOrigins:
+        {
+          messenger: ["https://accounts.google.com"],
+          spotify: [
+            "https://accounts.spotify.com",
+            "https://appleid.apple.com",
+          ],
+          slack: ["https://appleid.apple.com"],
+        }[provider] ?? [],
+    },
     post ?? ((value) => messages.push(JSON.parse(value))),
   );
   const anchor = document.createElement("a");
@@ -140,6 +159,20 @@ test("external anchors route regardless of blank, current, or absent target", ()
   }
 });
 
+test("a link targeting a named embedded frame stays with the browser", () => {
+  const f = fixture({ provider: "slack", origin: "https://work.slack.com" });
+  const frame = f.document.createElement("iframe");
+  frame.setAttribute("name", "video-player");
+  f.document.body.append(frame);
+  f.anchor.href = "https://www.youtube-nocookie.com/embed/fixture";
+  f.anchor.target = "video-player";
+  assert.equal(f.click().allowed, true);
+  assert.deepEqual(f.messages, []);
+  f.anchor.target = "_blank";
+  assert.equal(f.click().allowed, false);
+  assert.equal(f.messages.length, 1);
+});
+
 test("the composed path finds an anchor behind nested SVG and a retargeted host", () => {
   const f = fixture();
   const svg = f.document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -198,6 +231,36 @@ test("internal relative routes keep the provider handler and its preventDefault"
   }
 });
 
+test("a trusted same-view Discord attachment uses a related request and restores the original anchor", async () => {
+  const f = fixture({ provider: "discord", origin: "https://discord.com" });
+  f.anchor.href =
+    "https://cdn.discordapp.com/attachments/1/2/report.pdf?signature=opaque";
+  f.anchor.removeAttribute("target");
+  f.click({ isTrusted: false });
+  assert.equal(f.anchor.getAttribute("target"), null);
+  assert.equal(f.click().allowed, true);
+  assert.equal(f.anchor.getAttribute("target"), "_blank");
+  assert.deepEqual(f.messages, []);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(f.anchor.getAttribute("target"), null);
+});
+
+test("Spotify Facebook sign-in anchors stay in the profile and unrelated Facebook links require confirmation", () => {
+  const f = fixture({
+    provider: "spotify",
+    origin: "https://open.spotify.com",
+    documentOrigin: "https://accounts.spotify.com",
+  });
+  f.anchor.href = "https://www.facebook.com/v23.0/dialog/oauth?state=sample";
+  assert.equal(f.click().allowed, true);
+  f.anchor.href = "https://www.facebook.com/login.php?next=sample";
+  assert.equal(f.click().allowed, true);
+  assert.deepEqual(f.messages, []);
+  f.anchor.href = "https://www.facebook.com/music/";
+  assert.equal(f.click().allowed, false);
+  assert.equal(f.messages.length, 1);
+});
+
 test("Slack workspace and Discord signed attachment links keep their native profile paths", () => {
   for (const [provider, origin, href] of [
     ["slack", "https://work.slack.com", "https://other.slack.com/client/"],
@@ -222,6 +285,39 @@ test("Slack workspace and Discord signed attachment links keep their native prof
     assert.equal(f.click().allowed, true, href);
     assert.equal(f.providerCalls(), 1, href);
     assert.deepEqual(f.messages, [], href);
+  }
+});
+
+test("Slack's showcase opens its matched player while ordinary embed links retain confirmation", () => {
+  const id = "Ab12cdef-_3";
+  const href = `https://www.youtube.com/embed/${id}`;
+  for (const [provider, origin, control, video, url, handled] of [
+    ["slack", "https://slack.com", true, id, href, true],
+    ["slack", "https://app.slack.com", true, id, href, true],
+    ["slack", "https://app.slack.com", false, id, href, false],
+    ["slack", "https://app.slack.com", true, "different01", href, false],
+    ["slack", "https://other.example", true, id, href, false],
+    [
+      "slack",
+      "https://app.slack.com",
+      true,
+      id,
+      "https://www.youtube.com/watch?v=" + id,
+      false,
+    ],
+    ["mattermost", "https://slack.com", true, id, href, false],
+  ]) {
+    const f = fixture({ provider, origin });
+    f.anchor.href = url;
+    f.anchor.dataset.yt = video;
+    if (control) f.anchor.className = "c-youtube-video--showcase__link";
+    f.anchor.addEventListener("click", (event) => event.preventDefault());
+    f.click();
+    assert.equal(f.providerCalls(), Number(handled));
+    assert.deepEqual(
+      f.messages,
+      handled ? [] : [{ chatplusExternalLink: 1, href: url }],
+    );
   }
 });
 

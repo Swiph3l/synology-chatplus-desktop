@@ -9,7 +9,7 @@ mkdir -p "$work/tree/DEBIAN" "$work/tree/usr/share/chatplus-test"
 printf 'fixture payload\n' > "$work/tree/usr/share/chatplus-test/payload"
 
 previous=1.0.6
-for version in 1.1.0-alpha.1 1.1.0-alpha.2 1.1.0-alpha.10 1.1.0-beta.1 1.1.0-rc.1 1.1.0; do
+for version in 1.1.0-alpha.1 1.1.0-alpha.2 1.1.0-alpha.3 1.1.0-alpha.10 1.1.0-beta.1 1.1.0-rc.1 1.1.0; do
   cat > "$work/tree/DEBIAN/control" << EOF
 Package: chatplus-test
 Version: $version

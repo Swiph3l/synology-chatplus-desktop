@@ -118,6 +118,10 @@ def main():
         executable = appdir / "usr/bin/chatplus-desktop"
         for entry in (appdir / "AppRun", executable):
             require(os.access(entry, os.X_OK), f"Missing or non-executable: {entry.name}")
+        plugins = appdir / "usr/lib/gstreamer-1.0"
+        for plugin in ("autodetect", "pulseaudio", "playback", "typefindfunctions", "mpg123", "wavparse"):
+            require((plugins / f"libgst{plugin}.so").is_file(), f"Missing playback plugin: {plugin}")
+        require(any((appdir / "usr/lib").rglob("gst-plugin-scanner")), "Missing GStreamer plugin scanner")
         inventory = {"<AppImage runtime>": elf_info(image)}
         for path in sorted(appdir.rglob("*")):
             if path.is_file() and not path.is_symlink():

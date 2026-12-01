@@ -10,6 +10,7 @@ for (const [provider, source] of [
   ["discord", "discord-dom"],
   ["whatsapp", "whatsapp-dom"],
   ["messenger", "messenger-dom"],
+  ["slack", "slack-dom"],
   ["mattermost", "mattermost-dom"],
 ]) {
   test(`${provider}: complete native bootstrap chooses its own adapter without injecting ChatPlus CSS`, () => {
@@ -18,7 +19,7 @@ for (const [provider, source] of [
     assert.equal(f.messages[0].source, source);
     assert.equal(
       f.messages[0].hasUnread,
-      ["messenger", "mattermost"].includes(provider) ? null : true,
+      ["messenger", "mattermost", "slack"].includes(provider) ? null : true,
     );
     if (provider === "whatsapp") {
       assert.equal(f.messages[0].unreadScope, "notification-attention");
@@ -55,7 +56,7 @@ test("reinjection and page-cache transitions retain one observer owner and dispo
 });
 
 test("unsupported providers and frames cannot install a different provider's unread adapter", () => {
-  for (const provider of ["slack", "unknown", "constructor"]) {
+  for (const provider of ["custom-web", "unknown", "constructor"]) {
     const f = fixture(provider);
     assert.deepEqual(f.messages, []);
     assert.equal(f.host.__chatplusSetForeground, undefined);

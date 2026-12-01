@@ -51,8 +51,11 @@ jobs:
           python3 scripts/linux/audit-appimage.py "${images[0]}" evidence
           sudo unshare --net -- bash -eu -c '
             ip link set lo up
-            exec runuser -u "$1" -- bash scripts/linux/smoke-appimage.sh "$2" evidence
-          ' smoke "$USER" "${images[0]}"
+            runuser -u "$1" -- bash scripts/linux/smoke-appimage.sh "$2" evidence
+            if [[ "$3" == ubuntu-22.04 ]]; then
+              runuser -u "$1" -- bash scripts/linux/smoke-appimage.sh "$2" evidence/navigation --navigation
+            fi
+          ' smoke "$USER" "${images[0]}" "$TEST_OS"
         env:
           TEST_OS: ${{ matrix.os }}
       - name: Retain ELF inventory, runtime logs and screenshots
