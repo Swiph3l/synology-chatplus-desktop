@@ -185,7 +185,7 @@ export function renderOnboarding(
     const description = document.createElement("small");
     description.textContent = t(
       id === "spotify"
-        ? "media.external"
+        ? "media.embedded"
         : id === "whatsapp"
           ? "services.whatsappExperimental"
           : id === "messenger"

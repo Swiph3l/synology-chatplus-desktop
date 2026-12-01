@@ -70,17 +70,26 @@ pub fn provider_document(service: &crate::providers::ServiceConfig, target: &Url
     target.scheme() == "blob" && crate::downloads::attachment_popup(service, target)
 }
 
-/// Messenger can ask Google to verify the Facebook account. This is navigation
-/// permission only: Google is not a provider origin and receives no provider
-/// notification, read-state or native IPC trust. Keep the exact account origin
-/// for the multi-step sign-in flow and its return to Facebook.
+/// These sign-in documents may navigate and return to the same isolated
+/// service. They receive no provider observations, notification or IPC access.
+pub(crate) fn authentication_origins(
+    provider: crate::providers::ProviderId,
+) -> &'static [&'static str] {
+    use crate::providers::ProviderId;
+    match provider {
+        ProviderId::Messenger => &["https://accounts.google.com"],
+        ProviderId::Spotify => &["https://accounts.spotify.com", "https://appleid.apple.com"],
+        ProviderId::Slack => &["https://appleid.apple.com"],
+        _ => &[],
+    }
+}
+
 pub fn authentication_document(service: &crate::providers::ServiceConfig, target: &Url) -> bool {
-    service.provider == crate::providers::ProviderId::Messenger
-        && target.scheme() == "https"
-        && target.port_or_known_default() == Some(443)
-        && target.host_str() == Some("accounts.google.com")
+    target.scheme() == "https"
         && target.username().is_empty()
         && target.password().is_none()
+        && authentication_origins(service.provider)
+            .contains(&target.origin().ascii_serialization().as_str())
 }
 
 /// External anchor clicks may request confirmation, but may not take ownership
@@ -117,6 +126,34 @@ mod tests {
             web: Default::default(),
         }
     }
+    #[test]
+    fn spotify_player_routes_and_account_popups_stay_in_separate_trust_scopes() {
+        use crate::providers::{ProviderId, SPOTIFY_WEB_PLAYER};
+        let service = provider_service(ProviderId::Spotify, SPOTIFY_WEB_PLAYER);
+        for route in ["/", "/search", "/album/test", "/playlist/test"] {
+            let target = Url::parse(SPOTIFY_WEB_PLAYER).unwrap().join(route).unwrap();
+            assert!(provider_document(&service, &target));
+        }
+        let auth = Url::parse("https://accounts.spotify.com/login?continue=fixture").unwrap();
+        assert!(authentication_document(&service, &auth));
+        assert!(crate::popups::allowed(&service, &auth));
+        assert!(!service.provider.allows(&service.url, &auth));
+        assert!(external_anchor_target(&service, &auth).is_none());
+        for value in [
+            "http://open.spotify.com/",
+            "https://open.spotify.com:444/",
+            "https://open.spotify.com.example/",
+            "https://accounts.spotify.com.example/",
+            "https://user@accounts.spotify.com/",
+            "spotify:track:fixture",
+        ] {
+            assert!(
+                !crate::popups::allowed(&service, &value.parse().unwrap()),
+                "{value}"
+            );
+        }
+    }
+
     #[test]
     fn locks_navigation_to_exact_origin() {
         let origin = Url::parse("https://nas.example.com/chat/")

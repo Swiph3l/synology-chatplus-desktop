@@ -288,7 +288,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                     .map(|_| ())
                     .map_err(|_| "common.unavailable"),
                     SpotifyCommand::Open(service) => {
-                        crate::commands::launch_spotify_web_player(&app, &service)
+                        crate::window::show_main_window(&app)
+                            .and_then(|_| crate::services::activate(&app, &service))
                             .map_err(|_| "externalLink.failed")
                     }
                 };

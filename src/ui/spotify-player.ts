@@ -61,7 +61,8 @@ export function mountSpotifyPlayer(
 
   const open = (
     id: string | undefined,
-    command: "open_spotify_app" | "open_spotify_web_player",
+    command:
+      "activate_service" | "open_spotify_app" | "open_spotify_web_player",
   ) => {
     if (id)
       void invoke(command, { id }).catch(() => report(t("rail.openError")));
@@ -70,9 +71,10 @@ export function mountSpotifyPlayer(
   landing.className = "spotify-landing";
   const name = document.createElement("h1");
   const help = document.createElement("p");
+  const openEmbedded = button(() => open(landingId, "activate_service"));
   const openWeb = button(() => open(landingId, "open_spotify_web_player"));
   const openApp = button(() => open(landingId, "open_spotify_app"));
-  landing.append(brand(), name, help, openWeb, openApp);
+  landing.append(brand(), name, help, openEmbedded, openWeb, openApp);
 
   const compact = button(() => {
     expanded = !expanded;
@@ -88,13 +90,7 @@ export function mountSpotifyPlayer(
   selector.addEventListener("change", () =>
     select(sources.find((s) => s.id === selector.value)),
   );
-  const openPlayer = () =>
-    open(
-      selected?.id,
-      appAvailability.get(selected?.id ?? "")
-        ? "open_spotify_app"
-        : "open_spotify_web_player",
-    );
+  const openPlayer = () => open(selected?.id, "activate_service");
   const info = button(openPlayer);
   info.className = "spotify-info";
   const title = document.createElement("strong");
@@ -131,7 +127,21 @@ export function mountSpotifyPlayer(
     return control;
   });
   const panelOpen = button(openPlayer);
-  panel.append(brand(), selector, info, state, timeline, transport, panelOpen);
+  const browserFallback = button(() =>
+    open(selected?.id, "open_spotify_web_player"),
+  );
+  const appFallback = button(() => open(selected?.id, "open_spotify_app"));
+  panel.append(
+    brand(),
+    selector,
+    info,
+    state,
+    timeline,
+    transport,
+    panelOpen,
+    browserFallback,
+    appFallback,
+  );
 
   function draw() {
     compact.title = t("media.mini");
@@ -161,16 +171,14 @@ export function mountSpotifyPlayer(
       control.textContent = t(`media.${actions[i]}`);
       control.hidden = !session?.actions.includes(actions[i]);
     }
-    openWeb.textContent = t("media.openWebPlayer");
-    panelOpen.textContent = t(
-      appAvailability.get(selected?.id ?? "")
-        ? "media.openApp"
-        : "media.openWebPlayer",
-    );
+    openEmbedded.textContent = panelOpen.textContent = t("media.openWebPlayer");
+    openWeb.textContent = browserFallback.textContent = t("media.openBrowser");
+    appFallback.textContent = t("media.openApp");
+    appFallback.hidden = !appAvailability.get(selected?.id ?? "");
     info.title = panelOpen.textContent;
     openApp.textContent = t("media.openApp");
     openApp.hidden = !appAvailability.get(landingId ?? "");
-    help.textContent = t("media.external");
+    help.textContent = t("media.embedded");
   }
 
   async function refresh() {
@@ -242,13 +250,18 @@ export function mountSpotifyPlayer(
       .catch(() => {});
   }
 
-  function update(services: ServiceConfig[], activeId: string | null) {
+  function update(
+    services: ServiceConfig[],
+    activeId: string | null,
+    showLanding: boolean,
+  ) {
     const configured = services.filter(
       (s) => s.provider === "spotify" && s.enabled,
     );
     const key = JSON.stringify([
       currentLanguage(),
       activeId,
+      showLanding,
       configured.map((s) => [
         s.id,
         s.name,
@@ -262,9 +275,9 @@ export function mountSpotifyPlayer(
     for (const id of appAvailability.keys()) {
       if (!configured.some((s) => s.id === id)) appAvailability.delete(id);
     }
-    landingId = primary?.id;
+    landingId = showLanding ? primary?.id : undefined;
     checkApp(landingId);
-    if (primary) {
+    if (primary && showLanding) {
       name.textContent = primary.name;
       name.hidden = primary.name.trim().toLowerCase() === "spotify";
       landing.setAttribute("aria-label", primary.name);

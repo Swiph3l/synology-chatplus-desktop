@@ -323,7 +323,8 @@ pub fn initialization_script(service: &ServiceConfig) -> String {
         .unwrap_or_default();
     format!(
         "window.__chatplusExternalLinkPolicy = {};\n{}",
-        serde_json::json!({"provider": service.provider, "origin": origin}),
+        serde_json::json!({"provider": service.provider, "origin": origin,
+            "authenticationOrigins": navigation::authentication_origins(service.provider)}),
         include_str!("../external-links-bootstrap.js"),
     )
 }

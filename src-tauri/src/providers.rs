@@ -116,7 +116,7 @@ impl ProviderId {
                     .then_some("requires-loaded-provider-view"),
                 media: MediaCapabilities {
                     playback: if self == Spotify {
-                        "external-spotify-web-player"
+                        "experimental-embedded-spotify-web-player"
                     } else {
                         "provider-webview-dependent"
                     },
@@ -216,7 +216,10 @@ impl ProviderId {
     }
     pub fn allows(self, configured: &str, target: &Url) -> bool {
         if self == Self::Spotify {
-            return false; // Playback and authentication belong to the external application.
+            return target.scheme() == "https"
+                && target.origin().ascii_serialization() == "https://open.spotify.com"
+                && target.username().is_empty()
+                && target.password().is_none();
         }
         if self == Self::Tiktok {
             return crate::tiktok::allows(target);
@@ -564,13 +567,13 @@ mod tests {
         assert!(!spotify.notifications && !spotify.supports_unread());
         let definition = serde_json::to_value(spotify.provider.definition()).unwrap();
         let media = &definition["integration"]["media"];
-        assert_eq!(media["playback"], "external-spotify-web-player");
+        assert_eq!(media["playback"], "experimental-embedded-spotify-web-player");
         assert_eq!(media["voiceVideoCalls"], "unsupported");
         assert_eq!(
             media["desktopControls"].is_string(),
             cfg!(any(windows, target_os = "linux"))
         );
-        assert!(!ProviderId::Spotify
+        assert!(ProviderId::Spotify
             .allows(SPOTIFY_WEB_PLAYER, &Url::parse(SPOTIFY_WEB_PLAYER).unwrap()));
         for value in [
             "https://open.spotify.com/track/id",

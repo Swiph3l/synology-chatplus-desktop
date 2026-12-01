@@ -120,8 +120,10 @@ struct Activity {
 
 #[cfg(windows)]
 impl Activity {
-    fn allows_low_memory(self) -> bool {
-        self.audio_quiet && self.transfers == 0
+    fn allows_low_memory(self, provider: crate::providers::ProviderId) -> bool {
+        // WebView2 also reports silence during buffering and track transitions.
+        // Keep the music controller at the normal target through these gaps.
+        provider != crate::providers::ProviderId::Spotify && self.audio_quiet && self.transfers == 0
     }
 }
 
@@ -623,7 +625,7 @@ pub(crate) fn memory_state(
         (
             load.ticket.clone(),
             load.low_memory,
-            load.activity.allows_low_memory(),
+            load.activity.allows_low_memory(service.provider),
         )
     })
 }
@@ -654,7 +656,7 @@ fn automatic_view(service: &ServiceConfig) -> bool {
 fn opens_selected_view(service: &ServiceConfig, explicit: bool) -> bool {
     use crate::providers::ProviderId;
     match service.provider {
-        ProviderId::Spotify => false,
+        ProviderId::Spotify => explicit,
         ProviderId::Tiktok => service.web.tiktok_experimental && explicit,
         _ => true,
     }
@@ -1037,7 +1039,8 @@ mod removal_tests {
         let mut settings = settings();
         let spotify = &mut settings.services[0];
         spotify.provider = ProviderId::Spotify;
-        assert!(!opens_selected_view(spotify, true));
+        assert!(opens_selected_view(spotify, true));
+        assert!(!automatic_view(spotify));
         assert!(!opens_selected_view(spotify, false));
         let tiktok = &mut settings.services[1];
         tiktok.provider = ProviderId::Tiktok;
@@ -1126,19 +1129,22 @@ mod removal_tests {
     #[cfg(windows)]
     #[test]
     fn lowering_memory_requires_quiet_audio_and_completion_of_every_download() {
+        use crate::providers::ProviderId::{Discord, Spotify};
         let mut activity = Activity::default();
-        assert!(!activity.allows_low_memory());
+        assert!(!activity.allows_low_memory(Spotify));
+        assert!(!activity.allows_low_memory(Discord));
         activity.audio_quiet = true;
-        assert!(activity.allows_low_memory());
+        assert!(activity.allows_low_memory(Discord));
+        assert!(!activity.allows_low_memory(Spotify));
         activity.transfers = 2;
-        assert!(!activity.allows_low_memory());
+        assert!(!activity.allows_low_memory(Discord));
         activity.transfers -= 1;
-        assert!(!activity.allows_low_memory());
+        assert!(!activity.allows_low_memory(Discord));
         activity.audio_quiet = false;
         activity.transfers -= 1;
-        assert!(!activity.allows_low_memory());
+        assert!(!activity.allows_low_memory(Discord));
         activity.audio_quiet = true;
-        assert!(activity.allows_low_memory());
+        assert!(activity.allows_low_memory(Discord));
     }
 
     #[test]

@@ -3,6 +3,7 @@ import type { ProviderId } from "../app/providers";
 export interface ExternalLinkPolicy {
   provider: ProviderId;
   origin: string;
+  authenticationOrigins: readonly string[];
 }
 
 const MAX_URL_LENGTH = 16_384;
@@ -34,7 +35,11 @@ function externalTarget(
     target.href.length > MAX_URL_LENGTH
   )
     return null;
-  if (target.origin === policy.origin) return null;
+  if (
+    target.origin === policy.origin ||
+    policy.authenticationOrigins.includes(target.origin)
+  )
+    return null;
   // Mattermost's delegated click handler uses the GIPHY tile to insert the GIF in the composer.
   if (
     policy.provider === "mattermost" &&
@@ -57,9 +62,7 @@ function externalTarget(
         ["cdn.discordapp.com", "media.discordapp.net"].includes(
           target.hostname,
         ) &&
-        /^\/attachments\/[^/]+\/[^/]+\/[^/]+/.test(target.pathname)) ||
-      (policy.provider === "messenger" &&
-        target.hostname === "accounts.google.com"))
+        /^\/attachments\/[^/]+\/[^/]+\/[^/]+/.test(target.pathname)))
   )
     return null;
   return target.href;

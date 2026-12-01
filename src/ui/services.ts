@@ -144,11 +144,16 @@ export async function renderServices() {
   };
   remember(settings.activeService);
   const connections = new Map<string, Connection>();
-  const updateTikTok = () => {
+  const updateMediaLandings = () => {
     const active = settings.services.find(
       (s) => s.id === settings.activeService,
     );
     const state = active && connections.get(active.id);
+    spotify?.update(
+      settings.services,
+      settings.activeService,
+      !state || state === "error",
+    );
     renderTikTokLanding(
       app,
       state && state !== "error" ? undefined : active,
@@ -386,9 +391,7 @@ export async function renderServices() {
         if (provider.notifications)
           button.title += ` · ${t(muted ? "services.notificationsOff" : "services.notificationsOn")}`;
         const connection = t(
-          service.provider === "spotify"
-            ? "media.external"
-            : connectionLabels[connections.get(service.id) ?? "unknown"],
+          connectionLabels[connections.get(service.id) ?? "unknown"],
         );
         if (entry.pinned) button.title += ` · ${t("sidebar.pinned")}`;
         button.dataset.serviceTitle = button.title;
@@ -579,8 +582,7 @@ export async function renderServices() {
     ) {
       spotify = mountSpotifyPlayer(app, footer.element, footer.report);
     }
-    spotify?.update(settings.services, settings.activeService);
-    updateTikTok();
+    updateMediaLandings();
     app.querySelector(".workspace-empty:not(.tiktok-landing)")?.remove();
     if (!settings.services.length) {
       const empty = document.createElement("section");
@@ -642,13 +644,11 @@ export async function renderServices() {
   const setConnection = (id: string, value: Connection) => {
     if (
       !Object.hasOwn(connectionLabels, value) ||
-      !settings.services.some(
-        (s) => s.id === id && s.enabled && s.provider !== "spotify",
-      )
+      !settings.services.some((s) => s.id === id && s.enabled)
     )
       return;
     connections.set(id, value);
-    if (settings.activeService === id) updateTikTok();
+    if (settings.activeService === id) updateMediaLandings();
     const button = [
       ...app.querySelectorAll<HTMLButtonElement>(
         ".rail-services button[data-service]",

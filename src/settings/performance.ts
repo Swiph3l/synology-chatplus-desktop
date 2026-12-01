@@ -121,9 +121,7 @@ export function mountPerformance(
       );
       info.append(name, status);
       if (service.provider === "spotify" || service.provider === "tiktok") {
-        if (service.provider === "spotify")
-          status.textContent = t("media.external");
-        else status.textContent += " · " + t("services.onDemand");
+        status.textContent += " · " + t("services.onDemand");
         row.append(icon, info);
         list.append(row);
         continue;

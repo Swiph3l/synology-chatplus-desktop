@@ -1067,7 +1067,7 @@ export function serviceEditor(
       experimentalHelp.hidden = !definition.experimental;
       experimentalHelp.textContent = t(
         spotify
-          ? "media.external"
+          ? "media.embedded"
           : draft.provider === "whatsapp"
             ? "services.whatsappExperimental"
             : draft.provider === "tiktok"
