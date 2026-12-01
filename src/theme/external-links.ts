@@ -21,6 +21,17 @@ function externalTarget(
   )
     return null;
   const href = anchor.getAttribute("href");
+  const frameName =
+    anchor.getAttribute("target") ??
+    document.querySelector("base[target]")?.getAttribute("target");
+  if (
+    frameName &&
+    !frameName.startsWith("_") &&
+    Array.from(document.querySelectorAll("iframe[name], frame[name]")).some(
+      (frame) => frame.getAttribute("name") === frameName,
+    )
+  )
+    return null;
   if (!href || href.length > MAX_URL_LENGTH) return null;
   let target: URL;
   try {
@@ -48,21 +59,35 @@ function externalTarget(
     anchor.matches(".gif-picker__items a.giphy-gif")
   )
     return null;
-  // Swiph3l: Slack's public workspace navigation spans subdomains. Discord's
-  // signed attachment URLs keep their related, authenticated download view.
-  // Messenger's Google account verification must reach the provider handler:
-  // capturing it here would break the related popup and its callback to Facebook.
   if (
+    policy.provider === "discord" &&
     target.protocol === "https:" &&
     !target.port &&
-    ((policy.provider === "slack" &&
-      (target.hostname === "slack.com" ||
-        target.hostname.endsWith(".slack.com"))) ||
-      (policy.provider === "discord" &&
-        ["cdn.discordapp.com", "media.discordapp.net"].includes(
-          target.hostname,
-        ) &&
-        /^\/attachments\/[^/]+\/[^/]+\/[^/]+/.test(target.pathname)))
+    ["cdn.discordapp.com", "media.discordapp.net"].includes(target.hostname) &&
+    /^\/attachments\/[^/]+\/[^/]+\/[^/]+/.test(target.pathname)
+  ) {
+    // Let the browser create the related request with its original source
+    // frame. A later top navigation cannot identify who initiated it.
+    if (
+      document.location.origin === policy.origin &&
+      (!frameName ||
+        ["_self", "_top", "_parent"].includes(frameName.toLowerCase()))
+    ) {
+      const previous = anchor.getAttribute("target");
+      anchor.setAttribute("target", "_blank");
+      setTimeout(() => {
+        if (anchor.getAttribute("target") !== "_blank") return;
+        if (previous === null) anchor.removeAttribute("target");
+        else anchor.setAttribute("target", previous);
+      }, 0);
+    }
+    return null;
+  }
+  if (
+    policy.provider === "slack" &&
+    target.protocol === "https:" &&
+    !target.port &&
+    (target.hostname === "slack.com" || target.hostname.endsWith(".slack.com"))
   )
     return null;
   return target.href;
@@ -102,7 +127,7 @@ export function installExternalLinks(
     if (!href) return;
     try {
       // Swiph3l: Send before consuming the click. If the native bridge is absent
-      // or unavailable, ordinary navigation still reaches the native fallback.
+      // or unavailable, ordinary navigation still reaches native policy.
       postMessage(JSON.stringify({ chatplusExternalLink: 1, href }));
     } catch {
       return;

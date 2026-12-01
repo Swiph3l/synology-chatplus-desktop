@@ -235,7 +235,8 @@ async fn run(
         let Ok(before) = view.url() else {
             continue;
         };
-        if !trusted_origin(&service.url, before.as_str()) {
+        let activity = trusted_origin(service.activity_url(), before.as_str());
+        if !activity && !crate::external_links::external_link_document(service, &before) {
             continue;
         }
         // Keep one pending receiver through OS sleep/renderer suspension. Never
@@ -275,6 +276,9 @@ async fn run(
                 return;
             }
             crate::external_links::receive_packet(app, &view, service, &current, packet);
+            if !activity {
+                continue;
+            }
             if let Some(diagnostic) = parse_diagnostic(packet) {
                 if diagnostic.source.accepts(service.unread_source_provider()) {
                     crate::diagnostics::notification(

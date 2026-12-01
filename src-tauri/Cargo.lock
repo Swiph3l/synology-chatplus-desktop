@@ -571,12 +571,14 @@ name = "chatplus-desktop"
 version = "1.1.0-alpha.2"
 dependencies = [
  "base64 0.23.1",
+ "cc",
  "getrandom 0.4.3",
  "glib",
  "gtk",
  "libc",
  "minisign",
  "objc2-app-kit",
+ "pkg-config",
  "rcgen",
  "reqwest",
  "rustls",
@@ -593,6 +595,7 @@ dependencies = [
  "tauri-plugin-store",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+ "tauri-runtime",
  "tauri-winrt-notification 0.8.1",
  "time",
  "tokio",

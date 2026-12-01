@@ -1,5 +1,8 @@
 //! Related provider windows preserve the browser's request, opener and profile.
 use crate::{providers::ServiceConfig, state};
+#[cfg(windows)]
+#[path = "popups_windows.rs"]
+pub(crate) mod windows_popup;
 use std::{
     collections::HashMap,
     sync::{
@@ -97,13 +100,11 @@ pub fn request(
     service: &ServiceConfig,
     target: &url::Url,
     features: tauri::webview::NewWindowFeatures,
-    source_window: &str,
 ) -> NewWindowResponse<tauri::Wry> {
     if !crate::services::configured(app, service) {
         return NewWindowResponse::Deny;
     }
     if !allowed(service, target) {
-        crate::services::external(app, service, target, source_window);
         return NewWindowResponse::Deny;
     }
     // WebView creation pumps native messages and can reenter this callback before
@@ -189,11 +190,14 @@ fn create(
 ) -> tauri::Result<tauri::WebviewWindow> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     let configured = service.clone();
+    #[cfg(not(windows))]
     let popup_service = service.clone();
     let nav_app = app.clone();
+    #[cfg(not(windows))]
     let popup_app = app.clone();
-    let popup_label = label.clone();
     let nav_label = label.clone();
+    let frames = crate::navigation::FramePolicy::default();
+    let nav_frames = frames.clone();
     let theme = state::current(app).theme;
     let system = app
         .get_window("main")
@@ -213,26 +217,23 @@ fn create(
     // Defaults precede opener features so explicit size/position survive. The
     // actual opener supplies the related environment/configuration on each OS.
     .window_features(features)
-    .on_navigation(move |target| {
-        if !crate::services::configured(&nav_app, &configured) {
-            return false;
-        }
-        if allowed(&configured, target) {
-            true
-        } else {
-            crate::services::external(&nav_app, &configured, target, &nav_label);
-            false
-        }
-    })
-    .on_new_window(move |target, features| {
-        request(&popup_app, &popup_service, &target, features, &popup_label)
-    });
+    .on_navigation(move |target| nav_frames.navigate(&nav_app, &configured, target, &nav_label));
+    #[cfg(not(windows))]
+    {
+        builder = builder.on_new_window(move |target, features| {
+            request(&popup_app, &popup_service, &target, features)
+        });
+    }
     if center {
         builder = builder.center();
     }
     #[cfg(windows)]
-    if let Some(main) = app.get_window("main") {
-        builder = builder.owner_raw(main.hwnd()?);
+    {
+        builder =
+            builder.initialization_script(crate::external_links::initialization_script(service));
+        if let Some(main) = app.get_window("main") {
+            builder = builder.owner_raw(main.hwnd()?);
+        }
     }
     let window = builder.build()?;
     let event_app = app.clone();
@@ -256,6 +257,8 @@ fn create(
         #[cfg(windows)]
         attach_script_close(&window)?;
         apply_popup_appearance(&window, &theme)?;
+        frames.attach(app, window.as_ref(), service, window.label())?;
+        crate::external_links::attach(app, window.as_ref(), service)?;
         crate::authentication_diagnostics::attach(app, window.as_ref(), service);
         crate::downloads::attach(app, window.as_ref(), &service.id)?;
         // A settings worker may have invalidated this owner while build() ran.

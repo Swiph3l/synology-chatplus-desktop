@@ -329,7 +329,7 @@ pub fn initialization_script(service: &ServiceConfig) -> String {
 
 /// Auth documents may request the same explicit external-link confirmation as
 /// the provider. This grants no provider notifications, read-state or commands.
-fn external_link_document(service: &ServiceConfig, source: &url::Url) -> bool {
+pub(crate) fn external_link_document(service: &ServiceConfig, source: &url::Url) -> bool {
     navigation::provider_document(service, source)
         || navigation::authentication_document(service, source)
 }
@@ -391,7 +391,8 @@ pub fn attach(
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let bridge = NEXT.fetch_add(1, Ordering::Relaxed);
     let label = view.label().to_owned();
-    {
+    let main = !crate::popups::is_popup_label(&label);
+    if main {
         let settings = state::current(app);
         let host = app.state::<Service>();
         let mut bridges = host.1.lock().unwrap_or_else(|error| error.into_inner());
@@ -416,9 +417,9 @@ pub fn attach(
                     return Ok(());
                 };
                 let settings = state::current(&app);
-                if settings.active_service.as_deref() != Some(service.id.as_str())
+                if (main && settings.active_service.as_deref() != Some(service.id.as_str()))
                     || !crate::services::configured(&app, &service)
-                    || !current_source_bridge(&app, &label, bridge)
+                    || (main && !current_source_bridge(&app, &label, bridge))
                 {
                     return Ok(());
                 }
@@ -442,7 +443,7 @@ pub fn attach(
                 let Some(display) = navigation::external_anchor_target(&service, &target) else {
                     return Ok(());
                 };
-                let Some(parent) = app.get_window("main") else {
+                let Some(parent) = app.get_window(if main { "main" } else { &label }) else {
                     return Ok(());
                 };
                 // Swiph3l: Keep this exact session's view and registration. A queued
@@ -454,7 +455,7 @@ pub fn attach(
                     display,
                     parent,
                     source_view.clone(),
-                    Some(bridge),
+                    main.then_some(bridge),
                 );
                 Ok(())
             })),
@@ -463,7 +464,116 @@ pub fn attach(
     })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn attach(
+    app: &AppHandle,
+    view: &tauri::Webview,
+    service: &ServiceConfig,
+) -> tauri::Result<()> {
+    use gtk::{gio::Cancellable, prelude::*};
+    use webkit2gtk::{LoadEvent, WebViewExt};
+
+    if !crate::popups::is_popup_label(view.label()) {
+        return Ok(());
+    }
+    // Related GTK views can inherit the opener's content manager. Subscribe
+    // directly in this view's isolated main-frame world after every commit.
+    // The WebKit promise sleeps until a trusted click; there is no polling.
+    let script = format!(
+        "return new Promise(resolve => {{window.__chatplusWebkitBridge = {{postMessage: message => resolve(JSON.stringify([location.href,message]))}};\n{}\n}})",
+        initialization_script(service)
+    );
+    let app = app.clone();
+    let label = view.label().to_string();
+    let service = service.clone();
+    view.with_webview(move |platform| {
+        let gtk = platform.inner();
+        let pending = std::rc::Rc::new(std::cell::RefCell::new(None::<Cancellable>));
+        let on_destroy = pending.clone();
+        gtk.connect_destroy(move |_| {
+            if let Some(request) = on_destroy.take() {
+                request.cancel();
+            }
+        });
+        gtk.connect_load_changed(move |gtk, stage| {
+            if stage != LoadEvent::Committed {
+                return;
+            }
+            if let Some(request) = pending.take() {
+                request.cancel();
+            }
+            let Some(url) = gtk.uri().and_then(|uri| url::Url::parse(&uri).ok()) else {
+                return;
+            };
+            if !external_link_document(&service, &url) {
+                return;
+            }
+            // A related renderer may have inherited the main service's click
+            // listener. That listener delivers into the opener's drain path.
+            // Retire it before the popup subscribes in its own script world.
+            gtk.evaluate_javascript(
+                "window.__chatplusExternalLinkBridge?.()",
+                None,
+                None,
+                None::<&Cancellable>,
+                |_| {},
+            );
+            let request = Cancellable::new();
+            pending.replace(Some(request.clone()));
+            wait_for_popup_anchor(gtk, &app, &service, &label, &script, &request);
+        });
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_popup_anchor(
+    gtk: &webkit2gtk::WebView,
+    app: &AppHandle,
+    service: &ServiceConfig,
+    label: &str,
+    script: &str,
+    cancel: &gtk::gio::Cancellable,
+) {
+    use gtk::prelude::*;
+    use webkit2gtk::WebViewExt;
+    let weak = gtk.downgrade();
+    let next = cancel.clone();
+    let app = app.clone();
+    let service = service.clone();
+    let label = label.to_owned();
+    let again = script.to_owned();
+    gtk.call_async_javascript_function(
+        script,
+        None,
+        Some("chatplus-popup-links"),
+        None,
+        Some(cancel),
+        move |result| {
+            let (Ok(value), Some(gtk)) = (result, weak.upgrade()) else {
+                return;
+            };
+            if next.is_cancelled() {
+                return;
+            }
+            let text = value.to_string();
+            if text.len() <= 96 * 1024 {
+                if let (Ok((source, message)), Some(current)) = (
+                    serde_json::from_str::<(String, String)>(&text),
+                    gtk.uri().and_then(|uri| url::Url::parse(&uri).ok()),
+                ) {
+                    if let Some(target) = url::Url::parse(&source).ok().and_then(|source| {
+                        anchor_message_target(&service, &source, &current, &message)
+                    }) {
+                        request(&app, &service, &target, &label);
+                    }
+                }
+            }
+            wait_for_popup_anchor(&gtk, &app, &service, &label, &again, &next);
+        },
+    );
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn attach(_: &AppHandle, _: &tauri::Webview, _: &ServiceConfig) -> tauri::Result<()> {
     Ok(())
 }

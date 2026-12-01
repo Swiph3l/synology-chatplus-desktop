@@ -1,4 +1,7 @@
 use url::Url;
+#[path = "navigation_native.rs"]
+mod native;
+pub(crate) use native::FramePolicy;
 
 pub fn local_settings(url: &Url) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
@@ -58,6 +61,49 @@ pub fn same_server(target: &Url, configured: &url::Origin) -> bool {
         && target.origin() == *configured
         && target.username().is_empty()
         && target.password().is_none()
+}
+
+/// Common document policy for a child frame. The runtime still enforces
+/// mixed-content, sandbox, embedding and same-origin rules.
+fn embedded_network_target(service: &crate::providers::ServiceConfig, target: &Url) -> bool {
+    if !target.username().is_empty() || target.password().is_some() || local_settings(target) {
+        return false;
+    }
+    let Some(host) = target.host_str() else {
+        return false;
+    };
+    if matches!(
+        host.trim_end_matches('.'),
+        "ipc.localhost" | "tauri.localhost" | "asset.localhost"
+    ) {
+        return false;
+    }
+    target.scheme() == "https"
+        || (target.scheme() == "http"
+            && Url::parse(&service.url).is_ok_and(|configured| {
+                let loopback = match target.host() {
+                    Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                    Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                    Some(url::Host::Domain("localhost")) => true,
+                    _ => false,
+                };
+                target.origin() == configured.origin()
+                    || (loopback
+                        && configured.scheme() == "http"
+                        && configured.host() == target.host())
+            }))
+}
+
+pub(crate) fn main_document(
+    service: &crate::providers::ServiceConfig,
+    target: &Url,
+    popup: bool,
+) -> bool {
+    if popup {
+        crate::popups::allowed(service, target)
+    } else {
+        provider_document(service, target) || authentication_document(service, target)
+    }
 }
 
 /// Main provider navigation may reach its own blob attachments before WebView2
@@ -151,6 +197,52 @@ mod tests {
                 !crate::popups::allowed(&service, &value.parse().unwrap()),
                 "{value}"
             );
+        }
+    }
+
+    #[test]
+    fn embeds_remain_separate_from_documents_new_windows_and_external_user_actions() {
+        use crate::providers::ProviderId::*;
+        for (provider, entry) in [
+            (Slack, "https://work.slack.com/"),
+            (Discord, "https://discord.com/app/"),
+            (Whatsapp, "https://web.whatsapp.com/"),
+            (Messenger, "https://www.facebook.com/messages/"),
+            (Mattermost, "https://chat.example/"),
+            (SynologyChatplus, "https://nas.example/"),
+            (SynologyChat, "https://nas.example/"),
+            (Tiktok, "https://www.tiktok.com/"),
+            (Spotify, "https://open.spotify.com/"),
+            (CustomWeb, "https://web.example/"),
+        ] {
+            let service = provider_service(provider, entry);
+            for value in [
+                "https://www.youtube-nocookie.com/embed/fixture",
+                "https://www.youtube.com/embed/fixture",
+                "https://media.example/nested",
+                "https://login.example/frame",
+            ] {
+                let target = Url::parse(value).unwrap();
+                assert!(embedded_network_target(&service, &target));
+                assert!(!main_document(&service, &target, false));
+                assert!(!crate::popups::allowed(&service, &target));
+                assert!(external_anchor_target(&service, &target).is_some());
+            }
+            for value in [
+                "https://user@media.example/",
+                "spotify:track:example",
+                "file:///example",
+                "tauri://localhost/",
+                "https://asset.localhost/",
+                "https://ipc.localhost/",
+                "https://tauri.localhost./",
+                "http://insecure.example/",
+            ] {
+                let target = Url::parse(value).unwrap();
+                assert!(!embedded_network_target(&service, &target));
+                assert!(!main_document(&service, &target, false));
+                assert!(!crate::popups::allowed(&service, &target));
+            }
         }
     }
 

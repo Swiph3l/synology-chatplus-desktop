@@ -15,6 +15,19 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 fn main() {
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    if target_os == "macos" {
+        cc::Build::new()
+            .file("src/navigation_macos.m")
+            .flag("-fobjc-arc")
+            .compile("chatplus_navigation");
+    } else if target_os == "linux" {
+        let gtk = pkg_config::Config::new().probe("webkit2gtk-4.1").unwrap();
+        cc::Build::new()
+            .includes(gtk.include_paths)
+            .file("src/navigation_gtk.c")
+            .compile("chatplus_navigation");
+    }
     let manifest = env::var("CARGO_MANIFEST_DIR").unwrap();
     let root = Path::new(&manifest).parent().unwrap();
     for path in [

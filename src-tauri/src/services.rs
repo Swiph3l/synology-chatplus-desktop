@@ -577,9 +577,6 @@ pub fn with_configured<T>(
     action()
 }
 
-pub fn external(app: &AppHandle, service: &ServiceConfig, url: &url::Url, source_window: &str) {
-    crate::external_links::request(app, service, url, source_window);
-}
 pub(crate) fn reserved(app: &AppHandle, service_id: &str) -> bool {
     app.state::<Lifecycle>()
         .1
@@ -1757,8 +1754,12 @@ fn create_registered(
         .ok_or("Desktop window unavailable.")?;
     let settings = state::current(app);
     let nav_service = service.clone();
+    let frames = crate::navigation::FramePolicy::default();
+    let nav_frames = frames.clone();
+    #[cfg(not(windows))]
     let popup_service = service.clone();
     let nav_app = app.clone();
+    #[cfg(not(windows))]
     let popup_app = app.clone();
     let load_app = app.clone();
     let load_id = service.id.clone();
@@ -1770,6 +1771,10 @@ fn create_registered(
         .map(|url| service.provider.entry_url(url))
         .map_err(|_| "Invalid service URL.")?;
     let entry = url.clone();
+    // WebKitGTK enforces the frame policy in its content process. Start the
+    // provider after that policy is ready, including on the very first visit.
+    #[cfg(target_os = "linux")]
+    let url = url::Url::parse("about:blank").unwrap();
     let builder =
         WebviewBuilder::new(&session.webview_label, WebviewUrl::External(url)).focused(false);
     #[cfg(not(windows))]
@@ -1777,27 +1782,12 @@ fn create_registered(
     let mut builder = builder
         .initialization_script(crate::external_links::initialization_script(service))
         .disable_drag_drop_handler()
-        .on_navigation(move |target| {
-            if !configured(&nav_app, &nav_service) {
-                return false;
-            }
-            if crate::navigation::provider_document(&nav_service, target)
-                || crate::navigation::authentication_document(&nav_service, target)
-            {
-                true
-            } else {
-                if crate::downloads::attachment_popup(&nav_service, target) {
-                    let _ = crate::downloads::open_attachment_popup(&nav_app, &nav_service, target);
-                } else {
-                    external(&nav_app, &nav_service, target, "main");
-                }
-                false
-            }
-        })
-        .on_new_window(move |target, features| {
-            crate::popups::request(&popup_app, &popup_service, &target, features, "main")
-        })
+        .on_navigation(move |target| nav_frames.navigate(&nav_app, &nav_service, target, "main"))
         .on_page_load(move |view, payload| {
+            #[cfg(target_os = "linux")]
+            if payload.url().as_str() == "about:blank" {
+                return;
+            }
             if let Some(lifecycle) = load_app.try_state::<Lifecycle>() {
                 let current = lifecycle
                     .1
@@ -1823,6 +1813,12 @@ fn create_registered(
                 crate::platform::page_finished(&load_app, &view, &load_id);
             }
         });
+    #[cfg(not(windows))]
+    {
+        builder = builder.on_new_window(move |target, features| {
+            crate::popups::request(&popup_app, &popup_service, &target, features)
+        });
+    }
     // Swiph3l: The migrated primary service retains its original profile so existing logins survive migration.
     if let Some(profile) = service.profile_directory(
         &app.path()
@@ -1912,6 +1908,14 @@ fn create_registered(
         }
         #[cfg(target_os = "linux")]
         crate::service_layout::gtk_workspace::attach(&view)?;
+        #[cfg(target_os = "linux")]
+        frames
+            .install(app, &view, service, "main", Some(&entry))
+            .map_err(|_| "Could not attach service navigation.")?;
+        #[cfg(not(target_os = "linux"))]
+        frames
+            .attach(app, &view, service, "main")
+            .map_err(|_| "Could not attach service navigation.")?;
         crate::native_shortcuts::attach(app, &view)
             .map_err(|_| "Could not register service shortcuts.")?;
         crate::platform::observe_connection(app, &view, service, ticket, &entry)
