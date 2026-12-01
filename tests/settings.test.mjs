@@ -75,6 +75,13 @@ test("Notification Center groups by account, filters locally and routes only opa
     payload: "notification-center",
   });
   await f.flush();
+  const controls = f.document.getElementById("center-controls");
+  const title = f.document.getElementById(
+    controls.getAttribute("aria-labelledby"),
+  );
+  assert.equal(title.tagName, "SUMMARY");
+  assert.equal(title.textContent, "Notification Center");
+  assert.equal(controls.querySelector("legend"), null);
   const history = f.document.getElementById("center-history");
   assert.deepEqual(
     [...history.querySelectorAll("h3")].map((node) => node.textContent),

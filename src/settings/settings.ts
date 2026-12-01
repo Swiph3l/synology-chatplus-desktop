@@ -106,7 +106,7 @@ export async function renderSettings() {
 <p class="prefs-help">${t("prefs.readHelp")}</p></div>
       <div data-panel="performance" hidden><div id="performance-settings"></div></div>
       <div data-panel="notifications" hidden>
-        <details id="notification-center"><summary>${t("center.title")}</summary></details>
+        <details id="notification-center"><summary id="notification-center-title">${t("center.title")}</summary></details>
         <fieldset><legend>${t("common.notifications")}</legend>
           <label class="toggle"><input id="desktop-notifications" type="checkbox">${t("notifications.desktop")}</label>
           <small id="notification-permission" role="status">${t("notifications.checkingPermission")}</small>

@@ -305,8 +305,8 @@ export function mountNotificationCenter(
     mounted = true;
     const controls = document.createElement("fieldset");
     controls.id = "center-controls";
+    controls.setAttribute("aria-labelledby", "notification-center-title");
     controls.innerHTML = `
-      <legend>${t("center.title")}</legend>
       <small>${t("center.retention")}</small>
       <label class="toggle"><input id="center-dnd" type="checkbox">${t("center.dnd")}</label>
       <details><summary>${t("center.quiet")}</summary>
