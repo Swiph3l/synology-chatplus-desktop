@@ -757,6 +757,34 @@ pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
     show_selection(app, state::current(app), id)
 }
 
+pub(crate) fn open_spotify_track(
+    app: &AppHandle,
+    id: &str,
+    track_url: Option<&str>,
+    destination: crate::spotify_track::Destination,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    if !crate::spotify_handoff::configured(&settings, id) || reserved(app, id) {
+        return Err("unavailable".into());
+    }
+    let session = label(id);
+    let source = match track_url {
+        Some(raw) if raw.len() <= 4096 => url::Url::parse(raw.trim()).ok(),
+        Some(_) => None,
+        None => app.get_webview(&session).and_then(|view| view.url().ok()),
+    };
+    let target = source
+        .and_then(|url| crate::spotify_track::target(&url, destination))
+        .ok_or("invalidTrack")?;
+    show_selection(app, settings, id)?;
+    app.get_webview(&session)
+        .ok_or("unavailable")?
+        .navigate(target)
+        .map_err(|_| "unavailable".into())
+}
+
 fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> Result<(), String> {
     // Swiph3l: A second click still restores focus and can recreate a missing view.
     // The atomic settings file and autostart entry need no write for that click.
@@ -1714,6 +1742,9 @@ fn create(app: &AppHandle, service: &ServiceConfig) -> Result<LoadTicket, String
 fn provider_observations(service: &ServiceConfig) -> Option<String> {
     let origin = url::Url::parse(service.activity_url()).ok()?.origin();
     let mut script = String::new();
+    if service.provider == crate::providers::ProviderId::Spotify {
+        script.push_str(crate::spotify_controls::WEB_SCRIPT);
+    }
     if service.provider == crate::providers::ProviderId::Tiktok && service.web.tiktok_experimental {
         script.push_str(crate::tiktok::MEDIA_SCRIPT);
     }
@@ -1763,6 +1794,7 @@ fn create_registered(
     let popup_app = app.clone();
     let load_app = app.clone();
     let load_id = service.id.clone();
+    let spotify = service.provider == crate::providers::ProviderId::Spotify;
     let load_ticket = ticket.clone();
     let url = service
         .provider
@@ -1800,6 +1832,12 @@ fn create_registered(
                 lifecycle.2.notify_all();
                 if !current {
                     return;
+                }
+            }
+            if spotify {
+                crate::spotify_controls::web_changed(&load_app, &load_id);
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                    crate::spotify_sign_in::loaded(&load_app, &load_id, payload.url());
                 }
             }
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
@@ -1871,6 +1909,12 @@ fn create_registered(
             include_str!("../theme-bootstrap.js")
         ));
     }
+    if service.provider == crate::providers::ProviderId::Spotify {
+        let id = service.id.clone();
+        builder = builder.on_document_title_changed(move |view, _| {
+            crate::spotify_controls::web_changed(view.app_handle(), &id);
+        });
+    }
     if let Some(script) = provider_observations(service) {
         builder = builder.initialization_script(script);
     }
@@ -1908,6 +1952,21 @@ fn create_registered(
         }
         #[cfg(target_os = "linux")]
         crate::service_layout::gtk_workspace::attach(&view)?;
+        #[cfg(target_os = "linux")]
+        if service.provider == crate::providers::ProviderId::Spotify {
+            let id = service.id.clone();
+            let handle = app.clone();
+            view.with_webview(move |platform| {
+                use webkit2gtk::{SettingsExt, WebViewExt};
+                let web = platform.inner();
+                if let Some(settings) = WebViewExt::settings(&web) {
+                    settings.set_enable_encrypted_media(true);
+                }
+                web.connect_is_playing_audio_notify(move |_| {
+                    crate::spotify_controls::web_changed(&handle, &id);
+                });
+            }).map_err(|_| "Could not configure the Spotify WebView.")?;
+        }
         #[cfg(target_os = "linux")]
         frames
             .install(app, &view, service, "main", Some(&entry))

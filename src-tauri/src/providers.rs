@@ -582,7 +582,10 @@ mod tests {
         assert!(!spotify.notifications && !spotify.supports_unread());
         let definition = serde_json::to_value(spotify.provider.definition()).unwrap();
         let media = &definition["integration"]["media"];
-        assert_eq!(media["playback"], "experimental-embedded-spotify-web-player");
+        assert_eq!(
+            media["playback"],
+            "experimental-embedded-spotify-web-player"
+        );
         assert_eq!(media["voiceVideoCalls"], "unsupported");
         assert_eq!(
             media["desktopControls"].is_string(),

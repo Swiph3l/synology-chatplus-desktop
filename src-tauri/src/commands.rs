@@ -758,6 +758,28 @@ pub fn get_validation_fixture_service_ids(
 }
 
 #[tauri::command]
+pub fn spotify_sign_in_page(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<bool, String> {
+    local_view(&window, &["main"])?;
+    Ok(crate::spotify_sign_in::page(&app, &id))
+}
+
+#[tauri::command]
+pub async fn open_spotify_track(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    id: String,
+    track_url: Option<String>,
+    destination: crate::spotify_track::Destination,
+) -> Result<(), String> {
+    local_view(&window, &["main"])?;
+    crate::services::open_spotify_track(&app, &id, track_url.as_deref(), destination)
+}
+
+#[tauri::command]
 pub fn open_spotify_web_player(
     window: tauri::Webview,
     app: tauri::AppHandle,
@@ -809,9 +831,17 @@ pub async fn get_spotify_playback(
     window: tauri::Webview,
     app: tauri::AppHandle,
     service_id: String,
+    check_media: Option<bool>,
+    detail: Option<crate::spotify_controls::PlaybackDetail>,
 ) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
     local_view(&window, &["main"])?;
-    crate::spotify_controls::get(&app, &service_id).await
+    crate::spotify_controls::get(
+        &app,
+        &service_id,
+        check_media.unwrap_or(false),
+        detail.unwrap_or(crate::spotify_controls::PlaybackDetail::Track),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -821,6 +851,7 @@ pub async fn control_spotify_playback(
     service_id: String,
     session_id: String,
     action: crate::spotify_controls::PlaybackAction,
+    detail: Option<crate::spotify_controls::PlaybackDetail>,
 ) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
     local_view(&window, &["main"])?;
     crate::spotify_controls::control(
@@ -828,7 +859,7 @@ pub async fn control_spotify_playback(
         &service_id,
         &session_id,
         action,
-        crate::spotify_controls::PlaybackDetail::Track,
+        detail.unwrap_or(crate::spotify_controls::PlaybackDetail::Track),
     )
     .await
 }

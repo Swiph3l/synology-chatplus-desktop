@@ -32,6 +32,8 @@ mod single_instance;
 mod slack;
 mod spotify_controls;
 mod spotify_handoff;
+mod spotify_sign_in;
+mod spotify_track;
 #[cfg(windows)]
 mod startup_guard;
 mod state;
@@ -131,6 +133,8 @@ fn main() {
             commands::close_settings,
             commands::get_providers,
             commands::open_spotify_web_player,
+            commands::open_spotify_track,
+            commands::spotify_sign_in_page,
             commands::spotify_app_available,
             commands::open_spotify_app,
             commands::get_spotify_playback,

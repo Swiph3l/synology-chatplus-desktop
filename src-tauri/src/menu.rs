@@ -122,6 +122,7 @@ pub struct MenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceAction {
     Open,
+    TrackPreview,
     OpenInBrowser,
     ClearIndicator,
     ReloadService,
@@ -140,6 +141,7 @@ impl ServiceAction {
     fn key(self) -> &'static str {
         match self {
             Self::Open => "open",
+            Self::TrackPreview => "track-preview",
             Self::OpenInBrowser => "open-in-browser",
             Self::ClearIndicator => "clear-indicator",
             Self::ReloadService => "reload-service",
@@ -158,6 +160,7 @@ impl ServiceAction {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Open",
+            Self::TrackPreview => "Track preview",
             Self::OpenInBrowser => "Open in browser",
             Self::ClearIndicator => "Clear local activity indicator",
             Self::ReloadService => "Reload service",
@@ -187,6 +190,7 @@ impl ServiceAction {
         }
         let action = match action {
             "open" => Self::Open,
+            "track-preview" => Self::TrackPreview,
             "open-in-browser" => Self::OpenInBrowser,
             "clear-indicator" => Self::ClearIndicator,
             "reload-service" => Self::ReloadService,
@@ -207,6 +211,7 @@ impl ServiceAction {
     fn allowed(self, service: &ServiceConfig) -> bool {
         service.enabled
             && match self {
+                Self::TrackPreview => service.provider == crate::providers::ProviderId::Spotify,
                 Self::OpenInBrowser => matches!(
                     service.provider,
                     crate::providers::ProviderId::Slack | crate::providers::ProviderId::Spotify
@@ -269,6 +274,7 @@ fn service_actions(service: &ServiceConfig) -> Vec<ServiceMenuEntry> {
     // Swiph3l: Keep one daily all-read action directly accessible, with its provider
     // or local label; scoped current-read and permission repair stay in More.
     let more = [
+        ServiceAction::TrackPreview,
         ServiceAction::OpenInBrowser,
         ServiceAction::ClearIndicator,
         ServiceAction::ReloadService,
@@ -316,6 +322,9 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
     }
     match action {
         ServiceAction::Open => crate::services::activate(app, id),
+        ServiceAction::TrackPreview => app
+            .emit_to("main", "spotify-track-preview", id)
+            .map_err(|_| "Could not open track preview.".into()),
         ServiceAction::OpenInBrowser => {
             use tauri_plugin_opener::OpenerExt;
             if service.provider == crate::providers::ProviderId::Spotify {
@@ -431,6 +440,7 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
             app,
             action.id(id),
             match action {
+                ServiceAction::TrackPreview => crate::i18n::t(app, "media.trackPreview"),
                 ServiceAction::OpenInBrowser => crate::i18n::t(app, "media.openBrowser"),
                 ServiceAction::ClearIndicator => crate::i18n::t(app, "rail.clearActivity"),
                 ServiceAction::ReloadService => crate::i18n::t(app, "rail.reloadService"),
@@ -914,6 +924,7 @@ mod tests {
             vec![
                 ServiceAction::Open,
                 ServiceAction::Settings,
+                ServiceAction::TrackPreview,
                 ServiceAction::OpenInBrowser,
                 ServiceAction::ReloadService,
                 ServiceAction::Remove

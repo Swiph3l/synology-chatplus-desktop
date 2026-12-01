@@ -279,6 +279,10 @@ async fn run(
             if !activity {
                 continue;
             }
+            if crate::spotify_track::preview_update(service.provider, &current, packet) {
+                crate::spotify_controls::web_changed(app, &service.id);
+                continue;
+            }
             if let Some(diagnostic) = parse_diagnostic(packet) {
                 if diagnostic.source.accepts(service.unread_source_provider()) {
                     crate::diagnostics::notification(

@@ -1518,6 +1518,18 @@ pub fn attach(
                 let mut json = PWSTR::null();
                 args.TryGetWebMessageAsString(&mut json)?;
                 let json = CoTaskMemPWSTR::from(json).to_string();
+                if json == crate::spotify_track::PREVIEW_UPDATE {
+                    if let (Ok(source_url), Some(sender)) = (url::Url::parse(&source), sender.as_ref()) {
+                        let mut current = PWSTR::null();
+                        sender.Source(&mut current)?;
+                        if url::Url::parse(&CoTaskMemPWSTR::from(current).to_string()).ok().as_ref() == Some(&source_url)
+                            && crate::spotify_track::preview_update(unread_service.provider, &source_url, &json)
+                        {
+                            crate::spotify_controls::web_changed(&unread_app, &unread_service.id);
+                        }
+                    }
+                    return Ok(());
+                }
                 if unread_service.supports_unread() {
                     if let Some(diagnostic) = parse_diagnostic(&json) {
                         if diagnostic

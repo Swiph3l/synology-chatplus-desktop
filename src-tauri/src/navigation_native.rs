@@ -39,6 +39,9 @@ impl FramePolicy {
             }
             _ => {}
         }
+        if crate::spotify_sign_in::block_google(app, service, target, source) {
+            return false;
+        }
         if super::main_document(service, target, popup) {
             return true;
         }

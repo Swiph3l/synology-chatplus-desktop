@@ -218,6 +218,9 @@ pub(crate) fn observe_connection(
                 let quiet =
                     audio.IsDocumentPlayingAudio(&mut playing).is_ok() && !playing.as_bool();
                 owner.ticket.audio_quiet(&owner.app, quiet);
+                if owner.service.provider == crate::providers::ProviderId::Spotify {
+                    crate::spotify_controls::web_changed(&owner.app, &owner.service.id);
+                }
             };
             if audio
                 .add_IsDocumentPlayingAudioChanged(

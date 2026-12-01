@@ -174,6 +174,33 @@ body.services-page {
 .spotify-panel select {
   max-width: 12rem;
 }
+.spotify-preview summary {
+  cursor: pointer;
+}
+.spotify-preview[open] {
+  flex-basis: 100%;
+}
+.spotify-preview form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.spotify-track-url {
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+.spotify-sign-in-help {
+  flex-basis: 100%;
+  margin: 0;
+}
+.spotify-panel.spotify-sign-in-only > :not(.spotify-sign-in-help),
+.spotify-panel.spotify-preview-only
+  > :not(.spotify-preview, .spotify-sign-in-help),
+.spotify-panel:not(.spotify-preview-only) .spotify-preview-close {
+  display: none;
+}
 .spotify-info {
   min-width: 0;
   flex: 1 1 7rem;
@@ -644,6 +671,14 @@ body.services-page {
 .app-footer button:focus-visible {
   outline-offset: -1px;
 }
+.app-footer .spotify-quick-control {
+  border-color: var(--border);
+  color: var(--text);
+  font-weight: 600;
+}
+.app-footer .spotify-quick-control[hidden] {
+  display: none;
+}
 .app-footer .footer-update {
   min-width: 0;
   max-width: 220px;
@@ -703,7 +738,7 @@ body.services-page {
 @media (max-width: 760px) {
   .app-footer:has(.footer-update:not([hidden]))
     .footer-actions
-    button
+    button:not(.spotify-compact)
     > :last-child {
     display: none;
   }

@@ -34,15 +34,14 @@ extern "C" fn filter_ready(state: *const AtomicBool, installed: i32) {
     state.store(installed != 0, Ordering::Release);
 }
 
-fn origin_pattern(origin: &str) -> String {
+fn literal_prefix(value: &str) -> String {
     let mut pattern = String::from("^");
-    for c in origin.chars() {
+    for c in value.chars() {
         if r".^$()*+?[]{}|\".contains(c) {
             pattern.push('\\');
         }
         pattern.push(c);
     }
-    pattern.push('/');
     pattern
 }
 
@@ -53,17 +52,23 @@ fn content_rules(service: &ServiceConfig, popup: bool) -> Option<String> {
     })];
     let mut allow = |pattern: String| {
         rules.push(json!({
-            "trigger": {"url-filter":pattern, "resource-type":["top-document"]},
+            "trigger": {"url-filter":pattern, "url-filter-is-case-sensitive":true, "resource-type":["top-document"]},
             "action":{"type":"ignore-previous-rules"}
         }))
     };
     let configured = Url::parse(&service.url).ok()?;
-    allow(origin_pattern(&configured.origin().ascii_serialization()));
+    allow(format!(
+        "{}/",
+        literal_prefix(&configured.origin().ascii_serialization())
+    ));
     if service.provider == ProviderId::Slack {
         allow("^https://([a-z0-9-]+[.])*slack[.]com/".into());
     }
     for origin in super::super::authentication_origins(service.provider) {
-        allow(origin_pattern(origin));
+        allow(format!("{}/", literal_prefix(origin)));
+    }
+    for document in super::super::authentication_documents(service.provider) {
+        allow(format!("{}([?#].*)?$", literal_prefix(document)));
     }
     if popup && service.provider == ProviderId::Discord {
         for host in ["cdn[.]discordapp[.]com", "media[.]discordapp[.]net"] {
@@ -73,6 +78,38 @@ fn content_rules(service: &ServiceConfig, popup: bool) -> Option<String> {
     rules.push(json!({"trigger":{"url-filter":".*", "resource-type":["popup"], "load-context":["child-frame"]},
         "action":{"type":"block"}}));
     Some(Value::Array(rules).to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn spotify_content_rules_preserve_facebook_login_paths_and_case_before_dispatch() {
+    let spotify: ServiceConfig = serde_json::from_value(json!({
+        "id":"spotify", "provider":"spotify", "name":"Spotify", "enabled":true, "url":"https://open.spotify.com/"
+    })).unwrap();
+    for popup in [false, true] {
+        let rules: Vec<Value> =
+            serde_json::from_str(&content_rules(&spotify, popup).unwrap()).unwrap();
+        let patterns: Vec<_> = rules
+            .iter()
+            .filter_map(|rule| {
+                let trigger = &rule["trigger"];
+                let pattern = trigger["url-filter"].as_str()?;
+                if !pattern.contains("facebook") {
+                    return None;
+                }
+                assert_eq!(trigger["url-filter-is-case-sensitive"], true);
+                assert_eq!(trigger["resource-type"], json!(["top-document"]));
+                Some(pattern)
+            })
+            .collect();
+        assert_eq!(
+            patterns,
+            [
+                r"^https://www\.facebook\.com/v23\.0/dialog/oauth([?#].*)?$",
+                r"^https://www\.facebook\.com/login\.php([?#].*)?$",
+            ]
+        );
+    }
 }
 
 impl FramePolicy {

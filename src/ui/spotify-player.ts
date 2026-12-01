@@ -17,6 +17,16 @@ export interface SpotifyPlayback {
   positionMs: number | null;
   actions: Action[];
   available: boolean;
+  protection?:
+    | "idle"
+    | "pending"
+    | "emeMissing"
+    | "aacMissing"
+    | "accepted"
+    | "indeterminate"
+    | "noTestedSystem"
+    | null;
+  issue?: "emeMissing" | "source" | "decode" | "network" | null;
 }
 
 function button(run: () => void) {
@@ -44,11 +54,14 @@ export function mountSpotifyPlayer(
   footer: HTMLElement,
   report: (text: string) => void,
 ) {
+  let configured: ServiceConfig[] = [];
   let sources: ServiceConfig[] = [];
   let selected: ServiceConfig | undefined;
   let landingId: string | undefined;
   const appAvailability = new Map<string, boolean>();
   let observed = "";
+  let observingDesktop = false;
+  let observingDetails = false;
   let expanded = false;
   let signature = "";
   let generation = 0;
@@ -56,7 +69,11 @@ export function mountSpotifyPlayer(
   let dirty = false;
   let unlisten: (() => void) | undefined;
   let playback: SpotifyPlayback | undefined;
+  let actionPending = false;
   let active: string | null = null;
+  let signInService: string | undefined;
+  let signInNotice: "email" | "google" | "" = "";
+  let signInRevision = 0;
   let disposed = false;
 
   const open = (
@@ -83,9 +100,17 @@ export function mountSpotifyPlayer(
   compact.className = "spotify-compact";
   compact.setAttribute("aria-controls", "spotify-panel");
   compact.append(providerIcon("spotify"));
+  const quick = button(() => {
+    const action = quickAction();
+    if (action) void controlPlayback(action);
+  });
+  quick.className = "spotify-quick-control";
   const panel = document.createElement("section");
   panel.className = "spotify-panel";
   panel.id = "spotify-panel";
+  const signInHelp = document.createElement("p");
+  signInHelp.className = "spotify-sign-in-help";
+  signInHelp.setAttribute("role", "status");
   const selector = document.createElement("select");
   selector.addEventListener("change", () =>
     select(sources.find((s) => s.id === selector.value)),
@@ -98,47 +123,145 @@ export function mountSpotifyPlayer(
   info.append(title, artist);
   const state = document.createElement("span");
   const timeline = document.createElement("span");
+  const issue = document.createElement("small");
+  const checkMedia = button(() => void refresh(true));
   const transport = document.createElement("div");
   transport.className = "spotify-transport";
   const controls = actions.map((action) => {
-    const control = button(async () => {
-      const session = playback;
-      if (
-        !session?.sessionId ||
-        !session.actions.includes(action) ||
-        session.serviceId !== selected?.id
-      )
-        return;
-      control.disabled = true;
-      try {
-        await invoke("control_spotify_playback", {
-          serviceId: session.serviceId,
-          sessionId: session.sessionId,
-          action,
-        });
-      } catch {
-        if (selected?.id === session.serviceId) report(t("common.unavailable"));
-      } finally {
-        control.disabled = false;
-        void refresh();
-      }
-    });
+    const control = button(() => void controlPlayback(action));
     transport.append(control);
     return control;
   });
+
+  function quickAction(): "play" | "pause" | undefined {
+    if (
+      expanded ||
+      !playback?.available ||
+      !playback.sessionId ||
+      playback.serviceId !== selected?.id
+    )
+      return;
+    const play = playback.actions.includes("play");
+    const pause = playback.actions.includes("pause");
+    if (play && pause) {
+      if (playback.state === "playing") return "pause";
+      if (playback.state === "paused" || playback.state === "stopped")
+        return "play";
+      return;
+    }
+    return play ? "play" : pause ? "pause" : undefined;
+  }
+
+  async function controlPlayback(action: Action) {
+    const session = playback;
+    if (
+      actionPending ||
+      !session?.available ||
+      !session.sessionId ||
+      session.serviceId !== selected?.id ||
+      !session.actions.includes(action)
+    )
+      return;
+    const request = generation;
+    actionPending = true;
+    draw();
+    try {
+      await invoke("control_spotify_playback", {
+        serviceId: session.serviceId,
+        sessionId: session.sessionId,
+        action,
+        ...(!expanded && { detail: "transport" }),
+      });
+    } catch {
+      if (request === generation && playback?.sessionId === session.sessionId) {
+        playback = undefined;
+        report(t("common.unavailable"));
+      }
+    } finally {
+      actionPending = false;
+      draw();
+      if (expanded && request === generation) void refresh();
+    }
+  }
   const panelOpen = button(openPlayer);
   const browserFallback = button(() =>
     open(selected?.id, "open_spotify_web_player"),
   );
   const appFallback = button(() => open(selected?.id, "open_spotify_app"));
+  const preview = document.createElement("details");
+  preview.className = "spotify-preview";
+  const summary = document.createElement("summary");
+  const form = document.createElement("form");
+  const label = document.createElement("label");
+  const track = document.createElement("input");
+  track.className = "spotify-track-url";
+  track.id = "spotify-track-url";
+  track.type = "url";
+  track.maxLength = 4096;
+  track.autocomplete = "off";
+  track.placeholder = "https://open.spotify.com/track/…";
+  label.htmlFor = track.id;
+  const submit = document.createElement("button");
+  submit.type = "submit";
+  submit.className = "spotify-open-preview";
+  const full = button(() => void navigateTrack("fullTrack"));
+  full.className = "spotify-open-track";
+  const close = button(() => {
+    expanded = false;
+    select(sources.find((s) => s.id === selected?.id) ?? sources[0]);
+    compact.focus();
+  });
+  close.className = "spotify-preview-close";
+  const trackStatus = document.createElement("small");
+  trackStatus.setAttribute("role", "status");
+  form.append(label, track, submit, full, close, trackStatus);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void navigateTrack("preview");
+  });
+  preview.append(summary, form);
+
+  let trackRequest = 0;
+  function resetTrack() {
+    trackRequest++;
+    track.value = "";
+    trackStatus.textContent = "";
+    full.disabled = submit.disabled = false;
+  }
+  async function navigateTrack(destination: "preview" | "fullTrack") {
+    const id = selected?.id;
+    if (!id || submit.disabled || !form.reportValidity()) return;
+    const request = ++trackRequest;
+    full.disabled = submit.disabled = true;
+    trackStatus.textContent = "";
+    try {
+      await invoke("open_spotify_track", {
+        id,
+        trackUrl: track.value.trim() || null,
+        destination,
+      });
+      if (request === trackRequest) track.value = "";
+    } catch (error) {
+      if (request === trackRequest)
+        trackStatus.textContent = t(
+          error === "invalidTrack" ? "media.invalidTrack" : "rail.openError",
+        );
+    } finally {
+      if (request === trackRequest) full.disabled = submit.disabled = false;
+    }
+  }
   panel.append(
+    signInHelp,
     brand(),
     selector,
     info,
     state,
     timeline,
     transport,
+    issue,
+    checkMedia,
     panelOpen,
+    preview,
     browserFallback,
     appFallback,
   );
@@ -147,17 +270,61 @@ export function mountSpotifyPlayer(
     compact.title = t("media.mini");
     compact.setAttribute("aria-label", compact.title);
     compact.setAttribute("aria-expanded", String(expanded));
-    const visible = expanded && !!selected;
+    const action = quickAction();
+    quick.hidden = !action;
+    quick.disabled = !action || actionPending;
+    if (action) {
+      quick.textContent = t(`media.${action}`);
+      const source = selected?.name;
+      quick.title = [
+        quick.textContent,
+        t("media.spotify"),
+        source !== t("media.spotify") && source,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      quick.setAttribute("aria-label", quick.title);
+    }
+    const miniVisible = expanded && !!selected;
+    const visible = miniVisible || !!signInNotice;
     if (visible && !panel.isConnected) app.append(panel);
     if (!visible) panel.remove();
     app.classList.toggle("media-expanded", visible);
+    panel.classList.toggle("spotify-sign-in-only", !miniVisible);
+    signInHelp.hidden = !signInNotice;
+    signInHelp.textContent = signInNotice
+      ? t(`media.signIn.${signInNotice}`)
+      : "";
+    panel.classList.toggle(
+      "spotify-preview-only",
+      selected?.showMiniPlayer === false,
+    );
+    summary.textContent = t("media.trackPreview");
+    label.textContent = t("media.trackLink");
+    submit.textContent = t("media.openPreview");
+    full.textContent = t("media.openFullTrack");
+    close.textContent = t("common.close");
     panel.setAttribute("aria-label", compact.title);
     selector.setAttribute("aria-label", t("media.source"));
     selector.hidden = sources.length < 2;
     for (const option of selector.querySelectorAll("option")) {
       option.selected = option.value === selected?.id;
     }
-    const session = playback?.available ? playback : undefined;
+    const session = expanded && playback?.available ? playback : undefined;
+    issue.textContent = session?.issue ? t(`media.issue.${session.issue}`) : "";
+    checkMedia.hidden = session?.source !== "web";
+    checkMedia.textContent = t("media.check");
+    const result = session?.protection;
+    if (
+      result &&
+      result !== "idle" &&
+      result !== "pending" &&
+      result !== session.issue
+    )
+      issue.textContent = [issue.textContent, t(`media.issue.${result}`)]
+        .filter(Boolean)
+        .join(" ");
+    issue.hidden = !issue.textContent;
     info.hidden = !session?.title && !session?.artists.length;
     title.textContent = session?.title || selected?.name || "";
     artist.textContent = session?.artists.join(", ") ?? "";
@@ -170,6 +337,7 @@ export function mountSpotifyPlayer(
     for (const [i, control] of controls.entries()) {
       control.textContent = t(`media.${actions[i]}`);
       control.hidden = !session?.actions.includes(actions[i]);
+      control.disabled = actionPending;
     }
     openEmbedded.textContent = panelOpen.textContent = t("media.openWebPlayer");
     openWeb.textContent = browserFallback.textContent = t("media.openBrowser");
@@ -181,8 +349,10 @@ export function mountSpotifyPlayer(
     help.textContent = t("media.embedded");
   }
 
-  async function refresh() {
+  let requestedProbe: string | undefined;
+  async function refresh(check = false) {
     if (!observed || disposed) return;
+    if (check) requestedProbe = observed;
     if (busy) {
       dirty = true;
       return;
@@ -190,9 +360,13 @@ export function mountSpotifyPlayer(
     busy = true;
     const request = generation;
     const serviceId = observed;
+    const checkMedia = requestedProbe === serviceId;
+    requestedProbe = undefined;
     try {
       const result = await invoke<SpotifyPlayback>("get_spotify_playback", {
         serviceId,
+        checkMedia,
+        ...(!expanded && { detail: "transport" }),
       });
       if (request === generation)
         playback = result?.serviceId === serviceId ? result : undefined;
@@ -209,11 +383,22 @@ export function mountSpotifyPlayer(
   }
 
   function select(source: ServiceConfig | undefined) {
+    if (source?.id !== selected?.id || !expanded) {
+      resetTrack();
+      preview.open = false;
+    }
     selected = source;
-    if (expanded) checkApp(source?.id);
-    const target =
-      expanded && source?.controlSpotifyApp === true ? source.id : "";
-    if (target !== observed) {
+    if (expanded && source?.showMiniPlayer !== false) checkApp(source?.id);
+    const target = source?.showMiniPlayer !== false ? (source?.id ?? "") : "";
+    const desktop = source?.controlSpotifyApp === true;
+    if (
+      target !== observed ||
+      desktop !== observingDesktop ||
+      expanded !== observingDetails
+    ) {
+      observingDesktop = desktop;
+      observingDetails = expanded;
+      requestedProbe = undefined;
       observed = target;
       playback = undefined;
       const request = ++generation;
@@ -255,9 +440,7 @@ export function mountSpotifyPlayer(
     activeId: string | null,
     showLanding: boolean,
   ) {
-    const configured = services.filter(
-      (s) => s.provider === "spotify" && s.enabled,
-    );
+    configured = services.filter((s) => s.provider === "spotify" && s.enabled);
     const key = JSON.stringify([
       currentLanguage(),
       activeId,
@@ -272,6 +455,19 @@ export function mountSpotifyPlayer(
     if (key === signature) return;
     signature = key;
     const primary = configured.find((s) => s.id === activeId);
+    if (primary?.id !== signInService) {
+      signInService = primary?.id;
+      signInNotice = "";
+      const request = ++signInRevision;
+      if (primary)
+        void invoke<boolean>("spotify_sign_in_page", { id: primary.id })
+          .then((show) => {
+            if (request !== signInRevision || disposed) return;
+            signInNotice = show === true ? "email" : "";
+            draw();
+          })
+          .catch(() => {});
+    }
     for (const id of appAvailability.keys()) {
       if (!configured.some((s) => s.id === id)) appAvailability.delete(id);
     }
@@ -294,23 +490,55 @@ export function mountSpotifyPlayer(
     );
     if (sources.length) {
       if (!compact.isConnected)
-        (footer.querySelector(".footer-actions") ?? footer).prepend(compact);
-    } else compact.remove();
+        (footer.querySelector(".footer-actions") ?? footer).prepend(
+          compact,
+          quick,
+        );
+    } else {
+      compact.remove();
+      quick.remove();
+    }
     const newlySelected =
       active !== activeId && sources.find((s) => s.id === activeId);
     active = activeId;
     select(
       newlySelected ||
+        (expanded &&
+          selected?.showMiniPlayer === false &&
+          configured.find((s) => s.id === selected?.id)) ||
         sources.find((s) => s.id === selected?.id) ||
-        sources.find((s) => s.controlSpotifyApp) ||
+        sources.find((s) => !s.controlSpotifyApp) ||
         sources[0],
     );
   }
+  const signInEvents = listen<[string, string]>(
+    "spotify-sign-in",
+    ({ payload: [id, notice] }) => {
+      if (id !== signInService || disposed) return;
+      signInRevision++;
+      // WebView2 can finish the original login document again after cancelling
+      // Google's handoff. Keep the specific guidance while that form is open.
+      if (notice !== "email" || signInNotice !== "google")
+        signInNotice = notice === "email" || notice === "google" ? notice : "";
+      draw();
+    },
+  ).catch(() => undefined);
+  const previewMenu = listen<string>("spotify-track-preview", ({ payload }) => {
+    const source = configured.find((s) => s.id === payload);
+    if (!source || disposed) return;
+    expanded = true;
+    select(source);
+    preview.open = true;
+    track.focus();
+  }).catch(() => undefined);
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) return;
     disposed = true;
     generation++;
     observed = "";
+    resetTrack();
+    void previewMenu.then((stop) => stop?.());
+    void signInEvents.then((stop) => stop?.());
     unlisten?.();
   });
   return { update };

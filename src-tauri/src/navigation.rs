@@ -130,12 +130,28 @@ pub(crate) fn authentication_origins(
     }
 }
 
+// Spotify's public Facebook redirect currently uses these two documents.
+// The signed query stays in the browser's original request and profile.
+pub(crate) fn authentication_documents(
+    provider: crate::providers::ProviderId,
+) -> &'static [&'static str] {
+    match provider {
+        crate::providers::ProviderId::Spotify => &[
+            "https://www.facebook.com/v23.0/dialog/oauth",
+            "https://www.facebook.com/login.php",
+        ],
+        _ => &[],
+    }
+}
+
 pub fn authentication_document(service: &crate::providers::ServiceConfig, target: &Url) -> bool {
     target.scheme() == "https"
         && target.username().is_empty()
         && target.password().is_none()
-        && authentication_origins(service.provider)
+        && (authentication_origins(service.provider)
             .contains(&target.origin().ascii_serialization().as_str())
+            || authentication_documents(service.provider)
+                .contains(&&target[..url::Position::AfterPath]))
 }
 
 /// External anchor clicks may request confirmation, but may not take ownership
@@ -172,6 +188,41 @@ mod tests {
             web: Default::default(),
         }
     }
+    #[test]
+    fn spotify_facebook_auth_uses_only_the_observed_documents_in_the_service_profile() {
+        use crate::providers::ProviderId;
+        let spotify = provider_service(ProviderId::Spotify, "https://open.spotify.com/");
+        let slack = provider_service(ProviderId::Slack, "https://app.slack.com/");
+        for value in [
+            "https://www.facebook.com/v23.0/dialog/oauth?state=sample",
+            "https://www.facebook.com/login.php?next=sample#position",
+        ] {
+            let url = Url::parse(value).unwrap();
+            assert!(authentication_document(&spotify, &url));
+            assert!(main_document(&spotify, &url, false));
+            assert!(crate::popups::allowed(&spotify, &url));
+            assert!(external_anchor_target(&spotify, &url).is_none());
+            assert!(!provider_document(&spotify, &url));
+            assert!(!authentication_document(&slack, &url));
+        }
+        for value in [
+            "https://www.facebook.com/",
+            "https://www.facebook.com/messages/",
+            "https://www.facebook.com/login.php/more",
+            "https://www.facebook.com/LOGIN.php",
+            "https://www.facebook.com/v23.0/dialog/feed",
+            "https://m.facebook.com/login.php",
+            "https://name@www.facebook.com/login.php",
+            "http://www.facebook.com/login.php",
+            "https://www.facebook.com:8443/login.php",
+        ] {
+            assert!(
+                !authentication_document(&spotify, &Url::parse(value).unwrap()),
+                "{value}"
+            );
+        }
+    }
+
     #[test]
     fn spotify_player_routes_and_account_popups_stay_in_separate_trust_scopes() {
         use crate::providers::{ProviderId, SPOTIFY_WEB_PLAYER};

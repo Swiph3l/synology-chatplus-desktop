@@ -4,6 +4,7 @@ export interface ExternalLinkPolicy {
   provider: ProviderId;
   origin: string;
   authenticationOrigins: readonly string[];
+  authenticationDocuments: readonly string[];
 }
 
 const MAX_URL_LENGTH = 16_384;
@@ -48,7 +49,8 @@ function externalTarget(
     return null;
   if (
     target.origin === policy.origin ||
-    policy.authenticationOrigins.includes(target.origin)
+    policy.authenticationOrigins.includes(target.origin) ||
+    policy.authenticationDocuments.includes(target.origin + target.pathname)
   )
     return null;
   // Mattermost's delegated click handler uses the GIPHY tile to insert the GIF in the composer.

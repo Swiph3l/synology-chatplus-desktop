@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager};
 
+#[path = "spotify_web.rs"]
+mod web;
+pub(crate) const WEB_SCRIPT: &str = web::SCRIPT;
+
 #[cfg(target_os = "linux")]
 #[path = "spotify_linux.rs"]
 mod platform;
@@ -18,13 +22,14 @@ pub(crate) enum PlaybackAction {
     Next,
     Previous,
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum PlaybackDetail {
     Transport,
     Track,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PlaybackState {
     Playing,
@@ -51,6 +56,8 @@ pub(crate) struct SpotifyPlayback {
     pub position_ms: Option<u64>,
     pub actions: Vec<PlaybackAction>,
     pub available: bool,
+    pub issue: Option<web::MediaIssue>,
+    pub protection: Option<web::Protection>,
 }
 impl SpotifyPlayback {
     pub(crate) fn unavailable(id: &str) -> Self {
@@ -65,6 +72,8 @@ impl SpotifyPlayback {
             position_ms: None,
             actions: Vec::new(),
             available: false,
+            issue: None,
+            protection: None,
         }
     }
 }
@@ -92,6 +101,38 @@ pub(crate) struct Monitor(Mutex<MonitorState>);
 struct MonitorState {
     generation: u64,
     binding: Option<Binding>,
+    web: std::collections::HashMap<String, WebBinding>,
+}
+
+#[derive(Default)]
+struct WebBinding {
+    identity: Arc<()>,
+    target: Option<TransportTarget>,
+    running: bool,
+    dirty: bool,
+}
+#[derive(Clone, PartialEq, Eq)]
+struct TransportTarget {
+    session: String,
+    state: PlaybackState,
+    actions: Vec<PlaybackAction>,
+}
+
+impl TransportTarget {
+    fn from_playback(playback: &SpotifyPlayback) -> Option<Self> {
+        if !playback.available || playback.actions.is_empty() {
+            return None;
+        }
+        Some(Self {
+            session: playback.session_id.clone()?,
+            state: playback.state,
+            actions: playback.actions.clone(),
+        })
+    }
+
+    fn tray(self, id: &str) -> (String, String, Vec<PlaybackAction>) {
+        (id.to_owned(), self.session, self.actions)
+    }
 }
 #[cfg(target_os = "linux")]
 type PlatformWatch = platform::Watch;
@@ -106,7 +147,7 @@ struct Binding {
     refresh_pending: bool,
     sample: u64,
     // Tray actions retain only the last verified session and capabilities.
-    target: Option<(String, Vec<PlaybackAction>)>,
+    target: Option<TransportTarget>,
 }
 impl Monitor {
     fn with<T>(&self, f: impl FnOnce(&mut MonitorState) -> T) -> T {
@@ -142,6 +183,14 @@ pub(crate) fn settings_changed(app: &AppHandle) {
     // cannot reinstall an earlier binding after a newer settings write.
     let change = monitor.with(|m| {
         let settings = crate::state::current(app);
+        m.web.retain(|id, _| {
+            settings.services.iter().any(|s| {
+                s.id == *id
+                    && s.enabled
+                    && s.provider == ProviderId::Spotify
+                    && !s.web.control_spotify_app
+            })
+        });
         let id = selected(&settings.services);
         if m.binding.as_ref().map(|b| b.id.as_str()) == id {
             return None;
@@ -283,11 +332,7 @@ async fn sample(
             return Err(UNAVAILABLE.into());
         }
         state.session_id = state.session_id.map(|s| format!("{version}/{s}"));
-        let target = state
-            .session_id
-            .as_ref()
-            .filter(|_| state.available && !state.actions.is_empty())
-            .map(|s| (s.clone(), state.actions.clone()));
+        let target = TransportTarget::from_playback(&state);
         let update = app
             .state::<Monitor>()
             .with(|m| {
@@ -308,7 +353,104 @@ async fn sample(
     .map_err(|_| UNAVAILABLE.to_owned())?
 }
 
-pub(crate) async fn get(app: &AppHandle, id: &str) -> Result<SpotifyPlayback, String> {
+// Native title, navigation and audio events invalidate the transport snapshot.
+// Coalesce overlapping reads and retain only actions for the tray. The shell
+// requests track metadata separately, while its panel is visible.
+pub(crate) fn web_changed(app: &AppHandle, id: &str) {
+    if !web::selected(app, id) {
+        return;
+    }
+    let Some(monitor) = app.try_state::<Monitor>() else {
+        return;
+    };
+    let Some(identity) = monitor.with(|m| {
+        let binding = m.web.entry(id.to_owned()).or_default();
+        if binding.running {
+            binding.dirty = true;
+            return None;
+        }
+        binding.running = true;
+        Some(Arc::clone(&binding.identity))
+    }) else {
+        return;
+    };
+    let app = app.clone();
+    let id = id.to_owned();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let state = web::sample(&app, &id, None, false, false).await.ok();
+            let target = state.as_ref().and_then(TransportTarget::from_playback);
+            let outcome = app.state::<Monitor>().with(|m| {
+                let b = m
+                    .web
+                    .get_mut(&id)
+                    .filter(|b| Arc::ptr_eq(&b.identity, &identity))?;
+                if std::mem::take(&mut b.dirty) {
+                    return Some((true, false));
+                }
+                b.running = false;
+                let changed = b.target != target;
+                b.target = target;
+                Some((false, changed))
+            });
+            match outcome {
+                Some((true, _)) => continue,
+                Some((false, changed)) => {
+                    if changed {
+                        crate::tray::refresh(&app);
+                    }
+                    let _ = app.emit_to("main", "spotify-playback-changed", &id);
+                }
+                None => {}
+            }
+            break;
+        }
+    });
+}
+
+pub(crate) fn web_tray_actions(
+    app: &AppHandle,
+    id: &str,
+) -> Option<(String, String, Vec<PlaybackAction>)> {
+    if !web::selected(app, id) {
+        return None;
+    }
+    app.try_state::<Monitor>()?
+        .with(|m| Some(m.web.get(id)?.target.clone()?.tray(id)))
+}
+
+pub(crate) async fn get(
+    app: &AppHandle,
+    id: &str,
+    check_media: bool,
+    detail: PlaybackDetail,
+) -> Result<SpotifyPlayback, String> {
+    let embedded = web::selected(app, id);
+    if detail == PlaybackDetail::Transport {
+        // Native events have already sampled the session. A collapsed footer
+        // never wakes a provider or requests media properties from the OS.
+        let mut result = SpotifyPlayback::unavailable(id);
+        let target = app.state::<Monitor>().with(|m| {
+            if embedded {
+                m.web.get(id)?.target.clone()
+            } else {
+                let settings = crate::state::current(app);
+                (selected(&settings.services) == Some(id)).then_some(())?;
+                m.binding.as_ref().filter(|b| b.id == id)?.target.clone()
+            }
+        });
+        if let Some(target) = target {
+            result.source = if embedded { "web" } else { "external" };
+            result.session_id = Some(target.session);
+            result.state = target.state;
+            result.actions = target.actions;
+            result.available = true;
+        }
+        return Ok(result);
+    }
+    if embedded {
+        return web::sample(app, id, None, check_media, true).await;
+    }
     settings_changed(app);
     let version = generation(app, id).ok_or(UNAVAILABLE)?;
     sample(app, id, version, PlaybackDetail::Track, None).await
@@ -320,6 +462,16 @@ pub(crate) async fn control(
     action: PlaybackAction,
     detail: PlaybackDetail,
 ) -> Result<SpotifyPlayback, String> {
+    if session.starts_with("web/") {
+        return web::sample(
+            app,
+            id,
+            Some((session, action)),
+            false,
+            detail == PlaybackDetail::Track,
+        )
+        .await;
+    }
     let version = generation(app, id).ok_or(UNAVAILABLE)?;
     let result = sample(app, id, version, detail, Some((session.to_owned(), action))).await;
     if result.is_ok() {
@@ -334,8 +486,7 @@ pub(crate) fn tray_actions(
     let id = selected(services)?;
     app.try_state::<Monitor>()?.with(|m| {
         let b = m.binding.as_ref().filter(|b| b.id == id)?;
-        let (session, actions) = b.target.as_ref()?;
-        Some((id.to_owned(), session.clone(), actions.clone()))
+        Some(b.target.clone()?.tray(id))
     })
 }
 

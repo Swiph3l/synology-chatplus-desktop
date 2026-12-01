@@ -46,7 +46,8 @@ fn spotify_items(app: &AppHandle, settings: &crate::state::Settings) -> Option<S
         .or_else(|| settings.services.iter().find(enabled))?;
     Some(SpotifyItems {
         open_id: service.id.clone(),
-        controls: spotify_controls::tray_actions(app, &settings.services),
+        controls: spotify_controls::tray_actions(app, &settings.services)
+            .or_else(|| spotify_controls::web_tray_actions(app, &service.id)),
         language: settings.language.clone(),
     })
 }
@@ -287,11 +288,9 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                     .await
                     .map(|_| ())
                     .map_err(|_| "common.unavailable"),
-                    SpotifyCommand::Open(service) => {
-                        crate::window::show_main_window(&app)
-                            .and_then(|_| crate::services::activate(&app, &service))
-                            .map_err(|_| "externalLink.failed")
-                    }
+                    SpotifyCommand::Open(service) => crate::window::show_main_window(&app)
+                        .and_then(|_| crate::services::activate(&app, &service))
+                        .map_err(|_| "rail.openError"),
                 };
                 if let Err(key) = result {
                     let message = crate::i18n::text(&crate::state::current(&app).language, key);
