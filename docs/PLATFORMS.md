@@ -1,6 +1,6 @@
 # Platform support
 
-The `1.1.0-alpha.1` development version targets Windows, macOS and Linux.
+The `1.1.0-alpha.2` preview targets Windows, macOS and Linux.
 Windows x64 remains the established target. macOS and Linux support is candidate
 work pending native acceptance; successful compilation and fixture tests do not
 establish authenticated-provider or desktop behavior.

@@ -52,6 +52,34 @@ def elf_info(path):
     }
 
 
+def check_brand_icons(appdir, name):
+    icons = ROOT / "src-tauri/icons"
+    root = appdir.resolve()
+
+    def installed_bytes(path):
+        resolved = path.resolve(strict=True)
+        require(resolved.is_relative_to(root) and resolved.is_file(),
+                f"Icon must resolve inside AppDir: {path.name}")
+        return resolved.read_bytes()
+
+    installed_icons = appdir / "usr/share/icons/hicolor"
+    approved = {}
+    for size in (32, 64, 128, 256, 512):
+        dimension = f"{size}x{size}"
+        source = icons / ("icon.png" if size == 512 else f"{dimension}.png")
+        approved[size] = source.read_bytes()
+        installed_icon = installed_icons / dimension / "apps" / f"{name}.png"
+        require(installed_bytes(installed_icon) == approved[size],
+                f"{dimension} desktop icon differs from the approved artwork")
+
+    # Tauri seeds .DirIcon with the 512px asset. linuxdeploy can link it to the
+    # approved 64px integration icon instead. Require exact approved bytes.
+    require(installed_bytes(appdir / ".DirIcon") in (approved[64], approved[512]),
+            "AppDir icon differs from the approved 64px and 512px assets")
+    require(installed_bytes(appdir / f"{name}.png") in approved.values(),
+            "Root desktop icon differs from the approved artwork")
+
+
 def check_desktop(appdir, evidence):
     entries = list(appdir.glob("*.desktop"))
     require(len(entries) == 1, "Expected exactly one root desktop entry")
@@ -74,19 +102,7 @@ def check_desktop(appdir, evidence):
     for key, value in expected.items():
         require(entry.get(key) == value, f"Unexpected desktop {key}: {entry.get(key)}")
     require("Network" in entry["Categories"].split(";"), "Missing Network category")
-    name = entry["Icon"]
-    icons = ROOT / "src-tauri/icons"
-    installed_icons = appdir / "usr/share/icons/hicolor"
-    for size in (32, 64, 128, 256, 512):
-        dimension = f"{size}x{size}"
-        approved = icons / ("icon.png" if size == 512 else f"{dimension}.png")
-        installed_icon = installed_icons / dimension / "apps" / f"{name}.png"
-        require(installed_icon.read_bytes() == approved.read_bytes(),
-                f"{dimension} desktop icon differs from the approved artwork")
-    require((appdir / ".DirIcon").read_bytes() == (icons / "icon.png").read_bytes(),
-            "Unexpected AppDir icon")
-    require((appdir / f"{name}.png").read_bytes() in
-            [icon.read_bytes() for icon in icons.glob("*.png")], "Unexpected root desktop icon")
+    check_brand_icons(appdir, entry["Icon"])
     (evidence / "appimage.desktop").write_bytes(desktop.read_bytes())
 
 

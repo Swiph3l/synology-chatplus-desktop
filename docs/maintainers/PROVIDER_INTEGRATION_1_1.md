@@ -1,6 +1,6 @@
 # Chat+ Desktop 1.1 provider integration and acceptance record
 
-Testing took place on December 1, 2026, using local builds labeled `1.1.0-rc.1`. The builds contained the new provider integrations on top of `32f88fdfde9c2c9abfca5c44897e5f2f3ac41d1d`. The preceding stable tag was `v1.0.6`. The public development version is `1.1.0-alpha.1`. The hashes below identify the original local binaries. An alpha installer carries a different version and requires its own build and verification.
+Testing took place on December 1, 2026, using local builds labeled `1.1.0-rc.1`. The builds contained the new provider integrations on top of `32f88fdfde9c2c9abfca5c44897e5f2f3ac41d1d`. The preceding stable tag was `v1.0.6`. The hashes below identify the original local binaries. The `1.1.0-alpha.2` preview has separate build and verification records.
 
 ## Implementation and capability matrix
 

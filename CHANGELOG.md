@@ -2,7 +2,7 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
-## 1.1.0-alpha.1 - unreleased
+## 1.1.0-alpha.2 - prerelease
 
 ### Added
 
@@ -29,6 +29,7 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 - Restore the service viewport on maximized Windows startup and synchronize its bounds when the desktop layout or display scale changes.
 - Preserve the originating service on Windows when a provider notification click callback fails. Deduplicate repeated Discord WebKit events with the same validated message identifier.
 - Let Mattermost's GIF picker insert the selected GIF into the composer.
+- Verify the packaged Linux AppImage with either approved launcher icon, 64 or 512 pixels.
 
 ### Upgrade and test
 
@@ -40,6 +41,10 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 - Spotify opens in the official desktop player where supported or in a browser. The Mini Player offers native controls only for compatible desktop sessions on Windows and Linux.
 - TikTok is experimental and requires opt-in. Video depends on the system web runtime and codecs. Read and send messages in TikTok itself.
 - macOS and Linux remain candidate platforms. See the [provider guide](https://github.com/Swiph3l/synology-chatplus-desktop/blob/main/docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup and provider limits.
+
+## 1.1.0-alpha.1 - not published
+
+The AppImage failed release verification. Alpha 2 carries the preview features and the packaging verification fix.
 
 ## 1.0.6 - 2026-11-20
 

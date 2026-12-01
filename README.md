@@ -53,7 +53,7 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-The table describes `main`, where the first 1.1 alpha (`1.1.0-alpha.1`) is being prepared. The new Spotify and TikTok integrations appear in that development version. [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md).
+The table describes `main` and the 1.1 preview (`1.1.0-alpha.2`), including Spotify and TikTok. [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md).
 
 | Service           | Status                                                                                                                                            |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |

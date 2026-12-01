@@ -52,7 +52,10 @@ jobs:
         run: |
           $archive = Join-Path $env:RUNNER_TEMP gitleaks.zip
           $tool = Join-Path $env:RUNNER_TEMP gitleaks
-          Invoke-WebRequest https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip -OutFile $archive
+          # A fresh URL avoids reusing expired GitHub asset redirects across attempts.
+          $asset = "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_windows_x64.zip?run=${env:GITHUB_RUN_ID}-${env:GITHUB_RUN_ATTEMPT}"
+          curl.exe --fail --location --silent --show-error --retry 3 --retry-all-errors --max-time 60 --output $archive $asset
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e') { throw 'Gitleaks checksum mismatch' }
           Expand-Archive $archive $tool
           & "$tool/gitleaks.exe" git . --log-opts='--all --reflog' --redact --no-banner

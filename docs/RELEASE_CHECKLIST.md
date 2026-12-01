@@ -56,7 +56,7 @@ these checks.
 - [ ] Review all four provenance records and updater manifest targets; verify
       that `.dmg` and `.deb` manual downloads are not used as update payloads.
 - [ ] Check Debian's internal package version with `dpkg-deb --field PACKAGE.deb Version`.
-      The release workflow writes `1.1.0~alpha.1` for `1.1.0-alpha.1` so Debian
+      The release workflow writes `1.1.0~alpha.2` for `1.1.0-alpha.2` so Debian
       sorts previews before the stable package. For local Tauri builds, apply
       `bash scripts/linux/deb-prerelease-version.sh PACKAGE.deb SEMVER` before
       computing checksums. The filename, executable version and AppImage keep SemVer.
@@ -74,9 +74,9 @@ these checks.
 - [ ] Verify macOS Developer ID signing/notarization separately when configured;
       a Tauri update signature does not establish Apple trust. Confirm the
       actual Gatekeeper behavior of the distributed image.
-- [ ] Inspect both built macOS `Info.plist` files. For Alpha 1 the display version
-      is `1.1.0` and the development build version is `1.1.0a1`. The app and
-      update channel still report `1.1.0-alpha.1`.
+- [ ] Inspect both built macOS `Info.plist` files. For Alpha 2 the display version
+      is `1.1.0` and the development build version is `1.1.0a2`. The app and
+      update channel still report `1.1.0-alpha.2`.
 
 Useful verification commands, with the final artifact substituted:
 
@@ -108,7 +108,7 @@ must use an artifact intended for public distribution.
 
 ## Publication
 
-- [ ] For `v1.1.0-alpha.1`, verify in the packaged app that selecting a GIF in Mattermost inserts it in the composer and ordinary external links still ask for confirmation. Once the prerelease is public and the fix is verified, close [issue #68](https://github.com/Swiph3l/synology-chatplus-desktop/issues/68) with a link to the published prerelease.
+- [ ] For the 1.1 preview, verify in the packaged app that selecting a GIF in Mattermost inserts it in the composer and ordinary external links still ask for confirmation. Once the prerelease is public and the fix is verified, close [issue #68](https://github.com/Swiph3l/synology-chatplus-desktop/issues/68) with a link to the published prerelease.
 - [ ] Review the generated Download section and the draft verification step. It
       matches uploaded files, URLs, sizes and GitHub SHA-256 digests to the staged
       installers, updater payloads, sidecar signatures, channel manifest and checksums.

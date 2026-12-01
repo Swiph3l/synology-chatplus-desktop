@@ -3,7 +3,7 @@
 ## Using Chat+ Desktop
 
 - [Download and install Chat+](../README.md#download) for Windows, macOS or Linux.
-- [Use services in the upcoming 1.1 alpha](PROVIDER_INTEGRATION_UPGRADE.md) to add a chat account, understand unread indicators, control Spotify or open TikTok.
+- [Use services in the 1.1 preview](PROVIDER_INTEGRATION_UPGRADE.md) to add a chat account, understand unread indicators, control Spotify or open TikTok.
 - [Report a problem](../README.md#reporting-bugs) with the app or a service.
 
 ## Build and contribute

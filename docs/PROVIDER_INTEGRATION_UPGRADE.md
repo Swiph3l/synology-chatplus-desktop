@@ -1,6 +1,6 @@
 # Using services in Chat+ Desktop 1.1
 
-This guide covers the upcoming first alpha, `1.1.0-alpha.1`, on `main`. The alpha installer has not been published. To install Chat+ today, use the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
+This guide covers the 1.1 preview, `1.1.0-alpha.2`. To try the preview from an existing installation, open **Settings → Updates**, enable **Include beta updates**, then choose **Save** and **Check for updates**. For a first installation, find the preview and stable installers on the [releases page](https://github.com/Swiph3l/synology-chatplus-desktop/releases).
 
 ## Add or edit a service
 
