@@ -10,7 +10,11 @@
         }
       },
       "appimage": {
+        "bundleMediaFramework": true,
         "files": {
+          "/usr/share/doc/gstreamer1.0-plugins-base/copyright": "/usr/share/doc/gstreamer1.0-plugins-base/copyright",
+          "/usr/share/doc/gstreamer1.0-plugins-good/copyright": "/usr/share/doc/gstreamer1.0-plugins-good/copyright",
+          "/usr/share/doc/libgstreamer1.0-0/copyright": "/usr/share/doc/libgstreamer1.0-0/copyright",
           "/usr/lib/libgpg-error.so.0": "/usr/lib/x86_64-linux-gnu/libgpg-error.so.0",
           "/usr/share/doc/libgpg-error0/copyright": "/usr/share/doc/libgpg-error0/copyright",
           "/usr/share/common-licenses/LGPL-2.1": "/usr/share/common-licenses/LGPL-2.1",

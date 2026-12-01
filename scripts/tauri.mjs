@@ -1,7 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { configureBuild } from "./tauri-build-config.mjs";
 import { macosPreviewInfo } from "./macos-bundle-info.mjs";
@@ -47,7 +53,37 @@ if (args[0] === "build" && !args.includes("--debug")) {
   env.CARGO_ENCODED_RUSTFLAGS = flags.join("\x1f");
 }
 let tempInfo;
+let mediaPlugins;
 try {
+  if (
+    process.platform === "linux" &&
+    args[0] === "build" &&
+    !args.includes("--no-bundle") &&
+    existsSync("src-tauri/tauri.linux.conf.json")
+  ) {
+    const config = JSON.parse(
+      readFileSync("src-tauri/tauri.linux.conf.json", "utf8"),
+    );
+    const selected = args.findIndex(
+      (arg) => arg === "--bundles" || arg === "-b",
+    );
+    const targets =
+      selected < 0
+        ? config.bundle.targets
+        : args
+            .slice(selected + 1)
+            .join(",")
+            .split(",");
+    if (
+      targets.includes("appimage") &&
+      config.bundle.linux.appimage.bundleMediaFramework
+    ) {
+      mediaPlugins = mkdtempSync(path.join(tmpdir(), "chatplus-gstreamer-"));
+      const { stageMediaPlugins } = await import("./linux/appimage-media.mjs");
+      stageMediaPlugins(mediaPlugins);
+      env.GSTREAMER_PLUGINS_DIR = mediaPlugins;
+    }
+  }
   if (process.platform === "darwin" && args[0] === "build") {
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
     const plist = macosPreviewInfo(
@@ -76,4 +112,5 @@ try {
   process.exitCode = result.status ?? 1;
 } finally {
   if (tempInfo) rmSync(tempInfo, { recursive: true, force: true });
+  if (mediaPlugins) rmSync(mediaPlugins, { recursive: true, force: true });
 }

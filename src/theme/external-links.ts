@@ -53,6 +53,19 @@ function externalTarget(
     policy.authenticationDocuments.includes(target.origin + target.pathname)
   )
     return null;
+  // Slack's public video showcase opens a player in its own document.
+  if (
+    policy.provider === "slack" &&
+    ["https://slack.com", "https://app.slack.com"].includes(
+      document.location.origin,
+    ) &&
+    target.origin === "https://www.youtube.com" &&
+    anchor.matches("a.c-youtube-video--showcase__link[data-yt]")
+  ) {
+    const id = anchor.getAttribute("data-yt")!;
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && target.pathname === `/embed/${id}`)
+      return null;
+  }
   // Mattermost's delegated click handler uses the GIPHY tile to insert the GIF in the composer.
   if (
     policy.provider === "mattermost" &&

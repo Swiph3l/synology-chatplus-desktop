@@ -1060,6 +1060,16 @@ mod removal_tests {
     use crate::providers::ProviderId;
 
     #[test]
+    fn spotify_preserves_valid_webkit_languages() {
+        for locale in ["C.UTF-8", "C.utf8", "POSIX.UTF-8"] {
+            assert!(webkit_exposes_posix_tag(locale));
+        }
+        for locale in ["C", "POSIX", "pl_PL.UTF-8", "en_US", "zh_TW.Big5"] {
+            assert!(!webkit_exposes_posix_tag(locale));
+        }
+    }
+
+    #[test]
     fn optional_media_only_loads_its_explicitly_enabled_embedded_surface() {
         let mut settings = settings();
         let spotify = &mut settings.services[0];
@@ -1772,6 +1782,34 @@ fn provider_observations(service: &ServiceConfig) -> Option<String> {
     })
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn webkit_exposes_posix_tag(locale: &str) -> bool {
+    locale.split_once('.').is_some_and(|(name, _)| {
+        name.eq_ignore_ascii_case("C") || name.eq_ignore_ascii_case("POSIX")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn spotify_posix_locale_fallback(web: &webkit2gtk::WebView, language: &state::Language) {
+    use std::ffi::CStr;
+    use webkit2gtk::{WebContextExt, WebViewExt};
+
+    // WebKitGTK reads LC_CTYPE itself. It maps plain C/POSIX to en-US, but
+    // strips the encoding from C.UTF-8 afterwards and exposes the invalid "C".
+    // A null locale argument only reads the current locale on GTK's UI thread.
+    let locale = unsafe { libc::setlocale(libc::LC_CTYPE, std::ptr::null()) };
+    if locale.is_null() {
+        return;
+    }
+    let locale = unsafe { CStr::from_ptr(locale) }.to_str().ok();
+    if locale.is_some_and(webkit_exposes_posix_tag) {
+        let tag = serde_json::json!(language);
+        if let (Some(context), Some(tag)) = (web.context(), tag.as_str()) {
+            context.set_preferred_languages(&[tag]);
+        }
+    }
+}
+
 fn create_registered(
     app: &AppHandle,
     service: &ServiceConfig,
@@ -1956,16 +1994,21 @@ fn create_registered(
         if service.provider == crate::providers::ProviderId::Spotify {
             let id = service.id.clone();
             let handle = app.clone();
+            let language = settings.language.clone();
             view.with_webview(move |platform| {
                 use webkit2gtk::{SettingsExt, WebViewExt};
                 let web = platform.inner();
+                if id != "chatplus" {
+                    spotify_posix_locale_fallback(&web, &language);
+                }
                 if let Some(settings) = WebViewExt::settings(&web) {
                     settings.set_enable_encrypted_media(true);
                 }
                 web.connect_is_playing_audio_notify(move |_| {
                     crate::spotify_controls::web_changed(&handle, &id);
                 });
-            }).map_err(|_| "Could not configure the Spotify WebView.")?;
+            })
+            .map_err(|_| "Could not configure the Spotify WebView.")?;
         }
         #[cfg(target_os = "linux")]
         frames
