@@ -49,6 +49,8 @@
   "prefs.readHelp": "Dienstmenüs bieten lokale Anzeige- und unterstützte Leseaktionen. Zahlen erscheinen nur bei einem exakten Anbieterwert.",
   "perf.title": "Leistung",
   "perf.memory": "App-Speicher",
+  "perf.memoryBreakdown": "Speicher nach Prozessgruppe",
+  "perf.demandMemoryHelp": "Um den Speicherbedarf beim Start zu senken, wähle für selten genutzte Dienste „{policy}“. Nach einem Neustart erhältst du deren Benachrichtigungen möglicherweise erst, wenn du den Dienst öffnest.",
   "perf.cpu": "App-CPU",
   "perf.profile": "Profil",
   "perf.performance": "Leistung",

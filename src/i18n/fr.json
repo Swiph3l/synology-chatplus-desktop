@@ -49,6 +49,8 @@
   "prefs.readHelp": "Le menu de chaque service permet d’effacer le badge local et propose les actions de lecture prises en charge. Un compteur nécessite une valeur exacte du fournisseur.",
   "perf.title": "Performances",
   "perf.memory": "Mémoire de l’appli",
+  "perf.memoryBreakdown": "Mémoire par groupe de processus",
+  "perf.demandMemoryHelp": "Pour réduire la mémoire utilisée au démarrage, choisissez « {policy} » pour les services peu utilisés. Après un redémarrage, leurs notifications peuvent attendre l’ouverture du service.",
   "perf.cpu": "CPU de l’appli",
   "perf.profile": "Profil",
   "perf.performance": "Performances",

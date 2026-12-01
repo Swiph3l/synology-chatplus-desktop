@@ -10,6 +10,7 @@ import {
 import type { ServiceConfig } from "../app/providers";
 import type { ResourceSnapshot } from "../app/problem-report";
 import { providerIcon } from "../ui/rail-icons";
+import { windowsMemoryCounters } from "../ui/resource-usage";
 
 const profiles: Profile[] = ["performance", "balanced", "eco", "custom"];
 const flags = [
@@ -44,15 +45,21 @@ export function mountPerformance(
 ) {
   const panel = root.closest<HTMLElement>("[data-panel]")!;
   root.innerHTML = `<dl class="perf-overview">${["memory", "cpu", "services", "profile"].map((id, i) => `<div><dt>${t((["perf.memory", "perf.cpu", "resources.services", "perf.profile"] as const)[i])}</dt><dd data-metric="${id}">—</dd></div>`).join("")}</dl>
+    <details class="resource-details" data-memory-breakdown open hidden><summary>${t("perf.memoryBreakdown")}</summary>
+      <dl class="resource-values">${windowsMemoryCounters.map(([label, key]) => `<dt>${t(label)}</dt><dd data-metric="${key}">—</dd>`).join("")}</dl>
+      <p class="support-help">${t("resources.windowsMemoryScope")}</p></details>
     <p class="perf-sample"><button type="button" class="secondary" data-measure>${t("resources.refresh")}</button><span data-feedback role="status"></span></p>
     <fieldset class="perf-profiles"><legend>${t("perf.profile")}</legend>${profiles.map((p) => `<label class="perf-choice"><input type="radio" name="performance-profile" value="${p}"><span><strong>${t(`perf.${p}`)}</strong><small>${t(`perf.${p}Help`)}</small></span></label>`).join("")}</fieldset>
-    <fieldset><legend>${t("perf.policies")}</legend><div class="perf-services"></div></fieldset>
+    <fieldset><legend>${t("perf.policies")}</legend><p class="prefs-help">${t("perf.demandMemoryHelp", { policy: t("services.onDemand") })}</p><div class="perf-services"></div></fieldset>
     <details class="perf-advanced"><summary>${t("perf.advanced")}</summary>${flags.map(([key, label]) => `<label class="toggle"><input type="checkbox" id="perf-${key}" data-flag="${key}">${t(label)}</label>`).join("")}
       <p class="prefs-help" data-limit></p><button type="button" class="secondary" data-reset>${t("perf.reset")}</button></details>`;
   const feedback = root.querySelector<HTMLElement>("[data-feedback]")!;
   const measureButton =
     root.querySelector<HTMLButtonElement>("[data-measure]")!;
   const list = root.querySelector<HTMLElement>(".perf-services")!;
+  const breakdown = root.querySelector<HTMLDetailsElement>(
+    "[data-memory-breakdown]",
+  )!;
   let state: PerformanceSnapshot | undefined;
   let visible = false,
     generation = 0,
@@ -64,6 +71,13 @@ export function mountPerformance(
     if (label) field.previousElementSibling!.textContent = t(label);
   };
   const selectProfile = (key: Profile) => t(`perf.${key}`);
+  const clearSample = () => {
+    breakdown.hidden = true;
+    for (const [, key] of windowsMemoryCounters) metric(key, "—");
+    metric("memory", "—", "perf.memory");
+    metric("cpu", "—", "perf.cpu");
+    metric("services", "—");
+  };
   const disabled = () => locked() || !state;
   function draw() {
     if (!visible) return;
@@ -209,6 +223,11 @@ export function mountPerformance(
         notes.push(t("resources.residentMemoryScope"));
       }
       metric("memory", number(memory, 1024 ** 2, " MiB"), memoryLabel);
+      breakdown.hidden = v.os !== "windows";
+      if (!breakdown.hidden) {
+        for (const [, key] of windowsMemoryCounters)
+          metric(key, number(v[key], 1024 ** 2, " MiB"));
+      }
       const mainCpu = v.groupCpuPercent == null && v.mainCpuPercent != null;
       const cpu = v.groupCpuPercent ?? v.mainCpuPercent;
       const percent = new Intl.NumberFormat(currentLanguage(), {
@@ -225,7 +244,10 @@ export function mountPerformance(
       metric("services", number(v.activeServices));
       feedback.textContent = notes.join(" ") || t("perf.partial");
     } catch {
-      if (ticket === generation) feedback.textContent = t("about.infoError");
+      if (ticket === generation) {
+        clearSample();
+        feedback.textContent = t("about.infoError");
+      }
     } finally {
       if (ticket === generation) {
         sampling = false;
@@ -264,9 +286,8 @@ export function mountPerformance(
     sampling = false;
     measureButton.disabled = false;
     feedback.textContent = "";
-    metric("memory", "—", "perf.memory");
-    metric("cpu", "—", "perf.cpu");
-    for (const id of ["services", "profile"]) metric(id, "—");
+    clearSample();
+    metric("profile", "—");
   }
   function show() {
     if (visible || document.hidden) return;

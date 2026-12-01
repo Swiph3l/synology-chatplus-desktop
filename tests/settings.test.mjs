@@ -489,13 +489,28 @@ test("Performance labels each measured scope and interval, including main-only a
   q("#tab-performance").click();
   await f.flush();
   assert.deepEqual(value("memory"), ["Main process memory", "32 MiB"]);
+  const breakdown = q("[data-memory-breakdown]");
+  assert.equal(breakdown.hidden, true);
   assert.deepEqual(value("cpu"), ["Main process CPU", "0%"]);
   assert.match(q("[data-feedback]").textContent, /since startup/);
 
-  resources.groupPrivateResidentBytes = 80 * 1024 ** 2;
+  Object.assign(resources, {
+    os: "windows",
+    groupPrivateResidentBytes: 80 * 1024 ** 2,
+    mainPrivateResidentBytes: 8 * 1024 ** 2,
+    appWebviewPrivateResidentBytes: 12 * 1024 ** 2,
+    serviceWebviewPrivateResidentBytes: 40 * 1024 ** 2,
+    sharedWebviewPrivateResidentBytes: 20 * 1024 ** 2,
+  });
   q("[data-measure]").click();
   await f.flush();
   assert.deepEqual(value("memory"), ["App memory", "80 MiB"]);
+  assert.equal(breakdown.hidden, false);
+  assert.equal(breakdown.hasAttribute("open"), true);
+  assert.deepEqual(
+    [...breakdown.querySelectorAll("dd")].map((row) => row.textContent),
+    ["8 MiB", "12 MiB", "40 MiB", "20 MiB"],
+  );
   assert.deepEqual(value("cpu"), ["Main process CPU", "0%"]);
   resources.groupCpuPercent = 120.5;
   q("[data-measure]").click();
@@ -505,8 +520,23 @@ test("Performance labels each measured scope and interval, including main-only a
   assert.doesNotMatch(q("[data-feedback]").textContent, /since startup/);
 
   Object.assign(resources, {
+    groupPrivateResidentBytes: null,
+    appWebviewPrivateResidentBytes: 0,
+    sharedWebviewPrivateResidentBytes: null,
+  });
+  q("[data-measure]").click();
+  await f.flush();
+  assert.deepEqual(value("memory"), ["Main process private RAM", "8 MiB"]);
+  assert.deepEqual(value("cpu"), ["App CPU", "120.5%"]);
+  assert.deepEqual(
+    [...breakdown.querySelectorAll("dd")].map((row) => row.textContent),
+    ["8 MiB", "0 MiB", "40 MiB", "Unavailable"],
+  );
+
+  Object.assign(resources, {
     groupCpuPercent: null,
     mainCpuPercent: null,
+    mainPrivateResidentBytes: null,
     groupPrivateResidentBytes: null,
     mainResidentBytes: null,
   });
@@ -530,6 +560,7 @@ test("Performance ignores a late sample after leaving and releases the native li
   await f.flush();
   assert.equal(f.calls.length, requests);
   assert.equal(q('[data-metric="memory"]').textContent, "—");
+  assert.equal(q("[data-memory-breakdown]").hidden, true);
   q("#tab-performance").click();
   await f.flush();
   assert.equal(q('[data-metric="memory"]').textContent, "16 MiB");

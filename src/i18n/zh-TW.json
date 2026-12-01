@@ -49,6 +49,8 @@
   "prefs.readHelp": "服務選單可清除本機標記並執行支援的已讀操作。只有服務提供確切數量時才會顯示計數。",
   "perf.title": "效能",
   "perf.memory": "應用程式記憶體",
+  "perf.memoryBreakdown": "各處理程序群組的記憶體用量",
+  "perf.demandMemoryHelp": "若要降低啟動時的記憶體用量，請為不常用的服務選擇「{policy}」。重新啟動後，可能要等到開啟這些服務才會收到通知。",
   "perf.cpu": "應用程式 CPU",
   "perf.profile": "設定檔",
   "perf.performance": "高效能",

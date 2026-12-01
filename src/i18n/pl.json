@@ -49,6 +49,8 @@
   "prefs.readHelp": "Menu usługi umożliwia lokalne wyczyszczenie oznaczenia i obsługiwane akcje odczytu. Licznik jest widoczny, gdy dostawca podaje dokładną wartość.",
   "perf.title": "Wydajność",
   "perf.memory": "Pamięć aplikacji",
+  "perf.memoryBreakdown": "Pamięć według grup procesów",
+  "perf.demandMemoryHelp": "Aby zmniejszyć zużycie pamięci przy uruchamianiu, wybierz „{policy}” dla rzadko używanych usług. Po ponownym uruchomieniu powiadomienia z tych usług mogą pojawić się dopiero po ich otwarciu.",
   "perf.cpu": "CPU aplikacji",
   "perf.profile": "Profil",
   "perf.performance": "Wydajny",

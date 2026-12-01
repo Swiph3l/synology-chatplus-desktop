@@ -75,7 +75,7 @@ impl From<&ServiceConfig> for SessionIdentity {
 #[derive(Clone)]
 pub(crate) struct LoadTicket {
     identity: SessionIdentity,
-    generation: u64,
+    pub(crate) generation: u64,
     started: Instant,
 }
 

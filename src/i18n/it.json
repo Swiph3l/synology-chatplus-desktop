@@ -49,6 +49,8 @@
   "prefs.readHelp": "Il menu del servizio consente di cancellare l’indicatore locale e offre le azioni di lettura supportate. I conteggi appaiono solo se il fornitore indica un valore esatto.",
   "perf.title": "Prestazioni",
   "perf.memory": "Memoria app",
+  "perf.memoryBreakdown": "Memoria per gruppo di processi",
+  "perf.demandMemoryHelp": "Per ridurre la memoria usata all’avvio, scegli «{policy}» per i servizi che usi di rado. Dopo un riavvio potresti ricevere le loro notifiche solo quando li apri.",
   "perf.cpu": "CPU app",
   "perf.profile": "Profilo",
   "perf.performance": "Prestazioni elevate",

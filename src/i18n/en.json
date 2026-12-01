@@ -49,6 +49,8 @@
   "prefs.readHelp": "Service menus offer local badge clearing and supported read actions. Counts appear only when the provider supplies an exact value.",
   "perf.title": "Performance",
   "perf.memory": "App memory",
+  "perf.memoryBreakdown": "Memory by process group",
+  "perf.demandMemoryHelp": "To reduce startup memory, choose “{policy}” for a service you rarely use. After a restart, its notifications may wait until you open it.",
   "perf.cpu": "App CPU",
   "perf.profile": "Profile",
   "perf.performance": "Performance",

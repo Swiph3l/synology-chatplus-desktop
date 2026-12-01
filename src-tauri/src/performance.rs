@@ -80,6 +80,22 @@ impl Preferences {
             },
         }
     }
+
+    #[cfg(any(windows, test))]
+    fn shell_low(&self, profile: Profile, visible: bool) -> bool {
+        !visible && self.low(profile, BackgroundPolicy::Inherit, false, false, false)
+    }
+
+    #[cfg(any(windows, test))]
+    fn selected_visible_when_hidden(
+        &self,
+        profile: Profile,
+        policy: BackgroundPolicy,
+        priority: bool,
+        quiet_and_idle: bool,
+    ) -> bool {
+        !quiet_and_idle || !self.low(profile, policy, priority, false, false)
+    }
 }
 
 fn on_battery() -> Option<bool> {
@@ -115,6 +131,8 @@ pub struct Engine {
     motion: std::sync::Mutex<Option<bool>>,
     #[cfg(windows)]
     revision: std::sync::atomic::AtomicU64,
+    #[cfg(windows)]
+    hidden_generation: std::sync::atomic::AtomicU64,
 }
 pub fn reduced_motion(app: &AppHandle) -> bool {
     let prefs = crate::state::current(app).performance;
@@ -143,7 +161,7 @@ fn refresh(app: &AppHandle) {
     let engine = app.state::<Engine>();
     engine.queued.store(false, Ordering::Release);
     #[cfg(windows)]
-    apply(app);
+    apply(app, visible_host(app));
     let reduced = reduced_motion(app);
     let changed_motion = engine
         .motion
@@ -176,13 +194,47 @@ pub(crate) fn changed(app: &AppHandle) {
 }
 
 #[cfg(windows)]
-fn apply(app: &AppHandle) {
+fn memory_target(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    low: bool,
+) -> windows::core::Result<bool> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW as LOW,
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL as NORMAL,
     };
     use windows::core::Interface;
 
+    unsafe {
+        let core = controller.CoreWebView2()?.cast::<ICoreWebView2_19>()?;
+        let target = if low { LOW } else { NORMAL };
+        let mut observed = Default::default();
+        core.MemoryUsageTargetLevel(&mut observed)?;
+        if observed != target {
+            core.SetMemoryUsageTargetLevel(target)?;
+            core.MemoryUsageTargetLevel(&mut observed)?;
+        }
+        Ok(observed == LOW)
+    }
+}
+
+#[cfg(windows)]
+fn controller_visibility(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    visible: bool,
+) -> windows::core::Result<bool> {
+    let mut actual = windows::core::BOOL::default();
+    unsafe {
+        controller.IsVisible(&mut actual)?;
+        if actual.as_bool() == visible {
+            return Ok(false);
+        }
+        controller.SetIsVisible(visible)?;
+    }
+    Ok(true)
+}
+
+#[cfg(windows)]
+pub(crate) fn apply(app: &AppHandle, visible: bool) {
     let settings = crate::state::current(app);
     let revision = app
         .state::<Engine>()
@@ -190,49 +242,78 @@ fn apply(app: &AppHandle) {
         .fetch_add(1, Ordering::AcqRel)
         + 1;
     let profile = settings.performance.effective(on_battery());
-    let visible = visible_host(app);
+    // Hiding the host HWND does not hide the WebView2 controller. The local
+    // shell has no media or service connection to keep painting in the tray.
+    if let Some(shell) = app.get_webview("main") {
+        let handle = app.clone();
+        let low = settings.performance.shell_low(profile, visible);
+        let _ = shell.with_webview(move |platform| {
+            if handle.state::<Engine>().revision.load(Ordering::Acquire) == revision {
+                let controller = platform.controller();
+                let _ = controller_visibility(&controller, visible);
+                let _ = memory_target(&controller, low);
+            }
+        });
+    }
     for service in settings.services.iter().filter(|s| s.enabled) {
+        let selected = settings.active_service.as_deref() == Some(service.id.as_str());
+        let priority = settings.notification_policy.priority(&service.id);
         let low = settings.performance.low(
             profile,
             service.web.background_policy,
-            settings.notification_policy.priority(&service.id),
-            settings.active_service.as_deref() == Some(service.id.as_str()),
+            priority,
+            selected,
             visible,
         );
         let Some((ticket, actual, eligible)) = crate::services::memory_state(app, service) else {
             continue;
         };
         let low = low && eligible;
-        if actual == Some(low) {
+        // Service switches already hide other children. Keep protected
+        // sessions on their existing visibility and memory policy when the
+        // host is minimized, and restore the selected child on presentation.
+        let show = visible
+            || settings.performance.selected_visible_when_hidden(
+                profile,
+                service.web.background_policy,
+                priority,
+                eligible,
+            );
+        if !selected && actual == Some(low) {
             continue;
         }
         let Some(view) = app.get_webview(&crate::services::label(&service.id)) else {
             continue;
         };
         let handle = app.clone();
+        let id = service.id.clone();
         let _ = view.with_webview(move |platform| {
             if handle.state::<Engine>().revision.load(Ordering::Acquire) != revision
                 || !ticket.current(&handle)
             {
                 return;
             }
-            let actual = unsafe {
-                (|| {
-                    let core = platform
-                        .controller()
-                        .CoreWebView2()?
-                        .cast::<ICoreWebView2_19>()?;
-                    let target = if low { LOW } else { NORMAL };
-                    let mut observed = Default::default();
-                    core.MemoryUsageTargetLevel(&mut observed)?;
-                    if observed != target {
-                        core.SetMemoryUsageTargetLevel(target)?;
-                        core.MemoryUsageTargetLevel(&mut observed)?;
+            let controller = platform.controller();
+            if selected
+                && crate::state::current(&handle).active_service.as_deref() == Some(id.as_str())
+            {
+                let engine = handle.state::<Engine>();
+                let hidden_here =
+                    engine.hidden_generation.load(Ordering::Acquire) == ticket.generation;
+                if !show || hidden_here {
+                    match controller_visibility(&controller, show) {
+                        Ok(_) if show => engine.hidden_generation.store(0, Ordering::Release),
+                        Ok(true) => engine
+                            .hidden_generation
+                            .store(ticket.generation, Ordering::Release),
+                        _ => {}
                     }
-                    Ok::<_, windows::core::Error>(observed == LOW)
-                })()
-                .ok()
-            };
+                }
+            }
+            if actual == Some(low) {
+                return;
+            }
+            let actual = memory_target(&controller, low).ok();
             if crate::services::record_memory(&handle, &ticket, actual) {
                 changed(&handle);
             }
@@ -371,6 +452,50 @@ fn service_state(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_hidden_shell_and_selected_controller_follow_each_profile_and_activity_guard() {
+        let mut prefs = Preferences::default();
+        for (profile, optimize, expected_low) in [
+            (Profile::Performance, true, false),
+            (Profile::Balanced, true, true),
+            (Profile::Eco, true, true),
+            (Profile::Custom, true, true),
+            (Profile::Custom, false, false),
+        ] {
+            prefs.optimize_background = optimize;
+            assert!(!prefs.shell_low(profile, true));
+            assert_eq!(prefs.shell_low(profile, false), expected_low);
+            assert_eq!(
+                prefs.selected_visible_when_hidden(profile, BackgroundPolicy::Inherit, false, true),
+                !expected_low
+            );
+            assert!(prefs.selected_visible_when_hidden(
+                profile,
+                BackgroundPolicy::Inherit,
+                true,
+                true
+            ));
+            assert!(prefs.selected_visible_when_hidden(
+                profile,
+                BackgroundPolicy::AlwaysActive,
+                false,
+                true
+            ));
+            assert!(prefs.selected_visible_when_hidden(
+                profile,
+                BackgroundPolicy::Optimized,
+                false,
+                false
+            ));
+            assert!(!prefs.selected_visible_when_hidden(
+                profile,
+                BackgroundPolicy::Optimized,
+                false,
+                true
+            ));
+        }
+    }
+
     #[test]
     fn migration_presets_overrides_and_battery_preserve_selected_and_priority_services() {
         let mut p: Preferences = serde_json::from_str("{}").unwrap();

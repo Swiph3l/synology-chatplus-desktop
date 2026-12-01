@@ -49,6 +49,8 @@
   "prefs.readHelp": "O menu de cada serviço permite limpar o indicador local e usar as ações de leitura compatíveis. A contagem aparece quando o provedor fornece um valor exato.",
   "perf.title": "Desempenho",
   "perf.memory": "Memória do app",
+  "perf.memoryBreakdown": "Memória por grupo de processos",
+  "perf.demandMemoryHelp": "Para reduzir o uso de memória na inicialização, escolha “{policy}” nos serviços que você usa pouco. Após reiniciar, talvez você só receba notificações desses serviços quando os abrir.",
   "perf.cpu": "CPU do app",
   "perf.profile": "Perfil",
   "perf.performance": "Alto desempenho",

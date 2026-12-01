@@ -49,6 +49,8 @@
   "prefs.readHelp": "サービスのメニューでローカルのバッジを消去し、対応する既読操作を実行できます。数値は提供元が正確な件数を示す場合に表示されます。",
   "perf.title": "パフォーマンス",
   "perf.memory": "アプリのメモリ",
+  "perf.memoryBreakdown": "プロセスグループ別のメモリ使用量",
+  "perf.demandMemoryHelp": "起動時のメモリ使用量を抑えるには、使用頻度の低いサービスで「{policy}」を選びます。再起動後は、そのサービスを開くまで通知が届かない場合があります。",
   "perf.cpu": "アプリの CPU",
   "perf.profile": "プロファイル",
   "perf.performance": "高パフォーマンス",

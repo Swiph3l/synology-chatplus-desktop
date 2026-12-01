@@ -2,6 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import type { ResourceSnapshot } from "../app/problem-report";
 import { currentLanguage, t, type TranslationKey } from "../i18n";
 
+export const windowsMemoryCounters = [
+  ["resources.mainPrivateMemory", "mainPrivateResidentBytes"],
+  ["resources.interfacePrivateMemory", "appWebviewPrivateResidentBytes"],
+  ["resources.servicePrivateMemory", "serviceWebviewPrivateResidentBytes"],
+  ["resources.sharedPrivateMemory", "sharedWebviewPrivateResidentBytes"],
+] as const;
+
 function resourceRows(sample: ResourceSnapshot): [TranslationKey, string][] {
   const number = new Intl.NumberFormat(currentLanguage(), {
     maximumFractionDigits: 1,
@@ -25,30 +32,14 @@ function resourceRows(sample: ResourceSnapshot): [TranslationKey, string][] {
   ].join(" ");
   const memoryRows: [TranslationKey, string][] =
     sample.os === "windows"
-      ? [
-          [
-            "resources.mainPrivateMemory",
-            memory(sample.mainPrivateResidentBytes),
-          ],
-          [
-            "resources.interfacePrivateMemory",
-            memory(sample.appWebviewPrivateResidentBytes),
-          ],
-          [
-            "resources.servicePrivateMemory",
-            memory(sample.serviceWebviewPrivateResidentBytes),
-          ],
-        ]
+      ? windowsMemoryCounters
+          .filter(
+            ([, key]) =>
+              key !== "sharedWebviewPrivateResidentBytes" ||
+              sample[key] != null,
+          )
+          .map(([label, key]) => [label, memory(sample[key])])
       : [["resources.mainMemory", memory(sample.mainResidentBytes)]];
-  if (
-    sample.os === "windows" &&
-    sample.sharedWebviewPrivateResidentBytes != null
-  ) {
-    memoryRows.push([
-      "resources.sharedPrivateMemory",
-      memory(sample.sharedWebviewPrivateResidentBytes),
-    ]);
-  }
   return [
     ...memoryRows,
     [

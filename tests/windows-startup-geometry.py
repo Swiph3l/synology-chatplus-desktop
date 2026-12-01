@@ -99,13 +99,14 @@ def test_monitor_move(host):
     print(f"Verified physical child bounds on {len(scales)} monitors, DPI {scales}.")
 
 
-def test_geometry(binary, profile, maximized, tray=False, services=None, exercise=None, sidebar=None):
+def test_geometry(binary, profile, maximized, tray=False, services=None, exercise=None,
+                  sidebar=None, close_to_tray=False):
     # An unreachable fixture also covers startup before the provider is ready.
     service = dict(id="fixture", provider="synology-chatplus", name="Fixture",
                    url="http://127.0.0.1:9/", enabled=True)
     services = services or [service]
     settings = dict(onboardingCompleted=True, serviceSchema=1, activeService=services[0]["id"],
-                    services=services, automaticUpdates=False, closeToTray=False, language="en")
+                    services=services, automaticUpdates=False, closeToTray=close_to_tray, language="en")
     if sidebar is not None:
         settings["sidebar"] = sidebar
     (profile / "settings.json").write_text(json.dumps({"settings": settings}))
@@ -156,13 +157,97 @@ def test_geometry(binary, profile, maximized, tray=False, services=None, exercis
         else:
             assert_workspace(host, sidebar["width"] if sidebar and sidebar["expanded"] else 56)
     finally:
-        if host:
-            user32.PostMessageW(host, 0x0010, 0, 0)
         try:
+            if host and user32.IsWindow(host):
+                if close_to_tray:
+                    invoke_menu(host, "Quit")
+                else:
+                    user32.PostMessageW(host, 0x0010, 0, 0)
             app.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            app.terminate()
-            app.wait()
+            pass
+        finally:
+            if app.poll() is None:
+                app.terminate()
+                app.wait()
+
+
+def test_close_to_tray(binary, profile):
+    """The shell and selected quiet service hide their WebView2 windows and resume in place."""
+    loads = 0
+    document_state = None
+    observed = threading.Lock()
+
+    class Fixture(BaseHTTPRequestHandler):
+        def do_GET(self):
+            nonlocal loads, document_state
+            if self.path == "/quiet/":
+                with observed:
+                    loads += 1
+                body = b"""<!doctype html><title>Quiet workspace</title><script>
+                    const report = () => fetch('/' + document.visibilityState, {keepalive: true});
+                    document.addEventListener('visibilitychange', report);
+                    report();
+                </script>"""
+            elif self.path in ("/visible", "/hidden"):
+                with observed:
+                    document_state = self.path[1:]
+                body = b""
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    def exercise(host):
+        user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.GetWindowLongW.restype = wintypes.LONG
+
+        def wait_visibility(visible, original=None):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                wrappers = {child for child in windows(host) if class_name(child) == "WRY_WEBVIEW"}
+                # IsWindowVisible includes the hidden host. Read each browser window's
+                # own WS_VISIBLE bit to catch a controller left visible in the tray.
+                widgets = {wrapper: [
+                    bool(user32.GetWindowLongW(child, -16) & 0x10000000)
+                    for child in windows(wrapper) if class_name(child) == "Chrome_WidgetWin_0"
+                ] for wrapper in wrappers}
+                with observed:
+                    state, count = document_state, loads
+                if (bool(presented(host)) == visible and len(widgets) == 2
+                        and all(flags == [visible] for flags in widgets.values())
+                        and state == ("visible" if visible else "hidden")):
+                    assert count == 1, f"Quiet workspace loaded {count} times"
+                    assert original is None or wrappers == original, (original, wrappers)
+                    return wrappers
+                time.sleep(0.05)
+            raise AssertionError(("Tray visibility", visible, bool(presented(host)), widgets, state, count))
+
+        controllers = wait_visibility(True)
+        assert_workspace(host)
+        assert user32.PostMessageW(host, 0x0010, 0, 0)  # WM_CLOSE, close-to-tray enabled
+        wait_visibility(False, controllers)
+        subprocess.run([binary], check=True, timeout=12)  # normal single-instance restore
+        wait_visibility(True, controllers)
+        assert_workspace(host)
+        print("Both WebView2 windows hid and restored in place. The quiet service kept its document.")
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            service = dict(id="quiet-tray", name="Quiet", provider="mattermost", enabled=True,
+                           url=f"http://127.0.0.1:{server.server_port}/quiet/", muteAudio=True,
+                           notifications=False)
+            test_geometry(binary, profile, False, services=[service], exercise=exercise, close_to_tray=True)
+        finally:
+            server.shutdown()
 
 
 def test_switcher(host):
@@ -588,6 +673,7 @@ if __name__ == "__main__":
             for maximized in (True, False):
                 test_geometry(binary, profile, maximized)
             test_geometry(binary, profile, True, tray=True)
+            test_close_to_tray(binary, profile)
             sidebar = dict(expanded=True, width=264, unreadOnly=False, workspace="", collapsed=[],
                            entries={}, shortcut="primary-k")
             test_geometry(binary, profile, True, sidebar=sidebar)

@@ -86,6 +86,7 @@ fn frame_has_focus(window: &tauri::Window) -> bool {
 
 pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
     let hidden = !window.is_visible()?;
+    let minimized = window.is_minimized()?;
     #[cfg(windows)]
     let cloak = (hidden && window.label() == "main")
         .then(|| StartupCloak::for_maximized(window))
@@ -93,8 +94,13 @@ pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
     if hidden {
         window.show()?;
     }
-    if window.is_minimized()? {
+    if minimized {
         window.unminimize()?;
+    }
+    #[cfg(windows)]
+    if (hidden || minimized) && window.label() == "main" {
+        // Restore controllers hidden by the memory policy before MoveFocus.
+        crate::performance::apply(window.app_handle(), true);
     }
     if !frame_has_focus(window) {
         window.set_focus()?;
