@@ -11,6 +11,35 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { macosPreviewInfo } from "../scripts/macos-bundle-info.mjs";
+
+test("macOS preview metadata preserves permissions and uses Apple version fields", async () => {
+  const plist = await readFile("src-tauri/Info.plist", "utf8");
+  for (const [version, build] of [
+    ["1.1.0-alpha.1", "1.1.0a1"],
+    ["1.1.0-beta.2", "1.1.0b2"],
+    ["1.1.0-rc.3", "1.1.0fc3"],
+  ]) {
+    const result = macosPreviewInfo(version, plist);
+    assert.match(
+      result,
+      /CFBundleShortVersionString<\/key>\s*<string>1\.1\.0<\/string>/,
+    );
+    assert.ok(result.includes(`<string>${build}</string>`));
+    for (const key of [
+      "NSCameraUsageDescription",
+      "NSMicrophoneUsageDescription",
+      "CFBundleDisplayName",
+    ]) {
+      assert.ok(result.includes(`<key>${key}</key>`));
+    }
+  }
+  assert.equal(macosPreviewInfo("1.1.0", plist), undefined);
+  assert.throws(
+    () => macosPreviewInfo("1.1.0-alpha.256", plist),
+    /between 1 and 255/,
+  );
+});
 
 // Exercise the real wrapper up to the CLI boundary, without signing or installing.
 test("wrapper separates runtime updater configuration from release signing", async (t) => {
@@ -22,6 +51,7 @@ test("wrapper separates runtime updater configuration from release signing", asy
     for (const name of [
       "tauri",
       "tauri-build-config",
+      "macos-bundle-info",
       "release-identity",
       "updater-metadata",
     ])
@@ -41,6 +71,12 @@ test("wrapper separates runtime updater configuration from release signing", asy
       }));
     `,
     );
+    await mkdir(path.join(dir, "src-tauri"));
+    await copyFile(
+      "src-tauri/Info.plist",
+      path.join(dir, "src-tauri/Info.plist"),
+    );
+    await writeFile(path.join(dir, "package.json"), '{"version":"1.0.6"}');
     const run = async (env, args = [], config = project) => {
       await writeFile(path.join(dir, "project.json"), JSON.stringify(config));
       return spawnSync(

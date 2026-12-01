@@ -74,6 +74,9 @@ these checks.
 - [ ] Verify macOS Developer ID signing/notarization separately when configured;
       a Tauri update signature does not establish Apple trust. Confirm the
       actual Gatekeeper behavior of the distributed image.
+- [ ] Inspect both built macOS `Info.plist` files. For Alpha 1 the display version
+      is `1.1.0` and the development build version is `1.1.0a1`. The app and
+      update channel still report `1.1.0-alpha.1`.
 
 Useful verification commands, with the final artifact substituted:
 

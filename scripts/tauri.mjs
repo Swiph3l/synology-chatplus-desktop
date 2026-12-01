@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { homedir } from "node:os";
-import { readFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { configureBuild } from "./tauri-build-config.mjs";
+import { macosPreviewInfo } from "./macos-bundle-info.mjs";
 
 const require = createRequire(import.meta.url);
 const args = process.argv.slice(2);
@@ -45,10 +46,34 @@ if (args[0] === "build" && !args.includes("--debug")) {
     flags.push("-C", "link-arg=/PDBALTPATH:chatplus-desktop.pdb");
   env.CARGO_ENCODED_RUSTFLAGS = flags.join("\x1f");
 }
-const result = spawnSync(
-  process.execPath,
-  [require.resolve("@tauri-apps/cli/tauri.js"), ...args],
-  { env, stdio: "inherit" },
-);
-if (result.error) throw result.error;
-process.exit(result.status ?? 1);
+let tempInfo;
+try {
+  if (process.platform === "darwin" && args[0] === "build") {
+    const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+    const plist = macosPreviewInfo(
+      version,
+      readFileSync("src-tauri/Info.plist", "utf8"),
+    );
+    if (plist) {
+      tempInfo = mkdtempSync(path.join(tmpdir(), "chatplus-bundle-info-"));
+      const infoPlist = path.join(tempInfo, "Info.plist");
+      writeFileSync(infoPlist, plist);
+      const delimiter = args.indexOf("--");
+      args.splice(
+        delimiter < 0 ? args.length : delimiter,
+        0,
+        "--config",
+        JSON.stringify({ bundle: { macOS: { infoPlist } } }),
+      );
+    }
+  }
+  const result = spawnSync(
+    process.execPath,
+    [require.resolve("@tauri-apps/cli/tauri.js"), ...args],
+    { env, stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+} finally {
+  if (tempInfo) rmSync(tempInfo, { recursive: true, force: true });
+}
