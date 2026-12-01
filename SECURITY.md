@@ -40,9 +40,9 @@ The unread bridge validates bounded unread/read evidence from the configured
 origin, with no command execution. The local Windows
 settings command opens a fixed notification-settings URI and accepts no target URL.
 The Settings test command sends fixed text and
-is unavailable to remote pages. No analytics or reporting integration was found in the
-desktop shell source. This is not a verified absence of all network reporting:
-the configured site, OS and Microsoft WebView2 have independent behavior.
+is unavailable to remote pages. No analytics or reporting integration was found
+in the desktop shell source. Configured sites, the OS and the WebView engine
+make their own network requests.
 
 The local service rail, Settings, About, License and Update capability grants only event listen/unlisten.
 Native store, autostart, opener, clipboard, tray and window operations run in
@@ -73,16 +73,12 @@ local IPC host is an application transport, not a private server endpoint.
 
 ## Dependency and release checks
 
-Run locked dependency audits for each release. The current lockfile has RustSec
-advisories for glib (RUSTSEC-2024-0429, in the Linux dependency graph),
-proc-macro-error (RUSTSEC-2024-0370) and the unic crates (RUSTSEC-2025-0075,
-RUSTSEC-2025-0080, RUSTSEC-2025-0081, RUSTSEC-2025-0098, RUSTSEC-2025-0100).
-Every signed release target must pass its strict target graph gate. Linux glib
-unsoundness blocks distribution and the aggregate draft; the Windows-only
-reporting exception does not approve Linux packages. Transitive maintenance warnings remain
-visible without automatically blocking Windows. See the
-[dependency policy](docs/DEPENDENCY_POLICY.md). License checks do not establish
-redistribution compliance or absence of security vulnerabilities.
+Run locked dependency audits against a current RustSec database for each release.
+Require the strict target-specific policy for every signed release target. Linux
+uses the vendored GLib iterator backport for RUSTSEC-2024-0429. The Linux gate
+verifies that exact patch and audits the original registry entry separately.
+Review remaining transitive maintenance notices and corresponding source
+obligations using the packaged target's dependency evidence. [Dependency policy](docs/DEPENDENCY_POLICY.md) · [Third-party notices](NOTICE).
 
 Build distribution packages through `npm run tauri build`, which remaps compiler
 paths and the Windows PDB locator. Inspect extracted installer contents as well as
