@@ -159,7 +159,7 @@ claim.
 | Discord                           | Local acknowledgement for a mapped, previously unread DM        | Bounded public Inbox action             |
 | WhatsApp / Messenger              | Unavailable                                                     | Local acknowledgement for that instance |
 | Mattermost                        | Submit the public action for the matched current unread channel | Local acknowledgement for that instance |
-| Slack                             | Unavailable                                                     | Unavailable                             |
+| Slack                             | Unavailable                                                     | Local acknowledgement for that instance |
 
 Discord current read requires the service to be active in the native foreground,
 a stable visible latest DM pane and read evidence for the exact previously

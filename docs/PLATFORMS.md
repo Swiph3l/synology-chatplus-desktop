@@ -1,11 +1,11 @@
 # Platform support
 
-The `1.1.0-alpha.2` preview targets Windows, macOS and Linux.
+The `1.1.0-alpha.3` preview targets Windows, macOS and Linux.
 Windows x64 remains the established target. macOS and Linux support is candidate
 work pending native acceptance; successful compilation and fixture tests do not
 establish authenticated-provider or desktop behavior.
 
-The Spotify Web Player handoff is available across targets. Windows can bind a unique packaged Spotify desktop session through GSMTC, and Linux can bind its named MPRIS player. macOS offers the browser handoff. The current evidence for EME, authenticated playback, TikTok and physical desktop testing is in the [provider integration report](maintainers/PROVIDER_INTEGRATION_1_1.md).
+Spotify opens the official Web Player in the configured service profile. Playback depends on the system media stack and Spotify authorization. Windows and Linux also support an explicit binding to the installed Spotify desktop session. [Spotify runtime and acceptance matrix](providers/spotify.md).
 
 ## Targets and installation
 

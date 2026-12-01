@@ -2,6 +2,27 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.1.0-alpha.3 - prerelease
+
+### Spotify, Slack and embedded media
+
+- Selecting Spotify now opens the official Web Player in that service's isolated profile. Its supported sign-in pages stay with the service. Opening the desktop app or a browser requires an explicit action.
+- **Track preview** in the Mini Player and Spotify's sidebar menu accepts a Spotify song link and opens its official preview inside Chat+. **Open full track** returns to the regular Web Player.
+- The main window shows **Play** or **Pause** for the selected Spotify session. You can control a playing preview from another chat with the Mini Player collapsed.
+- Spotify's account page now explains Google's browser requirement and keeps email sign-in available. Supported Facebook and Apple sign-in pages stay in the service profile.
+- The Linux AppImage includes the GStreamer playback plugins used by track previews, PCM audio and VP8 video. Spotify receives the selected interface language when the system has a POSIX locale that its preview cannot parse.
+- The Mini Player can read playback state and available controls from the embedded player. You can check protected-audio support on demand. An initialized Spotify view keeps its normal memory target during service switches and silent gaps between tracks.
+- The default Slack entry now opens the workspace sign-in page. On macOS, reviewed WebKit builds report their corresponding browser version to Slack. Visible unread rows can light the service indicator, and eligible browser notifications use the existing notification settings.
+- Slack's **Watch video** control now opens its embedded YouTube player inside Chat+. Ordinary external links still ask for confirmation.
+- Frame navigation and external-link confirmation now take different paths. The confirmation opens for an explicit external link. On macOS, the confirmation itself is the window's sheet. Keyboard focus stays within the prompt and returns to the originating view on cancellation.
+
+### Windows memory
+
+- Performance settings show how much private RAM belongs to the native process, the interface, the service WebViews and their shared processes. The panel explains how starting a service on demand affects memory and notifications.
+- Minimizing Chat+ or sending it to the tray now tells WebView2 that the interface is hidden. Eligible idle services can release their drawing surfaces while their sessions remain open. Restoring the window shows the selected service again.
+
+Spotify remains experimental. DRM and codec support vary by system WebView. Protected full-track Spotify playback, enterprise Slack SSO and physical-device audio and dialog appearance on macOS still require testing. See the [provider compatibility matrix](https://github.com/Swiph3l/synology-chatplus-desktop/blob/v1.1.0-alpha.3/docs/PROVIDER_COMPATIBILITY.md).
+
 ## 1.1.0-alpha.2 - prerelease
 
 ### Added

@@ -53,19 +53,19 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-The table describes `main` and the 1.1 preview (`1.1.0-alpha.2`), including Spotify and TikTok. [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md).
+The table describes the `1.1.0-alpha.3` source candidate. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
 
-| Service           | Status                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                                         |
-| Synology Chat     | Supported, with dedicated unread and notification integration                                                                                     |
-| Discord           | Dedicated unread/notification integration; Experimental service UI                                                                                |
-| WhatsApp          | Experimental. Shows the official notification-attention count when the linked chat list can verify it.                                            |
-| Messenger         | Experimental. Shows a binary indicator for eligible unread thread markers and notification arrivals.                                              |
-| Mattermost        | Experimental. Recognizes channel, thread and team activity and supports marking the selected unread channel as read.                              |
-| Spotify           | Experimental. Opens the official Web Player. An optional Mini Player can control a bound desktop session on compatible Windows and Linux systems. |
-| TikTok            | Experimental, opt-in. Opens Messages or the full site on selection. Hidden-video pause is optional.                                               |
-| Slack             | Experimental web sessions; desktop unread/notifications disabled                                                                                  |
+| Service           | Status                                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                                  |
+| Synology Chat     | Supported, with dedicated unread and notification integration                                                                              |
+| Discord           | Dedicated unread/notification integration; Experimental service UI                                                                         |
+| WhatsApp          | Experimental. Shows the official notification-attention count when the linked chat list can verify it.                                     |
+| Messenger         | Experimental. Shows a binary indicator for eligible unread thread markers and notification arrivals.                                       |
+| Mattermost        | Experimental. Recognizes channel, thread and team activity and supports marking the selected unread channel as read.                       |
+| Spotify           | Experimental. Opens the official Web Player inside Chat+. The optional Mini Player follows the embedded player or a bound desktop session. |
+| TikTok            | Experimental, opt-in. Opens Messages or the full site on selection. Hidden-video pause is optional.                                        |
+| Slack             | Experimental web client with sidebar activity, client notifications and a browser fallback                                                 |
 
 Discord has a dedicated notification adapter and remains experimental. Provider login/SSO, calls
 and other features depend on each web app and its policies.
@@ -174,7 +174,7 @@ previews use the provider's supplied content according to your preference. Diagn
 omit message content, credentials, cookies/tokens and private URLs. Your provider's
 own privacy policy still applies. See [security reporting](SECURITY.md).
 
-Spotify opens in your browser or a supported desktop app and uses that application's account.
+Spotify opens the official Web Player in its own Chat+ service profile. Playback depends on the system WebView and Spotify authorization. An explicit browser or desktop-app fallback uses that application's account.
 Desktop controls require explicit binding to one Chat+ service. Now-playing metadata stays in memory.
 TikTok uses a separate Chat+ WebView profile per configured instance.
 

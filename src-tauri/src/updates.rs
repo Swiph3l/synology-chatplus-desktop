@@ -1164,11 +1164,12 @@ mod tests {
     }
 
     #[test]
-    fn alpha_one_preview_sequence_keeps_stable_updates_separate() {
+    fn preview_sequence_keeps_stable_updates_separate() {
         let releases = [
             ("v1.0.6", false),
             ("v1.1.0-alpha.1", true),
             ("v1.1.0-alpha.2", true),
+            ("v1.1.0-alpha.3", true),
             ("v1.1.0-beta.1", true),
             ("v1.1.0-rc.1", true),
             ("v1.1.0", false),
@@ -1178,9 +1179,12 @@ mod tests {
             ("1.0.6", false, 2, None),
             ("1.0.6", true, 2, Some("1.1.0-alpha.1")),
             ("1.1.0-alpha.1", true, 3, Some("1.1.0-alpha.2")),
-            ("1.1.0-alpha.2", true, 4, Some("1.1.0-beta.1")),
-            ("1.1.0-beta.1", true, 5, Some("1.1.0-rc.1")),
-            ("1.1.0-rc.1", false, 6, Some("1.1.0")),
+            ("1.0.6", false, 4, None),
+            ("1.1.0-alpha.2", false, 4, None),
+            ("1.1.0-alpha.2", true, 4, Some("1.1.0-alpha.3")),
+            ("1.1.0-alpha.3", true, 5, Some("1.1.0-beta.1")),
+            ("1.1.0-beta.1", true, 6, Some("1.1.0-rc.1")),
+            ("1.1.0-rc.1", false, 7, Some("1.1.0")),
         ];
         for (installed, preview, published, expected) in cases {
             let candidates = releases[..published]

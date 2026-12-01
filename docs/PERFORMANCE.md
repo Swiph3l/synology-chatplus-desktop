@@ -1,6 +1,6 @@
 # Performance policies and measurements
 
-Spotify uses a local landing page. Configuring it creates no provider WebView. Binding desktop controls explicitly enables OS event subscriptions. The Mini Player reads the selected session on changes and when expanded. External playback remains with the owning app during profile changes, minimization and service switching. TikTok creates its WebView on first explicit selection. An instance can pause its visible document's video when hidden and leaves resuming to the user. [RC measurements](PROVIDER_BENCHMARKS.md).
+Spotify creates its isolated WebView on explicit selection. Windows keeps that controller at the normal memory target across profiles, including while buffering, paused or in the tray. Its Web Player stays loaded when another service is visible. Title and audio changes refresh transport capabilities. Opening the Mini Player requests track details. Binding desktop controls explicitly enables OS event subscriptions. TikTok creates its WebView on first explicit selection. An instance can pause its visible document's video when hidden and leaves resuming to the user. [RC measurements](PROVIDER_BENCHMARKS.md).
 
 ## Runtime policy
 
@@ -48,6 +48,13 @@ after a short pause to obtain a second group CPU sample. One busy logical
 core contributes 100%. The offline collector below normalizes CPU to the machine
 and uses private committed bytes as its primary memory metric. Compare values
 collected with the same method.
+
+Open **Memory by process group** in Performance settings to see the native process,
+the app interface, service WebViews and processes shared by the interface and a
+service. Each Windows process contributes to the total once. An open service
+can use several processes. To keep an infrequently used service out of memory
+at startup, select **Start only when first opened** for that service and save. Its background
+notifications start after its first selection.
 
 The overview selects the scope for each metric independently. If a group
 counter is unavailable, the label identifies the main process. Its CPU value

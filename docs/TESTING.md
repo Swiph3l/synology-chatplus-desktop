@@ -66,6 +66,15 @@ sudo unshare --net -- bash -eu -c '
 
 The audit records the ELF version requirements, search paths and library
 resolution. It checks the desktop entry, AppStream metadata and icon files.
+For frame-aware navigation on WebKitGTK 2.50+, repeat the isolated smoke command
+with `--navigation` after the evidence directory. It drives a cross-origin
+player fixture, a nested redirect and a GIF, then clicks an external link and
+dismisses the native confirmation. Separate GET, POST and redirect cases check
+that automatic top-level navigation never reaches the external fixture server.
+The Ubuntu 22.04 compatibility job runs this scenario on both the CI candidate
+and the signed release AppImage. Its screenshots are in `evidence/navigation`.
+It plays a generated PCM tone and a one-second VP8 clip in the packaged WebView.
+The test checks the audio clock reached the end and samples the decoded green video frame.
 The startup check launches the actual AppImage twice under Xvfb. It reads the
 rendered first-run picker, then starts a saved account offline, opens Settings
 and checks that the app and service profile survive. The evidence includes
@@ -73,6 +82,20 @@ screenshots, window icon verification and the process's library maps.
 The same checks run on CI candidates and the signed release artifact before
 draft creation. For the Debian runtime on an Ubuntu host with Docker Buildx,
 run `bash scripts/linux/smoke-debian.sh "$image" evidence-debian`.
+
+## Native Spotify playback checks
+
+**Windows manual test.** This test plays audible music on the machine’s default audio output. Its private Windows desktop isolates the test window and input. People using another desktop can still hear the preview through the shared speakers or headphones. Run it at a suitable time on a dedicated QA machine, or select a suitable output device before starting.
+
+From the configured Windows native build shell, use Python with `pycaw` and `psutil`, a working audio endpoint and network access to Spotify. Supply a new evidence directory.
+
+```powershell
+python tests/windows-spotify-audio.py --run .\spotify-preview-evidence
+```
+
+The script builds a release-mode executable with a disposable app identifier and writes `playback.json` in the evidence directory. It drives the Mini Player’s **Track preview** action and samples only the Spotify WebView2 audio sessions. Compare playing, paused and signed-out **Open full track** separately. The Alpha 3 run measured 185/185 positive readings while playing and 0/24 while paused across Performance, Balanced, Eco and Custom, with at most 273 ms between samples within a playing phase. The signed-out full-track Play attempt measured 0/10.
+
+**Linux and macOS.** The Linux live preview run used the actual packaged AppImage and a private PulseAudio null sink under Xvfb. It measured output after Play, Pause, Resume, service switches and tray restore. The offline AppImage test above checks the packaged audio and video decoders with generated fixtures. On macOS, `tests/macos-spotify-preview.py` opens Spotify’s public embed in a separate native WKWebView. Read the `CHATPLUS_MACOS_SPOTIFY_PREVIEW` receipt for a trusted click, advancing Spotify timestamps and native playing state. The bundled-app smoke checks nested frames, and `CHATPLUS_MACOS_PROVIDER_RECEIPT` reports key-system eligibility. Authenticated full-track playback requires a separate account test. [Platform measurements](providers/spotify.md#runtime-results)
 
 ## Focused regression checks
 

@@ -28,7 +28,7 @@ Install the native dependencies used by CI:
 
 ```sh
 sudo apt-get update
-sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 fuse3 xvfb
+  sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good build-essential libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 fuse3 xvfb
 ```
 
 The AppImage packages the x86_64 Debian-family build host's

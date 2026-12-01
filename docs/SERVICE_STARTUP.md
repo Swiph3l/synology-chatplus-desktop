@@ -3,8 +3,8 @@
 ## Queue behavior
 
 ChatPlus restores the host geometry and presents the saved selection first.
-Spotify presents a local launcher. TikTok presents its local landing until
-explicitly opened, even when selected at the previous shutdown. Neither
+Spotify and TikTok present their local start screens until explicitly opened,
+even when selected at the previous shutdown. Neither
 service enters the automatic WebView queue. Other selected providers open
 their service view.
 Smart Startup is enabled by default. A single worker then selects other enabled

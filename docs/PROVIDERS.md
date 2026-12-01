@@ -17,13 +17,13 @@ Web UI and may have account, browser or server-version compatibility limits.
 | Discord           | Experimental | DM evidence and optional guild activity                     | Yes                            | No             |
 | WhatsApp          | Experimental | Official notification-attention counter                     | Yes                            | No             |
 | Messenger         | Experimental | Explicit inbox markers and browser arrivals                 | Yes                            | No             |
-| Slack             | Experimental | Unavailable                                                 | No                             | No             |
+| Slack             | Experimental | Visible unmuted sidebar rows and browser arrivals           | Yes, for the Slack web client  | No             |
 | Mattermost        | Experimental | Sidebar activity, browser arrivals and verified server zero | Yes                            | No             |
 | Custom web app    | Experimental | No DOM adapter                                              | Yes, for its configured origin | No             |
 | Spotify           | Experimental | Unavailable                                                 | No                             | No             |
 | TikTok            | Experimental | Unavailable                                                 | No                             | No             |
 
-Spotify is a local launcher with an optional desktop-session Mini Player. Choose one service in Settings to control the compatible installed Spotify client. The browser or Spotify app owns its account. TikTok has an explicit per-instance opt-in, two fixed entries and an optional pause-when-hidden preference. Both media providers skip automatic WebView startup. [Spotify](providers/spotify.md) · [TikTok](providers/tiktok.md).
+Spotify opens the official Web Player inside a persistent service profile. The Mini Player can display player-published metadata and control available transport buttons. Choose one service in Settings to control a compatible installed Spotify client. TikTok has an explicit per-instance opt-in, two fixed entries and an optional pause-when-hidden preference. Both media providers skip automatic WebView startup. [Spotify](providers/spotify.md) · [TikTok](providers/tiktok.md).
 
 The following actions apply to a live, enabled service. A Windows toast can
 return a click to the originating browser notification. The provider determines
@@ -37,7 +37,8 @@ opens its originating account. See [Notifications and unread](NOTIFICATIONS.md).
 | WhatsApp                   | Notification-attention count reported by the provider.                                                                            | Clear local state. Observed zero applies to the attention counter.     |
 | Messenger                  | Binary unread marker on an eligible Messages thread or a validated browser arrival. Facebook can also emit other notifications.   | Clear local state.                                                     |
 | Mattermost                 | Binary channel, direct/group message, thread and team activity. A complete server-zero check is available on audited deployments. | Submit the selected channel’s public read action or clear local state. |
-| Slack and custom web apps  | No provider-specific read evidence.                                                                                               | Provider UI owns remote read state.                                    |
+| Slack                      | Binary activity from an unread sidebar row or an eligible browser notification.                                                   | Clear local state. Slack owns remote read state.                       |
+| Custom web apps            | No provider-specific read evidence.                                                                                               | Provider UI owns remote read state.                                    |
 
 Configured providers keep their live views while the main window is hidden.
 A service set to start on demand can receive desktop events after its first
@@ -82,17 +83,17 @@ change provider-side mute, membership or server administration.
 Configured URLs reject credentials, query parameters and fragments. Provider
 navigation can use normal routes and query parameters within its allowed origin.
 
-| Provider                          | Allowed embedded origin                                                    |
-| --------------------------------- | -------------------------------------------------------------------------- |
-| Synology ChatPlus / Synology Chat | Exact configured HTTP(S) origin                                            |
-| Discord                           | `https://discord.com:443`                                                  |
-| WhatsApp                          | `https://web.whatsapp.com:443`                                             |
-| Messenger                         | `https://www.facebook.com:443`                                             |
-| Slack                             | HTTPS `slack.com` or a subdomain, port 443                                 |
-| Mattermost                        | Exact configured HTTP(S) origin                                            |
-| TikTok                            | `https://www.tiktok.com:443`, after user opt-in and selection              |
-| Spotify                           | Local landing with a fixed external handoff to `https://open.spotify.com/` |
-| Custom web app                    | Exact configured HTTPS origin                                              |
+| Provider                          | Allowed embedded origin                                                |
+| --------------------------------- | ---------------------------------------------------------------------- |
+| Synology ChatPlus / Synology Chat | Exact configured HTTP(S) origin                                        |
+| Discord                           | `https://discord.com:443`                                              |
+| WhatsApp                          | `https://web.whatsapp.com:443`                                         |
+| Messenger                         | `https://www.facebook.com:443`                                         |
+| Slack                             | HTTPS `slack.com` or a subdomain, port 443                             |
+| Mattermost                        | Exact configured HTTP(S) origin                                        |
+| TikTok                            | `https://www.tiktok.com:443`, after user opt-in and selection          |
+| Spotify                           | `https://open.spotify.com:443` with separate authentication navigation |
+| Custom web app                    | Exact configured HTTPS origin                                          |
 
 Messenger also permits `https://accounts.google.com:443` for Facebook account
 verification navigation, including related popups and same-window redirects. This
@@ -325,9 +326,10 @@ and [troubleshooting guide](https://docs.mattermost.com/end-user-guide/preferenc
 
 ### Slack
 
-Slack accepts a workspace URL and uses normal Web login in an isolated profile.
-It has no unread or native notification adapter and does not inherit ChatPlus
-selectors or theme CSS. Provider policies and external SSO can limit embedded login.
+Slack opens the official client or the configured workspace in an isolated profile.
+Chat+ reports visible unmuted sidebar activity and forwards eligible client notifications.
+Use the Slack sidebar menu’s **More → Open in browser** when Slack rejects the installed WebView.
+[Browser requirements, upstream sources and platform checks](providers/slack.md)
 
 ## Migration
 

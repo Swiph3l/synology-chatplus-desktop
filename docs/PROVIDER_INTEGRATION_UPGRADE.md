@@ -1,6 +1,6 @@
 # Using services in Chat+ Desktop 1.1
 
-This guide covers the 1.1 preview, `1.1.0-alpha.2`. To try the preview from an existing installation, open **Settings → Updates**, enable **Include beta updates**, then choose **Save** and **Check for updates**. For a first installation, find the preview and stable installers on the [releases page](https://github.com/Swiph3l/synology-chatplus-desktop/releases).
+This guide covers the 1.1 preview, `1.1.0-alpha.3`. After a preview is published, to receive it from an existing installation, open **Settings → Updates**, enable **Include beta updates**, then choose **Save** and **Check for updates**. For a first installation, find the preview and stable installers on the [releases page](https://github.com/Swiph3l/synology-chatplus-desktop/releases).
 
 ## Add or edit a service
 
@@ -23,9 +23,15 @@ To change an existing service, choose **Edit** beside its name, then **Apply cha
 
 ## Use Spotify while chatting
 
-Add **Spotify** under **Media and social**. Select it in the sidebar and choose **Open Spotify Web Player** to play music in your browser. **Open Spotify app** appears when Chat+ recognizes a compatible installation. Playback uses the account signed in to that browser or app.
+Add **Spotify** under **Media and social** and select it in the sidebar. After restarting Chat+ with Spotify selected, choose **Open Spotify Web Player** to load it. Sign in through the Web Player. The account stays in that Chat+ service profile.
 
-To control a compatible desktop player on Windows or Linux, edit one Spotify service and enable **Control the Spotify desktop app from this service**. Keep **Show the Spotify Mini Player** enabled. Start a track in the Spotify desktop app, then select the Spotify icon in the bottom bar of Chat+. The panel shows the track information and controls that the active player makes available. You can switch back to a chat while listening. On macOS, use the Web Player. [Spotify launcher screenshot](screenshots/desktop-110-spotify-landing.png).
+On Spotify’s sign-in page, enter the email address linked to your Spotify account and follow the steps Spotify offers. If you choose **Continue with Google**, Chat+ keeps the Spotify form open and explains Google’s browser requirement. Signing in to Spotify separately in your browser creates a browser session. Spotify’s account settings let you manage the login methods linked to your account. [Spotify login methods](https://support.spotify.com/us/article/changing-how-you-log-into-spotify/) · [Google’s secure-browser policy](https://developers.google.com/identity/protocols/oauth2/policies#use-secure-browsers).
+
+The Spotify icon in the bottom bar opens the Mini Player. When the Web Player supplies metadata and transport controls, the panel follows them while another chat is open. **Check media support** tests the installed WebView’s protected AAC capabilities. **Open in browser** opens a separate browser session. **Open Spotify app** appears for a recognized installation.
+
+To hear an available preview, choose **Track preview** in the Mini Player. Paste a link from Spotify’s **Share → Copy song link**, or leave the field empty when the service is already on that track’s page. Choose **Open track preview**, then press **Play** in Spotify. **Open full track** returns to the track in the same service’s Web Player. You can also right-click the Spotify sidebar icon and choose **More → Track preview**, including when the Mini Player is hidden. Spotify controls preview availability and length. [Spotify’s Embed guide](https://developer.spotify.com/documentation/embeds/tutorials/creating-an-embed).
+
+To control a separate desktop player on Windows or Linux, enable **Control the Spotify desktop app from this service** on one Spotify service. The Mini Player then follows that app. [Platform playback results and limitations](providers/spotify.md).
 
 ## Open TikTok Messages or the full site
 

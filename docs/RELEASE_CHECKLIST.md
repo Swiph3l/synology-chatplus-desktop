@@ -56,7 +56,7 @@ these checks.
 - [ ] Review all four provenance records and updater manifest targets; verify
       that `.dmg` and `.deb` manual downloads are not used as update payloads.
 - [ ] Check Debian's internal package version with `dpkg-deb --field PACKAGE.deb Version`.
-      The release workflow writes `1.1.0~alpha.2` for `1.1.0-alpha.2` so Debian
+      The release workflow writes `1.1.0~alpha.3` for `1.1.0-alpha.3` so Debian
       sorts previews before the stable package. For local Tauri builds, apply
       `bash scripts/linux/deb-prerelease-version.sh PACKAGE.deb SEMVER` before
       computing checksums. The filename, executable version and AppImage keep SemVer.
@@ -74,9 +74,9 @@ these checks.
 - [ ] Verify macOS Developer ID signing/notarization separately when configured;
       a Tauri update signature does not establish Apple trust. Confirm the
       actual Gatekeeper behavior of the distributed image.
-- [ ] Inspect both built macOS `Info.plist` files. For Alpha 2 the display version
-      is `1.1.0` and the development build version is `1.1.0a2`. The app and
-      update channel still report `1.1.0-alpha.2`.
+- [ ] Inspect both built macOS `Info.plist` files. For Alpha 3 the display version
+      is `1.1.0` and the development build version is `1.1.0a3`. The app and
+      update channel still report `1.1.0-alpha.3`.
 
 Useful verification commands, with the final artifact substituted:
 
