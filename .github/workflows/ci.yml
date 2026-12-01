@@ -50,6 +50,9 @@ jobs:
         run: python tests/windows-startup-geometry.py
       - run: xvfb-run -a cargo test --locked --manifest-path src-tauri/Cargo.toml
         if: runner.os == 'Linux'
+      - name: Verify DEB ordering from alpha through stable
+        if: runner.os == 'Linux'
+        run: bash tests/deb-prerelease-version.sh
       - name: Verify the optimized glib Variant iterator regression on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a cargo test --release --locked --manifest-path src-tauri/Cargo.toml --test glib_variant_iter

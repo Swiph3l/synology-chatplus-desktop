@@ -55,6 +55,11 @@ these checks.
       Linux signature in the channel manifest.
 - [ ] Review all four provenance records and updater manifest targets; verify
       that `.dmg` and `.deb` manual downloads are not used as update payloads.
+- [ ] Check Debian's internal package version with `dpkg-deb --field PACKAGE.deb Version`.
+      The release workflow writes `1.1.0~alpha.1` for `1.1.0-alpha.1` so Debian
+      sorts previews before the stable package. For local Tauri builds, apply
+      `bash scripts/linux/deb-prerelease-version.sh PACKAGE.deb SEMVER` before
+      computing checksums. The filename, executable version and AppImage keep SemVer.
 - [ ] Inspect installer name, publisher, icon, license, architecture and contents.
       Exclude local profiles, private URLs, build logs and debug fixtures.
 - [ ] Generate npm/Rust SBOMs and retain required third-party notices and

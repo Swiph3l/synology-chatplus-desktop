@@ -94,6 +94,15 @@ jobs:
       - name: Check Windows binary privacy
         if: runner.os == 'Windows'
         run: node scripts/check-binary-privacy.mjs
+      - name: Normalize Debian preview version before collecting assets
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          shopt -s nullglob
+          packages=(src-tauri/target/release/bundle/deb/*.deb)
+          test "${#packages[@]}" -eq 1
+          version=$(node -p "require('./package.json').version")
+          bash scripts/linux/deb-prerelease-version.sh "${packages[0]}" "$version"
       - name: Collect signed updater and installation packages
         run: node scripts/collect-release.mjs ${{ matrix.target }}
       - name: Verify collected updater signature with the production public key
