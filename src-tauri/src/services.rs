@@ -1056,14 +1056,19 @@ mod removal_tests {
         let mut service = settings().services.remove(0);
         service.provider = ProviderId::Mattermost;
         service.url = "https://team.example:8443/work/".into();
-        let origin = url::Url::parse(&service.url).unwrap().origin();
-        let script = provider_observations(&service, &origin).unwrap();
+        let script = provider_observations(&service).unwrap();
         assert!(script.starts_with(
             "if (window.top === window && location.origin === \"https://team.example:8443\") {"
         ));
         assert!(script.contains("window.__chatplusProvider = \"mattermost\";"));
         service.provider = ProviderId::Slack;
-        assert!(provider_observations(&service, &origin).is_none());
+        service.url = "https://team.slack.com/".into();
+        let script = provider_observations(&service).unwrap();
+        assert!(script.starts_with(
+            "if (window.top === window && location.origin === \"https://app.slack.com\") {"
+        ));
+        service.provider = ProviderId::Tiktok;
+        assert!(provider_observations(&service).is_none());
     }
 
     #[test]
@@ -1709,7 +1714,8 @@ fn create(app: &AppHandle, service: &ServiceConfig) -> Result<LoadTicket, String
     Ok(ticket)
 }
 
-fn provider_observations(service: &ServiceConfig, origin: &url::Origin) -> Option<String> {
+fn provider_observations(service: &ServiceConfig) -> Option<String> {
+    let origin = url::Url::parse(service.activity_url()).ok()?.origin();
     let mut script = String::new();
     if service.provider == crate::providers::ProviderId::Tiktok && service.web.tiktok_experimental {
         script.push_str(crate::tiktok::MEDIA_SCRIPT);
@@ -1761,7 +1767,7 @@ fn create_registered(
         .provider
         .validate_url(&service.url)?
         .parse::<url::Url>()
-        .map(|url| service.provider.dsm_launch(url))
+        .map(|url| service.provider.entry_url(url))
         .map_err(|_| "Invalid service URL.")?;
     let entry = url.clone();
     let builder =
@@ -1840,6 +1846,14 @@ fn create_registered(
     }
     #[cfg(target_os = "macos")]
     {
+        if service.provider == crate::providers::ProviderId::Slack {
+            if let Some(ua) = tauri::webview_version()
+                .ok()
+                .and_then(|version| crate::slack::macos_user_agent(&version))
+            {
+                builder = builder.user_agent(&ua);
+            }
+        }
         // Adapted from turbogizzmo's macOS fork, b53e860: hidden chat views must
         // keep receiving provider events instead of being unloaded by WebKit.
         builder = builder
@@ -1861,7 +1875,7 @@ fn create_registered(
             include_str!("../theme-bootstrap.js")
         ));
     }
-    if let Some(script) = provider_observations(service, &entry.origin()) {
+    if let Some(script) = provider_observations(service) {
         builder = builder.initialization_script(script);
     }
     // A minimized host can have no viewport. Stage its new controller until

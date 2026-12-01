@@ -26,6 +26,7 @@ export function readCapabilities(
               "synology-chat-dom",
               "whatsapp-dom",
               "messenger-dom",
+              "slack-dom",
               "mattermost-dom",
             ].includes(source)
           ? "local"

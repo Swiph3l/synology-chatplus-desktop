@@ -550,6 +550,7 @@
   "services.notificationsUnsupported": "Este proveedor todavía no admite notificaciones de escritorio.",
   "services.nameRequired": "Introduce un nombre para mostrar.",
   "services.urlInvalid": "Introduce una URL HTTP o HTTPS válida.",
+  "services.slackCompatibility": "Si Slack rechaza el navegador integrado, actualiza el WebView del sistema o elige Más → Abrir en el navegador en el menú lateral de Slack.",
   "services.urlSlack": "Usa una URL HTTPS de Slack en slack.com o *.slack.com, sin un puerto personalizado.",
   "services.limit": "Puedes configurar hasta 12 servicios.",
   "services.draftRemovalHelp": "Se conservará el perfil guardado. La eliminación se guardará al elegir Guardar.",

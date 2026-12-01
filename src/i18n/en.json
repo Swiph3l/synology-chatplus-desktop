@@ -550,6 +550,7 @@
   "services.notificationsUnsupported": "Desktop notifications are not supported by this provider yet.",
   "services.nameRequired": "Enter a display name.",
   "services.urlInvalid": "Enter a valid HTTP or HTTPS URL.",
+  "services.slackCompatibility": "If Slack rejects the embedded browser, update the system WebView or choose More → Open in browser from the Slack sidebar menu.",
   "services.urlSlack": "Use an HTTPS Slack URL on slack.com or *.slack.com, without a custom port.",
   "services.limit": "You can configure up to 12 services.",
   "services.draftRemovalHelp": "The stored profile will be retained. Removal is saved when you choose Save.",

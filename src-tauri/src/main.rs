@@ -29,6 +29,7 @@ mod services;
 mod shell;
 mod sidebar;
 mod single_instance;
+mod slack;
 mod spotify_controls;
 mod spotify_handoff;
 #[cfg(windows)]

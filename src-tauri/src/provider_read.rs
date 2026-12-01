@@ -47,6 +47,7 @@ pub(crate) fn capabilities_for(
                     | crate::providers::ProviderId::SynologyChat
                     | crate::providers::ProviderId::Discord
                     | crate::providers::ProviderId::Whatsapp
+                    | crate::providers::ProviderId::Slack
                     | crate::providers::ProviderId::Messenger
                     | crate::providers::ProviderId::Mattermost
             ),
@@ -402,7 +403,7 @@ mod tests {
                 Capabilities {
                     current_local: provider == ProviderId::Discord,
                     current_provider: provider == ProviderId::Mattermost,
-                    all_local: provider != ProviderId::Slack,
+                    all_local: true,
                     all_provider: provider == ProviderId::Discord,
                 }
             );

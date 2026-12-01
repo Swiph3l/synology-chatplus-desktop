@@ -153,7 +153,7 @@ fn permission_scope_valid(
     source: &str,
 ) -> bool {
     permission_grant_scope_valid(settings, service, Some((bridge_id, true)), current)
-        && trusted_origin(&service.url, source)
+        && trusted_origin(service.activity_url(), source)
         && url::Url::parse(source)
             .is_ok_and(|source| service.provider.allows(&service.url, &source))
 }
@@ -248,7 +248,7 @@ async fn grant_permission_captured(
             .filter(|(_, available)| *available)
             .map(|(id, _)| id)
             .ok_or("Provider notification bridge unavailable. Reload the service and retry.")?;
-        let origin = url::Url::parse(&service.url)
+        let origin = url::Url::parse(service.activity_url())
             .map_err(|_| "Configure a valid service URL first.")?
             .origin()
             .ascii_serialization();
@@ -447,7 +447,7 @@ fn observation_script(
     title: &str,
     arrival: u64,
 ) -> String {
-    let Ok(url) = url::Url::parse(&service.url) else {
+    let Ok(url) = url::Url::parse(service.activity_url()) else {
         return "false".into();
     };
     if !matches!(url.scheme(), "http" | "https") {
@@ -1055,7 +1055,7 @@ fn finish_attention_query(app: &tauri::AppHandle, token: u64, succeeded: bool, v
         return;
     }
     let source = CoTaskMemPWSTR::from(source).to_string();
-    if !trusted_origin(&pending.service.url, &source)
+    if !trusted_origin(pending.service.activity_url(), &source)
         || (pending.observation.server_read_through.is_some()
             && !url::Url::parse(&source)
                 .is_ok_and(|url| mattermost_activity_route(&pending.service.url, &url)))
@@ -1511,7 +1511,7 @@ pub fn attach(
                 let source = CoTaskMemPWSTR::from(source).to_string();
                 if !crate::services::configured(&unread_app, &unread_service)
                     || !current_bridge(&unread_app, &unread_service.id, bridge_id)
-                    || !trusted_origin(&unread_service.url, &source)
+                    || !trusted_origin(unread_service.activity_url(), &source)
                 {
                     return Ok(());
                 }
@@ -1535,7 +1535,7 @@ pub fn attach(
                         return Ok(());
                     }
                     if let Some(unread) = parse_unread(&json) {
-                        if matches!(unread.source, crate::unread::Source::DiscordDom | crate::unread::Source::MessengerDom) {
+                        if matches!(unread.source, crate::unread::Source::DiscordDom | crate::unread::Source::MessengerDom | crate::unread::Source::SlackDom) {
                             let Some(core) = sender.as_ref() else { return Ok(()); };
                             let mut current = PWSTR::null();
                             core.Source(&mut current)?;
@@ -1600,7 +1600,7 @@ pub fn attach(
                     if !crate::services::configured(&notify_app, &notify_service)
                         || !current_bridge(&notify_app, &notify_service.id, bridge_id)
                         || !notify_service.supports_notifications()
-                        || !trusted_origin(&notify_service.url, &origin)
+                        || !trusted_origin(notify_service.activity_url(), &origin)
                     {
                         bridge_status(&notify_app, &notify_service.id, crate::diagnostics::NotificationReason::SourceRejected);
                         return Ok(());
@@ -1773,7 +1773,7 @@ pub fn attach(
                     (false, Reason::SourceRejected)
                 } else if !settings.services.iter().any(|s| s.id == permission_service.id && s.notifications) {
                     (false, Reason::ServiceMuted)
-                } else if !permission_service.supports_notifications() || !trusted_origin(&permission_service.url, &uri) {
+                } else if !permission_service.supports_notifications() || !trusted_origin(permission_service.activity_url(), &uri) {
                     (false, Reason::SourceRejected)
                 } else if !notifications::permission(&permission_app).granted {
                     (false, Reason::PermissionDenied)
@@ -1906,6 +1906,10 @@ impl UnreadObservation {
     // The Facebook notification origin includes the news feed, checkpoints and
     // login. Only the Messages document can report a visible unread decoration.
     fn accepts_document(&self, current: &url::Url) -> bool {
+        if self.source == crate::unread::Source::SlackDom {
+            return trusted_origin(crate::slack::APP, current.as_str())
+                && current.path().starts_with("/client/");
+        }
         if self.source != crate::unread::Source::MessengerDom || !self.has_unread {
             return true;
         }
@@ -2412,24 +2416,27 @@ fn parse_unread(json: &str) -> Option<UnreadObservation> {
         Some("synology-chat-dom") => crate::unread::Source::SynologyChatDom,
         Some("discord-dom") => crate::unread::Source::DiscordDom,
         Some("whatsapp-dom") => crate::unread::Source::WhatsappDom,
+        Some("slack-dom") => crate::unread::Source::SlackDom,
         Some("messenger-dom") => crate::unread::Source::MessengerDom,
         Some("mattermost-dom") => crate::unread::Source::MattermostDom,
         Some("title-fallback") => return None,
         _ => return None,
     };
-    if source == crate::unread::Source::MessengerDom
-        && (!matches!(
-            (value.has_unread, value.certainty),
-            (Some(true), Some(crate::unread::Certainty::KnownUnread))
-                | (None, Some(crate::unread::Certainty::Unknown))
-        ) || value.unread.is_some()
-            || value.count.is_some()
-            || value.current_conversation.is_some()
-            || !value.conversations.is_empty()
-            || value.acknowledgement.is_some()
-            || !value.read_arrivals.is_empty()
-            || value.proof_only
-            || value.read_scope.is_some())
+    if matches!(
+        source,
+        crate::unread::Source::MessengerDom | crate::unread::Source::SlackDom
+    ) && (!matches!(
+        (value.has_unread, value.certainty),
+        (Some(true), Some(crate::unread::Certainty::KnownUnread))
+            | (None, Some(crate::unread::Certainty::Unknown))
+    ) || value.unread.is_some()
+        || value.count.is_some()
+        || value.current_conversation.is_some()
+        || !value.conversations.is_empty()
+        || value.acknowledgement.is_some()
+        || !value.read_arrivals.is_empty()
+        || value.proof_only
+        || value.read_scope.is_some())
     {
         return None;
     }
@@ -3485,6 +3492,31 @@ mod tests {
             assert!(parse_unread(value).is_none());
         }
     }
+    #[test]
+    fn slack_accepts_only_binary_evidence_from_the_client_document() {
+        let packet = serde_json::json!({"chatplusUnread": 1, "source": "slack-dom", "hasUnread": true, "certainty": "known-unread"});
+        let observation = parse_unread(&packet.to_string()).unwrap();
+        assert!(observation
+            .accepts_document(&url::Url::parse("https://app.slack.com/client/example").unwrap()));
+        for value in [
+            "https://team.slack.com/client/example",
+            "https://app.slack.com/signin",
+            "https://app.slack.com.example/client/example",
+            "https://user@app.slack.com/client/example",
+        ] {
+            assert!(!observation.accepts_document(&url::Url::parse(value).unwrap()));
+        }
+        for (key, value) in [
+            ("count", serde_json::json!(4)),
+            ("hasUnread", serde_json::json!(false)),
+            ("acknowledgement", serde_json::json!(1)),
+        ] {
+            let mut invalid = packet.clone();
+            invalid[key] = value;
+            assert!(parse_unread(&invalid.to_string()).is_none());
+        }
+    }
+
     #[test]
     fn messenger_accepts_only_binary_positive_or_unknown_and_scopes_positives_to_messages() {
         let positive = serde_json::json!({"chatplusUnread": 1, "source": "messenger-dom", "hasUnread": true, "certainty": "known-unread"});

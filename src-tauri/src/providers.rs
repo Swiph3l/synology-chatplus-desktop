@@ -76,7 +76,7 @@ impl ProviderId {
                 Some("inbox-markers-and-browser-arrivals"),
             ),
             Mattermost => ("Mattermost", "M", Some("sidebar-and-browser-arrivals")),
-            Slack => ("Slack", "S", None),
+            Slack => ("Slack", "S", Some("sidebar-and-browser-arrivals")),
             CustomWeb => ("Custom web app", "Web", None),
             Spotify => ("Spotify", "SP", None),
             Tiktok => ("TikTok", "TT", None),
@@ -200,8 +200,12 @@ impl ProviderId {
         }
         Ok(normalized)
     }
-    /// A bare NAS URL can launch the package through DSM without a Login Portal alias.
-    pub fn dsm_launch(self, mut url: Url) -> Url {
+    /// Resolve a saved service root to its application entry without changing its profile.
+    pub fn entry_url(self, mut url: Url) -> Url {
+        if self == Self::Slack && url.as_str() == crate::slack::APP {
+            url.set_path("/client/");
+            return url;
+        }
         let application = match self {
             Self::SynologyChatplus => "SYNO.SDS.ChatPlus.Application",
             Self::SynologyChat => "SYNO.SDS.Chat.Application",
@@ -414,6 +418,14 @@ pub struct ServiceConfig {
     pub web: WebPreferences,
 }
 impl ServiceConfig {
+    // Slack signs in through workspace URLs, then runs the desktop client on one origin.
+    pub(crate) fn activity_url(&self) -> &str {
+        if self.provider == ProviderId::Slack {
+            crate::slack::APP
+        } else {
+            &self.url
+        }
+    }
     pub fn supports_notifications(&self) -> bool {
         self.provider.definition().notifications || crate::validation_fixture::mattermost(self)
     }
@@ -547,7 +559,10 @@ mod tests {
             true
         );
         assert!(value(ProviderId::CustomWeb)["integration"]["binaryUnreadSource"].is_null());
-        assert!(value(ProviderId::Slack)["integration"]["backgroundUpdates"].is_null());
+        assert_eq!(
+            value(ProviderId::Slack)["integration"]["backgroundUpdates"],
+            "requires-loaded-provider-view"
+        );
     }
 
     #[test]
@@ -604,7 +619,7 @@ mod tests {
             for input in ["https://nas.example:5001", "http://192.0.2.1:5000/"] {
                 let configured = provider.validate_url(input).unwrap();
                 let base = Url::parse(&configured).unwrap();
-                let launch = provider.dsm_launch(base.clone());
+                let launch = provider.entry_url(base.clone());
                 assert_eq!(launch.origin(), base.origin());
                 assert_eq!(
                     launch.query(),
@@ -624,7 +639,7 @@ mod tests {
             "https://nas.example/#existing",
         ] {
             let url = Url::parse(input).unwrap();
-            assert_eq!(ProviderId::SynologyChatplus.dsm_launch(url.clone()), url);
+            assert_eq!(ProviderId::SynologyChatplus.entry_url(url.clone()), url);
         }
         for provider in [
             ProviderId::Discord,
@@ -634,7 +649,7 @@ mod tests {
             ProviderId::Messenger,
         ] {
             let url = Url::parse("https://example.com/").unwrap();
-            assert_eq!(provider.dsm_launch(url.clone()), url);
+            assert_eq!(provider.entry_url(url.clone()), url);
         }
     }
     #[test]
@@ -882,8 +897,11 @@ mod tests {
         slack.provider = ProviderId::Slack;
         slack.url = "https://app.slack.com/".into();
         let mut services = [slack];
-        normalize_services(&mut services).unwrap();
-        assert!(!services[0].notifications);
+        for enabled in [false, true] {
+            services[0].notifications = enabled;
+            normalize_services(&mut services).unwrap();
+            assert_eq!(services[0].notifications, enabled);
+        }
     }
     #[test]
     fn service_profiles_reject_case_collisions_before_changing_configuration() {
@@ -993,8 +1011,8 @@ mod tests {
             assert!(provider.definition().unread);
             assert!(provider.definition().notifications);
         }
-        assert!(!ProviderId::Slack.definition().unread);
-        assert!(!ProviderId::Slack.definition().notifications);
+        assert!(ProviderId::Slack.definition().unread);
+        assert!(ProviderId::Slack.definition().notifications);
         assert!(!ProviderId::Slack.definition().theme);
         assert!(serde_json::from_str::<ProviderId>("\"browser\"").is_err());
         assert!(!ProviderId::SynologyChat.definition().theme);

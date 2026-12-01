@@ -1052,14 +1052,12 @@ export function serviceEditor(
         spotify;
       hideOnOpen.parentElement!.hidden = [
         "custom-web",
-        "slack",
         "spotify",
         "tiktok",
       ].includes(draft.provider);
       hideUnread.parentElement!.hidden = [
         "discord",
         "custom-web",
-        "slack",
         "spotify",
         "tiktok",
       ].includes(draft.provider);
@@ -1074,7 +1072,9 @@ export function serviceEditor(
               ? "services.tiktokHelp"
               : draft.provider === "messenger"
                 ? "services.messengerExperimental"
-                : "services.ssoHelp",
+                : draft.provider === "slack"
+                  ? "services.slackCompatibility"
+                  : "services.ssoHelp",
       );
       updateColors();
     }

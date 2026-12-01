@@ -73,7 +73,7 @@ impl WebkitTarget {
         service: &crate::providers::ServiceConfig,
         event: &'static str,
     ) -> Option<String> {
-        let origin = url::Url::parse(&service.url)
+        let origin = url::Url::parse(service.activity_url())
             .ok()?
             .origin()
             .ascii_serialization();

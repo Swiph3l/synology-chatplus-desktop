@@ -86,10 +86,10 @@ export const providers = {
     name: "Slack",
     icon: "S",
     experimental: true,
-    notifications: false,
+    notifications: true,
     urlMode: "workspace",
     urlLabel: "Workspace URL",
-    defaultUrl: "https://app.slack.com/",
+    defaultUrl: "https://app.slack.com/client/",
   },
   discord: {
     name: "Discord",

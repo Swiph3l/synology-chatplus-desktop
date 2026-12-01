@@ -6,6 +6,7 @@ import { createChatplusAdapter } from "./providers/chatplus";
 import { createSynologyChatAdapter } from "./providers/synology-chat";
 import { createDiscordAdapter } from "./providers/discord";
 import { createWhatsAppAdapter } from "./providers/whatsapp";
+import { createSlackAdapter } from "./providers/slack";
 import { createMessengerAdapter } from "./providers/messenger";
 import { createMattermostAdapter } from "./providers/mattermost";
 import type { ProviderId } from "../app/providers";
@@ -25,6 +26,7 @@ import type { ProviderId } from "../app/providers";
     discord: createDiscordAdapter,
     whatsapp: createWhatsAppAdapter,
     messenger: createMessengerAdapter,
+    slack: createSlackAdapter,
     mattermost: createMattermostAdapter,
   };
   const provider = host.__chatplusProvider ?? "synology-chatplus";

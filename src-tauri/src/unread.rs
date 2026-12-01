@@ -15,6 +15,7 @@ pub enum Source {
     DiscordDom,
     WhatsappDom,
     MessengerDom,
+    SlackDom,
     MattermostDom,
 }
 impl Source {
@@ -24,6 +25,7 @@ impl Source {
             Self::SynologyChatDom => "synology-chat-dom",
             Self::DiscordDom => "discord-dom",
             Self::WhatsappDom => "whatsapp-dom",
+            Self::SlackDom => "slack-dom",
             Self::MessengerDom => "messenger-dom",
             Self::MattermostDom => "mattermost-dom",
         }
@@ -39,6 +41,7 @@ impl Source {
                 crate::providers::ProviderId::SynologyChat
             ) | (Self::DiscordDom, crate::providers::ProviderId::Discord)
                 | (Self::WhatsappDom, crate::providers::ProviderId::Whatsapp)
+                | (Self::SlackDom, crate::providers::ProviderId::Slack)
                 | (Self::MessengerDom, crate::providers::ProviderId::Messenger)
                 | (
                     Self::MattermostDom,
@@ -509,6 +512,7 @@ pub(crate) fn provider_tracks_browser_arrivals(provider: crate::providers::Provi
         provider,
         crate::providers::ProviderId::SynologyChatplus
             | crate::providers::ProviderId::SynologyChat
+            | crate::providers::ProviderId::Slack
             | crate::providers::ProviderId::Messenger
             | crate::providers::ProviderId::Mattermost
     )
@@ -3098,6 +3102,7 @@ mod tests {
             (ProviderId::SynologyChat, Source::SynologyChatDom),
             (ProviderId::Discord, Source::DiscordDom),
             (ProviderId::Whatsapp, Source::WhatsappDom),
+            (ProviderId::Slack, Source::SlackDom),
             (ProviderId::Messenger, Source::MessengerDom),
             (ProviderId::Mattermost, Source::MattermostDom),
         ] {
@@ -4658,6 +4663,7 @@ mod tests {
             (Source::SynologyChatDom, ProviderId::SynologyChat),
             (Source::DiscordDom, ProviderId::Discord),
             (Source::WhatsappDom, ProviderId::Whatsapp),
+            (Source::SlackDom, ProviderId::Slack),
             (Source::MessengerDom, ProviderId::Messenger),
             (Source::MattermostDom, ProviderId::Mattermost),
         ] {
@@ -4714,7 +4720,7 @@ mod tests {
         assert!(!provider_tracks_browser_arrivals(ProviderId::Whatsapp));
         assert!(!provider_tracks_browser_arrivals(ProviderId::Spotify));
         assert!(!provider_tracks_browser_arrivals(ProviderId::Tiktok));
-        assert!(!provider_tracks_browser_arrivals(ProviderId::Slack));
+        assert!(provider_tracks_browser_arrivals(ProviderId::Slack));
     }
 
     #[test]

@@ -122,6 +122,7 @@ pub struct MenuState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceAction {
     Open,
+    OpenInBrowser,
     ClearIndicator,
     ReloadService,
     AddInstance,
@@ -139,6 +140,7 @@ impl ServiceAction {
     fn key(self) -> &'static str {
         match self {
             Self::Open => "open",
+            Self::OpenInBrowser => "open-in-browser",
             Self::ClearIndicator => "clear-indicator",
             Self::ReloadService => "reload-service",
             Self::AddInstance => "add-instance",
@@ -156,6 +158,7 @@ impl ServiceAction {
     fn title(self) -> &'static str {
         match self {
             Self::Open => "Open",
+            Self::OpenInBrowser => "Open in browser",
             Self::ClearIndicator => "Clear local activity indicator",
             Self::ReloadService => "Reload service",
             Self::AddInstance => "Add another instance",
@@ -184,6 +187,7 @@ impl ServiceAction {
         }
         let action = match action {
             "open" => Self::Open,
+            "open-in-browser" => Self::OpenInBrowser,
             "clear-indicator" => Self::ClearIndicator,
             "reload-service" => Self::ReloadService,
             "add-instance" => Self::AddInstance,
@@ -203,7 +207,10 @@ impl ServiceAction {
     fn allowed(self, service: &ServiceConfig) -> bool {
         service.enabled
             && match self {
-                Self::ReloadService => service.provider != crate::providers::ProviderId::Spotify,
+                Self::OpenInBrowser => matches!(
+                    service.provider,
+                    crate::providers::ProviderId::Slack | crate::providers::ProviderId::Spotify
+                ),
                 Self::Mute | Self::Unmute | Self::Notifications => service.supports_notifications(),
                 Self::AllowProviderNotifications => {
                     cfg!(windows) && service.supports_notifications()
@@ -262,6 +269,7 @@ fn service_actions(service: &ServiceConfig) -> Vec<ServiceMenuEntry> {
     // Swiph3l: Keep one daily all-read action directly accessible, with its provider
     // or local label; scoped current-read and permission repair stay in More.
     let more = [
+        ServiceAction::OpenInBrowser,
         ServiceAction::ClearIndicator,
         ServiceAction::ReloadService,
         ServiceAction::AddInstance,
@@ -308,6 +316,17 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
     }
     match action {
         ServiceAction::Open => crate::services::activate(app, id),
+        ServiceAction::OpenInBrowser => {
+            use tauri_plugin_opener::OpenerExt;
+            if service.provider == crate::providers::ProviderId::Spotify {
+                return crate::commands::launch_spotify_web_player(app, id);
+            }
+            let target =
+                crate::slack::browser_url(&service.url).ok_or("Invalid Slack workspace.")?;
+            app.opener()
+                .open_url(target.as_str(), None::<&str>)
+                .map_err(|_| crate::i18n::t(app, "about.browserError"))
+        }
         ServiceAction::ClearIndicator => crate::unread::acknowledge_all_local_for(app, &service),
         ServiceAction::ReloadService => {
             if let Some(view) = app.get_webview(&crate::services::label(id)) {
@@ -412,6 +431,7 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
             app,
             action.id(id),
             match action {
+                ServiceAction::OpenInBrowser => crate::i18n::t(app, "media.openBrowser"),
                 ServiceAction::ClearIndicator => crate::i18n::t(app, "rail.clearActivity"),
                 ServiceAction::ReloadService => crate::i18n::t(app, "rail.reloadService"),
                 ServiceAction::AddInstance => crate::i18n::t(app, "rail.addInstance"),
@@ -894,11 +914,17 @@ mod tests {
             vec![
                 ServiceAction::Open,
                 ServiceAction::Settings,
+                ServiceAction::OpenInBrowser,
+                ServiceAction::ReloadService,
                 ServiceAction::Remove
             ]
         );
-        for provider in [ProviderId::Slack, ProviderId::Tiktok] {
-            service.provider = provider;
+        service.provider = ProviderId::Slack;
+        assert!(visible_actions(&service).contains(&ServiceAction::OpenInBrowser));
+        assert!(ServiceAction::Notifications.allowed(&service));
+        {
+            service.provider = ProviderId::Tiktok;
+            assert!(!ServiceAction::OpenInBrowser.allowed(&service));
             assert_eq!(
                 service_actions(&service),
                 vec![
@@ -1050,7 +1076,7 @@ mod tests {
                 );
             }
         }
-        let service = configured("unsupported", ProviderId::Slack);
+        let service = configured("unsupported", ProviderId::Tiktok);
         assert!(!visible_actions(&service).contains(&ServiceAction::MarkAllRead));
     }
     #[test]

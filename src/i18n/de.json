@@ -550,6 +550,7 @@
   "services.notificationsUnsupported": "Dieser Anbieter unterstützt noch keine Desktop-Benachrichtigungen.",
   "services.nameRequired": "Anzeigenamen eingeben.",
   "services.urlInvalid": "Gültige HTTP- oder HTTPS-URL eingeben.",
+  "services.slackCompatibility": "Wenn Slack den eingebetteten Browser ablehnt, aktualisieren Sie die System-WebView oder wählen Sie im Seitenleistenmenü von Slack „Mehr“ → „Im Browser öffnen“.",
   "services.urlSlack": "Eine HTTPS-Slack-URL auf slack.com oder *.slack.com ohne eigenen Port verwenden.",
   "services.limit": "Es können bis zu 12 Dienste eingerichtet werden.",
   "services.draftRemovalHelp": "Das gespeicherte Profil bleibt erhalten. Das Entfernen wird mit „Speichern“ übernommen.",

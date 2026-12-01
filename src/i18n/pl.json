@@ -550,6 +550,7 @@
   "services.notificationsUnsupported": "Ten provider jeszcze nie obsługuje powiadomień pulpitu.",
   "services.nameRequired": "Wpisz nazwę wyświetlaną.",
   "services.urlInvalid": "Wpisz prawidłowy adres HTTP lub HTTPS.",
+  "services.slackCompatibility": "Jeśli Slack odrzuca wbudowaną przeglądarkę, zaktualizuj systemowy WebView lub w menu Slacka na pasku bocznym wybierz Więcej → Otwórz w przeglądarce.",
   "services.urlSlack": "Użyj adresu HTTPS Slack w domenie slack.com lub *.slack.com, bez niestandardowego portu.",
   "services.limit": "Można skonfigurować najwyżej 12 usług.",
   "services.draftRemovalHelp": "Zapisany profil zostanie zachowany. Usunięcie zostanie zapisane po wybraniu Zapisz.",

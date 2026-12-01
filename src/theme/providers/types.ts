@@ -34,6 +34,7 @@ export interface ProviderUnreadAdapter {
     | "synology-chat-dom"
     | "discord-dom"
     | "whatsapp-dom"
+    | "slack-dom"
     | "messenger-dom"
     | "mattermost-dom";
   snapshot(): ProviderUnreadSnapshot;
