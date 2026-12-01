@@ -127,6 +127,7 @@ test("stage the signed 1.0.3-compatible file set and verify the authenticated dr
     draft: true,
     prerelease: true,
     tag_name: "v1.0.4",
+    name: releaseTitle(version),
     body: notes,
     assets,
     html_url:
@@ -149,6 +150,10 @@ test("stage the signed 1.0.3-compatible file set and verify the authenticated dr
   }
   await assert.rejects(verify({ ...draft, assets: assets.slice(1) }));
   await assert.rejects(verify({ ...draft, tag_name: "v1.0.3" }));
+  await assert.rejects(
+    verify({ ...draft, name: "Other release" }),
+    /Draft title changed/,
+  );
   await assert.rejects(verify({ ...draft, draft: false }));
   await assert.rejects(
     verify({ ...draft, body: notes.replace("v1.0.4", "v1.0.3") }),

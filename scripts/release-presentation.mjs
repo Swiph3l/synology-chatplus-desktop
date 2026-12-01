@@ -122,6 +122,7 @@ export async function stageRelease(project, version, source, out) {
 export async function verifyDraft(project, version, release, folder, notes) {
   assert.ok(release.draft && release.prerelease, "Expected a prerelease draft");
   assert.equal(release.tag_name, `v${version}`);
+  assert.equal(release.name, releaseTitle(version), "Draft title changed");
   assert.equal(
     release.body.replaceAll("\r\n", "\n").trim(),
     notes.trim(),
