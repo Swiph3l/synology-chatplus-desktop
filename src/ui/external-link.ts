@@ -220,9 +220,26 @@ export async function renderExternalLink() {
       void respond(true);
     });
     keydown = (event) => {
-      if (event.key === "Escape" && !event.isComposing) {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
         event.preventDefault();
         void respond(false);
+      } else if (
+        event.key === "Tab" &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.altKey
+      ) {
+        // The native owner is disabled while this window is open. Keep keyboard
+        // focus on the prompt when crossing either end of its tab order.
+        const last = open.disabled ? cancel : open;
+        if (event.shiftKey && document.activeElement === url) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          url.focus();
+        }
       }
     };
     document.addEventListener("keydown", keydown);

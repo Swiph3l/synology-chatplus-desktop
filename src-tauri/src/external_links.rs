@@ -278,19 +278,17 @@ fn failed(app: &AppHandle) {
 }
 
 fn context_live(app: &AppHandle, context: &Context) -> bool {
-    permitted(&state::current(app), &context.service, &context.target)
+    let settings = state::current(app);
+    let main = context.parent.label() == "main";
+    (!main || settings.active_service.as_deref() == Some(&context.service.id))
+        && permitted(&settings, &context.service, &context.target)
         && context
             .source_bridge
             .is_none_or(|bridge| current_source_bridge(app, context.source.label(), bridge))
         && context.parent.is_visible().unwrap_or(false)
         && !context.parent.is_minimized().unwrap_or(true)
         && context.source.url().is_ok_and(|source| {
-            source_matches(
-                &context.service,
-                context.parent.label() == "main",
-                &context.source_url,
-                &source,
-            )
+            source_matches(&context.service, main, &context.source_url, &source)
         })
 }
 
@@ -572,7 +570,7 @@ fn show_if_ready(app: &AppHandle, request_id: &str) {
         complete(app, request_id, false);
         return;
     }
-    if context.parent.set_enabled(false).is_err() {
+    if begin_prompt_modal(&context.parent, &window).is_err() {
         complete(app, request_id, false);
         failed(app);
         return;
@@ -588,6 +586,7 @@ fn show_if_ready(app: &AppHandle, request_id: &str) {
             pending.parent_disabled = true;
         }
     }
+    #[cfg(not(target_os = "macos"))]
     if crate::window::focus(&window.as_ref().window()).is_err() {
         complete(app, request_id, false);
         failed(app);
@@ -597,6 +596,29 @@ fn show_if_ready(app: &AppHandle, request_id: &str) {
     if settings.notification_sound {
         crate::platform::prompt_sound(&settings.theme);
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn begin_prompt_modal(parent: &tauri::Window, _: &tauri::WebviewWindow) -> Result<(), ()> {
+    parent.set_enabled(false).map_err(|_| ())
+}
+
+#[cfg(target_os = "macos")]
+fn begin_prompt_modal(parent: &tauri::Window, window: &tauri::WebviewWindow) -> Result<(), ()> {
+    use objc2_app_kit::NSWindow;
+    // Called on the AppKit thread with live Tauri windows. set_enabled(false)
+    // would present Tauri's translucent placeholder sheet over this prompt.
+    let parent = parent.ns_window().map_err(|_| ())?.cast::<NSWindow>();
+    let sheet = window.ns_window().map_err(|_| ())?.cast::<NSWindow>();
+    let (parent, sheet) = unsafe { (parent.as_ref(), sheet.as_ref()) };
+    let (Some(parent), Some(sheet)) = (parent, sheet) else {
+        return Err(());
+    };
+    if parent.attachedSheet().is_some() {
+        return Err(());
+    }
+    parent.beginSheet_completionHandler(sheet, None);
+    Ok(())
 }
 
 pub fn respond(app: &AppHandle, request_id: &str, accepted: bool) -> Result<(), String> {
@@ -706,18 +728,41 @@ fn finish(app: &AppHandle, request_id: &str, accepted: bool, already_destroyed: 
     let Some(pending) = pending else {
         return;
     };
+    let focused = pending.shown && pending.window.as_ref().is_some_and(prompt_active);
     let valid = accepted
         && pending.shown
         && pending.created.elapsed() < PROMPT_LIFETIME
-        && pending.window.as_ref().is_some_and(prompt_active)
+        && focused
         && context_live(app, &pending.context);
     if pending.parent_disabled {
+        #[cfg(not(target_os = "macos"))]
         let _ = pending.context.parent.set_enabled(true);
+        #[cfg(target_os = "macos")]
+        if let (Ok(parent), Some(sheet)) = (
+            pending.context.parent.ns_window(),
+            pending
+                .window
+                .as_ref()
+                .and_then(|window| window.ns_window().ok()),
+        ) {
+            // End only this request's sheet. The parent may have acquired a
+            // different sheet during native teardown.
+            if let Some(parent) = unsafe { parent.cast::<objc2_app_kit::NSWindow>().as_ref() } {
+                if let Some(attached) = parent.attachedSheet() {
+                    if std::ptr::eq(&*attached, sheet.cast()) {
+                        parent.endSheet(&attached);
+                    }
+                }
+            }
+        }
     }
     if let Some(window) = pending.window.as_ref().filter(|_| !already_destroyed) {
         // Swiph3l: Closing is asynchronous. Destroy this request's exact window
         // once, without generating a second CloseRequested or touching a successor.
         let _ = window.destroy();
+    }
+    if !accepted && focused && context_live(app, &pending.context) {
+        let _ = pending.context.source.set_focus();
     }
     let _ = pending.finished.send(());
     // Swiph3l: Consume the one-shot request before any browser launch. Frontend
@@ -854,8 +899,7 @@ fn build_window(app: &AppHandle, request_id: &str) -> Result<(), ()> {
     // not a WebviewWindow. Resolve its native parent without that conversion.
     #[cfg(windows)]
     let builder = builder.owner_raw(context.parent.hwnd().map_err(|_| ())?);
-    #[cfg(target_os = "macos")]
-    let builder = builder.parent_raw(context.parent.ns_window().map_err(|_| ())?);
+    // AppKit attaches the ready window with beginSheet:completionHandler:.
     #[cfg(target_os = "linux")]
     let builder = builder.transient_for_raw(&context.parent.gtk_window().map_err(|_| ())?);
     let window = builder.build().map_err(|_| ())?;

@@ -576,6 +576,7 @@ dependencies = [
  "gtk",
  "libc",
  "minisign",
+ "objc2-app-kit",
  "rcgen",
  "reqwest",
  "rustls",

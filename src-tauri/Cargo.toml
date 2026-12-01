@@ -48,6 +48,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 gtk = "0.18"
 webkit2gtk = { version = "2.0", features = ["v2_30"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSApplication", "block2"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
