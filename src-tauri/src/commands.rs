@@ -850,7 +850,7 @@ pub async fn control_spotify_playback(
     app: tauri::AppHandle,
     service_id: String,
     session_id: String,
-    action: crate::spotify_controls::PlaybackAction,
+    action: crate::spotify_controls::ControlAction,
     detail: Option<crate::spotify_controls::PlaybackDetail>,
 ) -> Result<crate::spotify_controls::SpotifyPlayback, String> {
     local_view(&window, &["main"])?;

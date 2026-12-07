@@ -1716,6 +1716,7 @@ test("the collapsed Spotify footer controls the embedded session from another ch
   await f.flush();
   assert.equal(quick.textContent, "Pause");
   assert.equal(quick.hidden, false);
+  assert.match(f.document.querySelector(".spotify-compact").title, /Playing/);
   assert.match(quick.getAttribute("aria-label"), /Pause.*Studio/);
   assert.equal(quick.title, quick.getAttribute("aria-label"));
   quick.focus();
@@ -1742,6 +1743,10 @@ test("the collapsed Spotify footer controls the embedded session from another ch
   finishControl();
   await f.flush();
   assert.equal(quick.textContent, "Play");
+  assert.doesNotMatch(
+    f.document.querySelector(".spotify-compact").title,
+    /Playing/,
+  );
   assert.equal(quick.disabled, false);
   quick.click();
   assert.equal(controls()[1].args.action, "play");
@@ -1771,6 +1776,51 @@ test("the collapsed Spotify footer controls the embedded session from another ch
   render([{ ...music, showMiniPlayer: false }]);
   await f.flush();
   assert.equal(f.document.querySelector(".spotify-quick-control"), null);
+});
+
+test("Mini Player volume targets the measured Web Player session and disappears without a local media source", async () => {
+  let volumePercent = 75;
+  const f = await contextFixture((command) => {
+    if (command === "get_spotify_playback")
+      return {
+        serviceId: "music",
+        sessionId: "web/measured",
+        source: "web",
+        available: true,
+        actions: [],
+        state: "playing",
+        artists: [],
+        volumePercent,
+      };
+  });
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      services: [
+        ...f.settings.services,
+        { id: "music", name: "Music", provider: "spotify", enabled: true },
+      ],
+      activeService: "first",
+    },
+  });
+  f.document.querySelector(".spotify-compact").click();
+  await f.flush();
+  const input = f.document.querySelector('.spotify-panel input[type="range"]');
+  assert.equal(input.parentElement.hidden, false);
+  assert.equal(input.value, "75");
+  input.value = "0";
+  f.dispatch(input, "change");
+  await f.flush();
+  const { args } = f.calls.find(
+    (c) => c.command === "control_spotify_playback",
+  );
+  assert.equal(args.serviceId, "music");
+  assert.equal(args.sessionId, "web/measured");
+  assert.equal(args.action.volumePercent, 0);
+  volumePercent = null;
+  f.events.get("spotify-playback-changed")({ payload: "music" });
+  await f.flush();
+  assert.equal(input.parentElement.hidden, true);
 });
 
 test("Mini Player routes supported commands to the bound session while a chat is active and drops stale metadata", async () => {

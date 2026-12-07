@@ -1,4 +1,5 @@
 {
+  "media.volume": "Volume",
   "media.signIn.email": "Pour vous connecter ici, saisissez l’adresse e-mail de votre compte Spotify et suivez les instructions de Spotify.",
   "media.signIn.google": "La connexion avec Google nécessite un navigateur distinct. Pour vous connecter à ce service Chat+, saisissez ci-dessus l’adresse e-mail de votre compte Spotify.",
   "media.trackPreview": "Extrait du titre",

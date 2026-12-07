@@ -1,4 +1,6 @@
-use super::{bounded_text, PlaybackAction, PlaybackState, SpotifyPlayback, UNAVAILABLE};
+use super::{
+    bounded_text, ControlAction, PlaybackAction, PlaybackState, SpotifyPlayback, UNAVAILABLE,
+};
 use crate::providers::ProviderId;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -22,6 +24,8 @@ struct Snapshot {
     title: Option<String>,
     artist: Option<String>,
     actions: Vec<PlaybackAction>,
+    #[serde(rename = "volumePercent")]
+    volume_percent: Option<u8>,
     issue: Option<MediaIssue>,
     probe: Protection,
 }
@@ -52,7 +56,11 @@ async fn read(view: &tauri::Webview, script: String) -> Result<Snapshot, String>
         .ok()
         .flatten()
         .flatten()
-        .filter(|s| valid_token(&s.token) && s.actions.len() <= 4)
+        .filter(|s| {
+            valid_token(&s.token)
+                && s.actions.len() <= 4
+                && s.volume_percent.is_none_or(|v| v <= 100)
+        })
         .ok_or_else(|| UNAVAILABLE.to_owned())
 }
 
@@ -65,7 +73,7 @@ pub(super) fn selected(app: &AppHandle, id: &str) -> bool {
 pub(super) async fn sample(
     app: &AppHandle,
     id: &str,
-    action: Option<(&str, PlaybackAction)>,
+    action: Option<(&str, ControlAction)>,
     check: bool,
     details: bool,
 ) -> Result<SpotifyPlayback, String> {
@@ -97,7 +105,7 @@ pub(super) async fn sample(
         }
         None => (None, None),
     };
-    let script = |token: Option<&str>, action: Option<PlaybackAction>, check: bool| {
+    let script = |token: Option<&str>, action: Option<ControlAction>, check: bool| {
         format!("window.top === window && location.origin === 'https://open.spotify.com' && window.__chatplusSpotifyPlayer?.({}, {}, {check}, {details})",
             serde_json::json!(token), serde_json::json!(action))
     };
@@ -132,6 +140,7 @@ pub(super) async fn sample(
         available: true,
         state: result.state,
         actions: result.actions,
+        volume_percent: result.volume_percent,
         title: result.title.as_deref().and_then(bounded_text),
         artists: result
             .artist

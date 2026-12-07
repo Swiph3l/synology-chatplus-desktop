@@ -1,4 +1,5 @@
 {
+  "media.volume": "音量",
   "media.signIn.email": "若要在此登入，請輸入 Spotify 帳戶的電子郵件地址，並依照 Spotify 的指示操作。",
   "media.signIn.google": "使用 Google 登入需要獨立的瀏覽器。若要登入此 Chat+ 服務，請在上方輸入 Spotify 帳戶的電子郵件地址。",
   "media.trackPreview": "歌曲試聽",

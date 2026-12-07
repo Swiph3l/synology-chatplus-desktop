@@ -282,7 +282,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                         &app,
                         &service,
                         &session,
-                        action,
+                        spotify_controls::ControlAction::Transport(action),
                         spotify_controls::PlaybackDetail::Transport,
                     )
                     .await

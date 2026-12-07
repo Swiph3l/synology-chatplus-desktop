@@ -223,6 +223,11 @@ body.services-page {
   width: 21px;
   height: 21px;
 }
+.spotify-panel input[type="range"] {
+  width: 6rem;
+  vertical-align: middle;
+  margin-inline-start: 0.4rem;
+}
 .spotify-panel [hidden],
 .spotify-landing [hidden] {
   display: none;

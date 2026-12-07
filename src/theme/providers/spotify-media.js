@@ -210,9 +210,16 @@
         });
       const session = navigator.mediaSession;
       const elements = [...document.querySelectorAll("audio,video")].filter(
-        (e) => (e.currentSrc || e.srcObject) && !e.ended,
+        (e) => (e.currentSrc || e.srcObject || e.error) && !e.ended,
       );
       const media = elements.length === 1 ? elements[0] : null;
+      const localVolume =
+        media &&
+        !media.error &&
+        media.readyState >= 2 &&
+        Number.isFinite(media.volume) &&
+        media.volume >= 0 &&
+        media.volume <= 1;
       const { element: preview, action: previewAction } = previewControl();
       const state =
         session?.playbackState === "playing" ||
@@ -242,7 +249,23 @@
               : null,
         next: button("control-button-skip-forward"),
       };
-      if (action) {
+      if (action && typeof action === "object") {
+        const percent = action.volumePercent;
+        if (
+          expected !== token ||
+          !localVolume ||
+          !Number.isInteger(percent) ||
+          percent < 0 ||
+          percent > 100
+        )
+          return null;
+        try {
+          media.volume = percent / 100;
+        } catch {
+          return null;
+        }
+        if (Math.round(media.volume * 100) !== percent) return null;
+      } else if (action) {
         if (
           expected !== token ||
           !Object.hasOwn(controls, action) ||
@@ -270,6 +293,8 @@
           previewText('[data-testid="subtitle"] a[href*="/artist/"]') ||
           null,
         actions: Object.keys(controls).filter((key) => controls[key]),
+        volumePercent:
+          details && localVolume ? Math.round(media.volume * 100) : null,
         issue:
           code === 2
             ? "network"

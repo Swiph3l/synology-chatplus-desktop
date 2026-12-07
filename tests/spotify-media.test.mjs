@@ -183,6 +183,33 @@ test("Spotify checks ordinary media and DRM separately on demand and never reque
   }
 });
 
+test("Web Player volume requires one ready local source and the same document, including zero", () => {
+  const { read, media } = fixture();
+  const player = { currentSrc: "fixture", readyState: 2, volume: 0.75 };
+  media.push(player);
+  const { token, volumePercent } = read(null, null, false, true);
+  assert.equal(volumePercent, 75);
+  assert.equal(read().volumePercent, null);
+  const set = (percent, session = token) =>
+    read(session, { volumePercent: percent }, false, true);
+  assert.equal(set(0).volumePercent, 0);
+  assert.equal(player.volume, 0);
+  assert.equal(set(67).volumePercent, 67);
+  for (const invalid of [-1, 120, 25.5, "12", null])
+    assert.equal(set(invalid), null);
+  assert.equal(set(42, fixture().read().token), null);
+  media.push({ ...player });
+  assert.equal(set(12), null);
+  assert.equal(read(null, null, false, true).volumePercent, null);
+  media.pop();
+  Object.defineProperty(player, "volume", { get: () => 0.67, set() {} });
+  assert.equal(set(12), null);
+  player.readyState = 0;
+  assert.equal(set(67), null);
+  media[0] = { readyState: 0, currentSrc: "", error: { code: 4 } };
+  assert.equal(read().issue, "source");
+});
+
 test("official track preview controls use the visible provider button and reject ambiguous labels", () => {
   const { read, controls } = fixture({
     pathname: "/embed/track/11dFghVXANMlKmJXsNCbNl",

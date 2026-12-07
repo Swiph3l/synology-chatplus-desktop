@@ -1,4 +1,5 @@
 {
+  "media.volume": "Volume",
   "media.signIn.email": "To sign in here, enter your Spotify account email and follow Spotify’s instructions.",
   "media.signIn.google": "Google sign-in requires a separate browser. To sign in to this Chat+ service, enter your Spotify account email above.",
   "media.trackPreview": "Track preview",

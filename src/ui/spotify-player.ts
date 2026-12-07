@@ -15,6 +15,7 @@ export interface SpotifyPlayback {
   artists: string[];
   durationMs: number | null;
   positionMs: number | null;
+  volumePercent?: number | null;
   actions: Action[];
   available: boolean;
   protection?:
@@ -100,6 +101,10 @@ export function mountSpotifyPlayer(
   compact.className = "spotify-compact";
   compact.setAttribute("aria-controls", "spotify-panel");
   compact.append(providerIcon("spotify"));
+  const playing = document.createElement("span");
+  playing.setAttribute("aria-hidden", "true");
+  playing.textContent = "♪";
+  compact.append(playing);
   const quick = button(() => {
     const action = quickAction();
     if (action) void controlPlayback(action);
@@ -132,6 +137,18 @@ export function mountSpotifyPlayer(
     transport.append(control);
     return control;
   });
+  const volumeControl = document.createElement("label");
+  const volumeLabel = document.createElement("span");
+  const volume = document.createElement("input");
+  volume.type = "range";
+  volume.min = "0";
+  volume.max = "100";
+  volume.step = "1";
+  volume.addEventListener(
+    "change",
+    () => void controlPlayback({ volumePercent: Number(volume.value) }),
+  );
+  volumeControl.append(volumeLabel, volume);
 
   function quickAction(): "play" | "pause" | undefined {
     if (
@@ -152,14 +169,18 @@ export function mountSpotifyPlayer(
     return play ? "play" : pause ? "pause" : undefined;
   }
 
-  async function controlPlayback(action: Action) {
+  async function controlPlayback(action: Action | { volumePercent: number }) {
     const session = playback;
     if (
       actionPending ||
       !session?.available ||
       !session.sessionId ||
       session.serviceId !== selected?.id ||
-      !session.actions.includes(action)
+      (typeof action === "string"
+        ? !session.actions.includes(action)
+        : session.source !== "web" ||
+          session.volumePercent == null ||
+          !expanded)
     )
       return;
     const request = generation;
@@ -258,6 +279,7 @@ export function mountSpotifyPlayer(
     state,
     timeline,
     transport,
+    volumeControl,
     issue,
     checkMedia,
     panelOpen,
@@ -267,7 +289,14 @@ export function mountSpotifyPlayer(
   );
 
   function draw() {
-    compact.title = t("media.mini");
+    const isPlaying =
+      playback?.available === true &&
+      playback.serviceId === selected?.id &&
+      playback.state === "playing";
+    playing.hidden = !isPlaying;
+    compact.title = isPlaying
+      ? t("media.mini") + " · " + t("media.playing")
+      : t("media.mini");
     compact.setAttribute("aria-label", compact.title);
     compact.setAttribute("aria-expanded", String(expanded));
     const action = quickAction();
@@ -339,6 +368,11 @@ export function mountSpotifyPlayer(
       control.hidden = !session?.actions.includes(actions[i]);
       control.disabled = actionPending;
     }
+    volumeControl.hidden =
+      session?.source !== "web" || session.volumePercent == null;
+    volumeLabel.textContent = t("media.volume");
+    if (!volumeControl.hidden) volume.value = String(session!.volumePercent);
+    volume.disabled = actionPending;
     openEmbedded.textContent = panelOpen.textContent = t("media.openWebPlayer");
     openWeb.textContent = browserFallback.textContent = t("media.openBrowser");
     appFallback.textContent = t("media.openApp");

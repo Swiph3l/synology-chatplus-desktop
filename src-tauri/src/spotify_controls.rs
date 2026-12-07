@@ -22,6 +22,15 @@ pub(crate) enum PlaybackAction {
     Next,
     Previous,
 }
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(crate) enum ControlAction {
+    Transport(PlaybackAction),
+    Volume {
+        #[serde(rename = "volumePercent")]
+        percent: u8,
+    },
+}
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum PlaybackDetail {
@@ -54,6 +63,7 @@ pub(crate) struct SpotifyPlayback {
     pub artists: Vec<String>,
     pub duration_ms: Option<u64>,
     pub position_ms: Option<u64>,
+    pub volume_percent: Option<u8>,
     pub actions: Vec<PlaybackAction>,
     pub available: bool,
     pub issue: Option<web::MediaIssue>,
@@ -70,6 +80,7 @@ impl SpotifyPlayback {
             artists: Vec::new(),
             duration_ms: None,
             position_ms: None,
+            volume_percent: None,
             actions: Vec::new(),
             available: false,
             issue: None,
@@ -459,9 +470,12 @@ pub(crate) async fn control(
     app: &AppHandle,
     id: &str,
     session: &str,
-    action: PlaybackAction,
+    action: ControlAction,
     detail: PlaybackDetail,
 ) -> Result<SpotifyPlayback, String> {
+    if matches!(action, ControlAction::Volume { percent } if percent > 100) {
+        return Err(UNAVAILABLE.into());
+    }
     if session.starts_with("web/") {
         return web::sample(
             app,
@@ -472,6 +486,9 @@ pub(crate) async fn control(
         )
         .await;
     }
+    let ControlAction::Transport(action) = action else {
+        return Err(UNAVAILABLE.into());
+    };
     let version = generation(app, id).ok_or(UNAVAILABLE)?;
     let result = sample(app, id, version, detail, Some((session.to_owned(), action))).await;
     if result.is_ok() {
