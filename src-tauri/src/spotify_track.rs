@@ -22,42 +22,45 @@ pub(crate) fn preview_update(
 }
 
 pub(crate) fn target(source: &Url, destination: Destination) -> Option<Url> {
-    if source.origin().ascii_serialization() != "https://open.spotify.com"
-        || !source.username().is_empty()
-        || source.password().is_some()
+    let (kind, id) = if source.scheme() == "spotify"
+        && source.cannot_be_a_base()
+        && source.query().is_none()
+        && source.fragment().is_none()
     {
-        return None;
-    }
-    let segments: Vec<_> = source
-        .path()
-        .strip_suffix('/')
-        .unwrap_or(source.path())
-        .split('/')
-        .collect();
-    let id = match segments.as_slice() {
-        ["", "track", id] | ["", "embed", "track", id] => id,
-        ["", locale, "track", id]
-            if locale.strip_prefix("intl-").is_some_and(|tag| {
-                let mut parts = tag.split('-');
-                let valid =
-                    |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic());
-                parts.next().is_some_and(valid)
-                    && parts.next().is_none_or(valid)
-                    && parts.next().is_none()
-            }) =>
+        source.path().split_once(':')?
+    } else {
+        if source.origin().ascii_serialization() != "https://open.spotify.com"
+            || !source.username().is_empty()
+            || source.password().is_some()
         {
-            id
+            return None;
         }
-        _ => return None,
+        let path = source.path().strip_prefix('/')?.trim_end_matches('/');
+        let (first, rest) = path.split_once('/')?;
+        if first == "embed" || spotify_locale(first) {
+            rest.split_once('/')?
+        } else {
+            (first, rest)
+        }
     };
     if id.len() != 22 || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return None;
     }
-    let path = match destination {
-        Destination::Preview => "embed/track",
-        Destination::FullTrack => "track",
+    let path = match (destination, kind) {
+        (Destination::Preview, "track") => "embed/track",
+        (Destination::FullTrack, "track" | "playlist" | "album") => kind,
+        _ => return None,
     };
     Url::parse(&format!("https://open.spotify.com/{path}/{id}")).ok()
+}
+
+fn spotify_locale(segment: &str) -> bool {
+    let Some(tag) = segment.strip_prefix("intl-") else {
+        return false;
+    };
+    let valid = |part: &str| part.len() == 2 && part.bytes().all(|b| b.is_ascii_alphabetic());
+    let mut parts = tag.split('-');
+    parts.next().is_some_and(valid) && parts.next().is_none_or(valid) && parts.next().is_none()
 }
 
 #[cfg(test)]
@@ -103,6 +106,42 @@ mod tests {
                     format!("https://open.spotify.com/{expected}/{id}")
                 );
             }
+        }
+    }
+
+    #[test]
+    fn public_catalog_and_uri_links_rebuild_an_https_destination_without_invoking_an_app() {
+        let id = "11dFghVXANMlKmJXsNCbNl";
+        for kind in ["album", "playlist", "track"] {
+            let canonical = format!("https://open.spotify.com/{kind}/{id}");
+            for raw in [
+                format!("spotify:{kind}:{id}"),
+                format!("{canonical}?si=share"),
+            ] {
+                let source = Url::parse(&raw).unwrap();
+                assert_eq!(
+                    target(&source, Destination::FullTrack).unwrap().as_str(),
+                    canonical
+                );
+                assert_eq!(
+                    target(&source, Destination::Preview).is_some(),
+                    kind == "track"
+                );
+            }
+        }
+        for raw in [
+            format!("spotify://track:{id}"),
+            format!("spotify:track:{id}?next=https://example.com"),
+            format!("spotify:track:{id}#state"),
+            format!("spotify:local:{id}"),
+            format!("spotify:track:{id}:extra"),
+            format!("https://open.spotify.com.example/album/{id}"),
+            format!("https://user@open.spotify.com/playlist/{id}"),
+        ] {
+            assert!(Url::parse(&raw)
+                .ok()
+                .and_then(|u| target(&u, Destination::FullTrack))
+                .is_none());
         }
     }
 

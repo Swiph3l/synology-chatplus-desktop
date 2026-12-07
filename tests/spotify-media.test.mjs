@@ -30,20 +30,22 @@ function fixture({
   };
   const controls = new Map(),
     media = [];
+  const destinations = [];
+  const document = {
+    createElement: () => ({ canPlayType: () => aac }),
+    elementFromPoint: (x) => (x > 0 ? controls.get("hit") : null),
+    querySelectorAll: (selector) =>
+      selector === "audio,video"
+        ? media
+        : (controls.get(selector.match(/data-testid="([^"]+)"/)[1]) ?? []),
+  };
   runInNewContext(script, {
     window,
     navigator,
-    location: { origin, pathname },
+    location: { origin, pathname, assign: (url) => destinations.push(url) },
     crypto: webcrypto,
     ...observers,
-    document: {
-      createElement: () => ({ canPlayType: () => aac }),
-      elementFromPoint: (x) => (x > 0 ? controls.get("hit") : null),
-      querySelectorAll: (selector) =>
-        selector === "audio,video"
-          ? media
-          : (controls.get(selector.match(/data-testid="([^"]+)"/)[1]) ?? []),
-    },
+    document,
   });
   return {
     read: window.__chatplusSpotifyPlayer,
@@ -51,8 +53,59 @@ function fixture({
     controls,
     media,
     lifecycle,
+    document,
+    destinations,
   };
 }
+
+test("trusted Spotify catalog URI clicks stay in the current account and do not use an OS opener", () => {
+  const { lifecycle, document, destinations } = fixture();
+  const id = "11dFghVXANMlKmJXsNCbNl";
+  function click(href, props = {}) {
+    let consumed = false;
+    const anchor = {
+      localName: "a",
+      ownerDocument: document,
+      isConnected: true,
+      getAttribute: (name) => (name === "href" ? href : null),
+      hasAttribute: () => false,
+      closest: () => null,
+    };
+    lifecycle.get("click")({
+      isTrusted: true,
+      cancelable: true,
+      button: 0,
+      composedPath: () => [anchor],
+      preventDefault: () => {
+        consumed = true;
+      },
+      stopImmediatePropagation() {},
+      ...props,
+    });
+    return consumed;
+  }
+  for (const kind of ["track", "album", "playlist"]) {
+    assert.equal(click(`spotify:${kind}:${id}`), true);
+    assert.equal(destinations.at(-1), `https://open.spotify.com/${kind}/${id}`);
+  }
+  for (const href of [
+    `spotify:track:${id}?state=x`,
+    "spotify:local:unknown",
+    "https://open.spotify.com/",
+    "spotify:track:short",
+  ]) {
+    assert.equal(click(href), false);
+  }
+  for (const props of [
+    { isTrusted: false },
+    { button: 1 },
+    { ctrlKey: true },
+    { defaultPrevented: true },
+  ])
+    assert.equal(click(`spotify:track:${id}`, props), false);
+  assert.equal(destinations.length, 3);
+  assert.equal(fixture({ frame: true }).lifecycle.has("click"), false);
+});
 
 test("Spotify transport reads the current document and rechecks the action before dispatch", () => {
   const { read, controls, navigator } = fixture();

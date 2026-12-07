@@ -22,6 +22,8 @@ On Windows, a release-mode Chat+ fixture on a separate private desktop opened th
 
 ### Track previews inside Chat+
 
+The Mini Player accepts HTTPS links and Spotify URIs for tracks, playlists and albums. **Open in Web Player** rebuilds the catalog URL and opens it in the chosen account. **Track preview** accepts tracks. Clicking a `spotify:track:`, `spotify:album:` or `spotify:playlist:` anchor in the official player also opens the corresponding HTTPS page in its current account. Sharing parameters are discarded. Unknown URI forms stay outside this mapping. [Spotify URIs and IDs](https://developer.spotify.com/documentation/web-api/concepts/spotify-uris-ids)
+
 The main window shows the available **Play** or **Pause** action next to the Spotify icon in its footer. It stays accessible when the Mini Player is collapsed and another chat is selected. A release-mode Windows test opened an official preview from the track form, started it from the footer, switched to a local chat, then paused and resumed the same Spotify document. The test muted its output and checked the provider's control state on each action. The separate Core Audio test below measured audible output.
 
 **Track preview** in the Mini Player or the service’s **More** menu opens Spotify’s track Embed in the existing isolated child. Paste a standard HTTPS track link or leave the field empty on a track page. Rust validates the enabled service, reconstructs the official destination from the track ID and discards sharing parameters. Opening the preview waits for the listener to press Play in Spotify. **Open full track** opens the same track in the ordinary Web Player. Preview availability, playback duration and sign-in requirements depend on Spotify and the runtime.

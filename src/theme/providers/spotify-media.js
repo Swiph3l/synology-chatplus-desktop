@@ -1,8 +1,49 @@
 (() => {
   // Runs only in the configured top document. The document token expires on
   // navigation so a queued action cannot operate a replacement account page.
-  if (window.top !== window || location.origin !== "https://open.spotify.com")
+  if (
+    window.top !== window ||
+    location.origin !== "https://open.spotify.com" ||
+    window.__chatplusSpotifyPlayer
+  )
     return;
+  // Keep a user-selected catalog URI in the originating player's profile.
+  // Only the three fixed public resource types map to an HTTPS document.
+  const catalogClick = (event) => {
+    if (
+      !event.isTrusted ||
+      !event.cancelable ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.shiftKey
+    )
+      return;
+    const anchor = event.composedPath().find((node) => node.localName === "a");
+    if (
+      !anchor ||
+      anchor.ownerDocument !== document ||
+      !anchor.isConnected ||
+      anchor.hasAttribute("download") ||
+      anchor.isContentEditable ||
+      anchor.closest('[inert], [aria-disabled="true"]')
+    )
+      return;
+    const href = anchor.getAttribute("href") ?? "";
+    const match = /^spotify:(track|album|playlist):([A-Za-z0-9]{22})$/.exec(
+      href,
+    );
+    if (!match || match[0] !== href) return;
+    const target = anchor.getAttribute("target")?.toLowerCase();
+    if (target && !["_self", "_top", "_parent", "_blank"].includes(target))
+      return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    location.assign("https://open.spotify.com/" + match[1] + "/" + match[2]);
+  };
+  window.addEventListener("click", catalogClick, true);
   const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
     b.toString(16).padStart(2, "0"),
   ).join("");
