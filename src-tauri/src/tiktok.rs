@@ -57,7 +57,7 @@ pub(crate) fn sync_visibility(app: &AppHandle, settings: &crate::state::Settings
             let revision = REVISION.fetch_add(1, Ordering::Relaxed);
             let _ = view.eval(format!(
                 "if (window.top === window && location.origin === 'https://www.tiktok.com') window.__chatplusTikTokPlayback?.({}, {}, {})",
-                service.web.pause_background_video, hidden, revision
+                service.web.pause_background_video.unwrap_or(true), hidden, revision
             ));
         }
     });

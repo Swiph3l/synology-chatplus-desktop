@@ -374,8 +374,8 @@ pub struct WebPreferences {
     pub control_spotify_app: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tiktok_experimental: bool,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub pause_background_video: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pause_background_video: Option<bool>,
 }
 fn is_true(value: &bool) -> bool {
     *value
@@ -395,7 +395,7 @@ impl Default for WebPreferences {
             show_mini_player: true,
             control_spotify_app: false,
             tiktok_experimental: false,
-            pause_background_video: false,
+            pause_background_video: None,
         }
     }
 }
@@ -503,7 +503,7 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
             service.enabled &= service.web.tiktok_experimental;
         } else {
             service.web.tiktok_experimental = false;
-            service.web.pause_background_video = false;
+            service.web.pause_background_video = None;
         }
         if service.provider != ProviderId::Spotify {
             service.web.show_mini_player = true;

@@ -67,7 +67,7 @@ function fixture(origin = "https://www.tiktok.com", frame = false) {
   };
 }
 
-test("TikTok pause is opt-in, per-instance, generation-bound and never resumes video", () => {
+test("TikTok pause follows per-instance preferences and generations and never resumes video", () => {
   const a = fixture(),
     b = fixture();
   const playing = new a.Video(),

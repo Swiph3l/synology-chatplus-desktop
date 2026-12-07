@@ -327,14 +327,24 @@ mod tests {
         let mut settings = Settings::default();
         settings.services = serde_json::from_value(json!([
             {"id":"one","provider":"tiktok","name":"Messages","url":"https://www.tiktok.com/messages","enabled":true,"tiktokExperimental":true,"pauseBackgroundVideo":true},
-            {"id":"two","provider":"tiktok","name":"Site","url":"https://www.tiktok.com/","enabled":false},
+            {"id":"two","provider":"tiktok","name":"Site","url":"https://www.tiktok.com/","enabled":false,"pauseBackgroundVideo":false},
             {"id":"music","provider":"spotify","name":"Music","url":"https://open.spotify.com/","enabled":true,"showMiniPlayer":false,"controlSpotifyApp":true}
         ])).unwrap();
         settings.migrate_services().unwrap();
         let file = export(&settings).unwrap();
         let restored = parse(&file.to_string()).unwrap();
         assert_eq!(export(&restored).unwrap(), file);
-        assert!(restored.services[0].web.pause_background_video);
+        assert_eq!(restored.services[0].web.pause_background_video, Some(true));
+        assert_eq!(restored.services[1].web.pause_background_video, Some(false));
+        // Alpha 3 omitted the default false on disk. Missing values adopt
+        // background pause while explicitly saved choices round-trip.
+        let mut legacy = file.clone();
+        legacy["configuration"]["services"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("pauseBackgroundVideo");
+        let migrated = parse(&legacy.to_string()).unwrap();
+        assert_eq!(migrated.services[1].web.pause_background_video, None);
         assert!(restored.services[0].web.tiktok_experimental);
         assert!(!restored.services[1].enabled);
         assert!(!restored.services[1].web.tiktok_experimental);

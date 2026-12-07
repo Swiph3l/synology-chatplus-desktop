@@ -420,7 +420,8 @@ export async function renderSettings() {
       muteAudio: service.muteAudio ?? false,
       loadOnDemand: service.loadOnDemand ?? false,
       tiktokExperimental: service.tiktokExperimental ?? false,
-      pauseBackgroundVideo: service.pauseBackgroundVideo ?? false,
+      pauseBackgroundVideo:
+        service.pauseBackgroundVideo ?? service.provider === "tiktok",
       showMiniPlayer: service.showMiniPlayer ?? true,
       controlSpotifyApp: service.controlSpotifyApp ?? false,
       backgroundPolicy: service.backgroundPolicy ?? "inherit",

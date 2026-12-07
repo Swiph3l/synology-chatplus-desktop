@@ -123,7 +123,7 @@ export function renderOnboarding(
           service.muteAudio ?? false,
           service.loadOnDemand ?? false,
           service.tiktokExperimental ?? false,
-          service.pauseBackgroundVideo ?? false,
+          service.pauseBackgroundVideo ?? service.provider === "tiktok",
           service.showMiniPlayer ?? true,
           service.controlSpotifyApp ?? false,
         ]),

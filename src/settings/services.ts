@@ -968,7 +968,7 @@ export function serviceEditor(
       draft.discordIndicator = "direct-messages";
       if (draft.provider === "tiktok") {
         draft.url = providers.tiktok.defaultUrl;
-        draft.pauseBackgroundVideo = false;
+        draft.pauseBackgroundVideo = true;
       }
       for (const option of indicator.querySelectorAll("option")) {
         option.selected = option.value === "direct-messages";
@@ -1232,6 +1232,7 @@ export function serviceEditor(
       if (next.provider === "tiktok") {
         next.enabled = next.enabled && next.tiktokExperimental === true;
         next.loadOnDemand = true;
+        next.pauseBackgroundVideo ??= true;
       } else {
         delete next.tiktokExperimental;
         delete next.pauseBackgroundVideo;

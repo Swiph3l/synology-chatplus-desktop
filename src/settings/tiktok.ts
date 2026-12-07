@@ -66,7 +66,7 @@ export function tiktokSettings(draft: ServiceConfig) {
       for (const option of mode.options)
         option.selected = option.value === tiktokEntry(draft.url);
       optedIn.checked = draft.tiktokExperimental === true && draft.enabled;
-      pause.checked = draft.pauseBackgroundVideo === true;
+      pause.checked = draft.pauseBackgroundVideo !== false;
     };
   }
   return {

@@ -64,12 +64,13 @@ test("TikTok creation requires an explicit opt-in and saves Messages on demand",
   const field = (name) => f.document.getElementById("service-dialog-" + name);
   assert.equal(field("tiktokExperimental").checked, false);
   assert.equal(field("notifications").disabled, true);
-  assert.equal(field("pauseBackgroundVideo").checked, false);
+  assert.equal(field("pauseBackgroundVideo").checked, true);
   applyServiceDialog(f);
   const draft = services[0];
   assert.equal(draft.enabled, false);
   assert.equal(draft.url, messages);
   assert.equal(draft.loadOnDemand, true);
+  assert.equal(draft.pauseBackgroundVideo, true);
   assert.equal(draft.notifications, false);
 });
 
@@ -83,13 +84,17 @@ test("TikTok saves mode and background pause per account", () => {
   assert.equal(mode.options.length, 2);
   mode.options[1].selected = true;
   dispatch(f.window, mode, "change");
-  setServiceField(f, "pauseBackgroundVideo", true);
+  setServiceField(f, "pauseBackgroundVideo", false);
   applyServiceDialog(f);
   assert.deepEqual(accounts[0], service("one", messages));
   assert.equal(accounts[1].url, feed);
-  assert.equal(accounts[1].pauseBackgroundVideo, true);
+  assert.equal(accounts[1].pauseBackgroundVideo, false);
   assert.equal(accounts[1].loadOnDemand, true);
   editor.edit("two");
+  assert.equal(
+    f.document.getElementById("service-dialog-pauseBackgroundVideo").checked,
+    false,
+  );
   setServiceField(f, "tiktokExperimental", false);
   applyServiceDialog(f);
   assert.equal(accounts[1].enabled, false);
