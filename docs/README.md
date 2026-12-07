@@ -27,6 +27,7 @@ Start with [Development](DEVELOPMENT.md) to run Chat+ from source. Read [Archite
 | [Service startup](SERVICE_STARTUP.md)                                  | Sequential background loading and lifecycle guards                    |
 | [Providers](PROVIDERS.md)                                              | Supported origins, capabilities and adding an integration             |
 | [Provider integration report](maintainers/PROVIDER_INTEGRATION_1_1.md) | Maintainer reference for source reviews, licensing and 1.1 validation |
+| [Native integration APIs](maintainers/ALPHA_4_NATIVE_INTEGRATIONS.md)  | Client APIs, reference implementations and media runtime tradeoffs    |
 | [Notifications and unread](NOTIFICATIONS.md)                           | Arrival, read proof, permissions and native delivery                  |
 | [Theming](THEMING.md)                                                  | Shell design system, provider theme bootstrap and checks              |
 | [Links and downloads](LINKS_AND_DOWNLOADS.md)                          | Navigation confirmation and authenticated file transfers              |
