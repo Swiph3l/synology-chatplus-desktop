@@ -680,8 +680,7 @@ fn notification_from_settings(
 }
 
 fn selected_capabilities(service: &crate::providers::ServiceConfig) -> serde_json::Value {
-    let mut definition = service.provider.definition();
-    definition.integration.read_actions = crate::provider_read::capabilities(service);
+    let definition = service.definition();
     serde_json::json!({
         "unread": definition.unread,
         "notifications": definition.notifications,

@@ -21,6 +21,7 @@ pub const SPOTIFY_WEB_PLAYER: &str = "https://open.spotify.com/";
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderDefinition {
+    pub id: ProviderId,
     pub display_name: &'static str,
     pub icon: &'static str,
     pub experimental: bool,
@@ -33,6 +34,9 @@ pub struct ProviderDefinition {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrationCapabilities {
+    mode: IntegrationMode,
+    attachment_download: &'static str,
+    automatic_hibernation: bool,
     binary_unread_source: Option<&'static str>,
     exact_count_scope: Option<&'static str>,
     confirmed_remote_read: Option<&'static str>,
@@ -44,6 +48,15 @@ pub struct IntegrationCapabilities {
     media: MediaCapabilities,
 }
 
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum IntegrationMode {
+    Webview,
+    Hybrid,
+    Native,
+    ExternalFallback,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MediaCapabilities {
@@ -52,6 +65,9 @@ struct MediaCapabilities {
     file_and_clipboard_input: &'static str,
     capture_permission: &'static str,
     voice_video_calls: &'static str,
+    desktop_control_transport: Option<IntegrationMode>,
+    explicit_browser_handoff: Option<IntegrationMode>,
+    background_playback: &'static str,
 }
 
 impl ProviderId {
@@ -93,6 +109,7 @@ impl ProviderId {
             None
         };
         ProviderDefinition {
+            id: self,
             display_name,
             icon,
             experimental: !matches!(self, SynologyChatplus | SynologyChat),
@@ -100,6 +117,13 @@ impl ProviderId {
             notifications,
             theme: self == SynologyChatplus,
             integration: IntegrationCapabilities {
+                mode: IntegrationMode::Webview,
+                attachment_download: if cfg!(windows) {
+                    "webview2-session-save-dialog"
+                } else {
+                    "engine-dependent-unverified"
+                },
+                automatic_hibernation: false,
                 binary_unread_source,
                 exact_count_scope: match self {
                     Whatsapp => Some("notification-attention"),
@@ -115,6 +139,16 @@ impl ProviderId {
                 background_updates: (notifications || unread)
                     .then_some("requires-loaded-provider-view"),
                 media: MediaCapabilities {
+                    desktop_control_transport: (self == Spotify
+                        && cfg!(any(windows, target_os = "linux")))
+                    .then_some(IntegrationMode::Native),
+                    explicit_browser_handoff: matches!(self, Spotify | Slack)
+                        .then_some(IntegrationMode::ExternalFallback),
+                    background_playback: match self {
+                        Spotify => "loaded-player-protected",
+                        Tiktok => "pause-by-default",
+                        _ => "provider-webview-dependent",
+                    },
                     playback: if self == Spotify {
                         "experimental-embedded-spotify-web-player"
                     } else {
@@ -418,6 +452,21 @@ pub struct ServiceConfig {
     pub web: WebPreferences,
 }
 impl ServiceConfig {
+    pub(crate) fn definition(&self) -> ProviderDefinition {
+        let mut definition = self.provider.definition();
+        definition.integration.read_actions = crate::provider_read::capabilities(self);
+        if self.enabled
+            && self.web.control_spotify_app
+            && definition
+                .integration
+                .media
+                .desktop_control_transport
+                .is_some()
+        {
+            definition.integration.mode = IntegrationMode::Hybrid;
+        }
+        definition
+    }
     // Slack signs in through workspace URLs, then runs the desktop client on one origin.
     pub(crate) fn activity_url(&self) -> &str {
         if self.provider == ProviderId::Slack {
@@ -527,6 +576,30 @@ pub fn normalize_services(services: &mut [ServiceConfig]) -> Result<(), String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hybrid_controls_require_an_enabled_bound_spotify_instance() {
+        let mut service = profile_service("music");
+        service.provider = ProviderId::Spotify;
+        let mode = |service: &ServiceConfig| {
+            serde_json::to_value(service.definition()).unwrap()["integration"]["mode"].clone()
+        };
+        assert_eq!(mode(&service), "webview");
+        service.web.control_spotify_app = true;
+        assert_eq!(
+            mode(&service),
+            if cfg!(any(windows, target_os = "linux")) {
+                "hybrid"
+            } else {
+                "webview"
+            }
+        );
+        service.enabled = false;
+        assert_eq!(mode(&service), "webview");
+        service.provider = ProviderId::Tiktok;
+        service.enabled = true;
+        assert_eq!(mode(&service), "webview");
+    }
 
     #[test]
     fn catalog_distinguishes_scoped_numbers_read_actions_and_platform_support() {
