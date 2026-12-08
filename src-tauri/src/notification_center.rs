@@ -6,6 +6,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use time::OffsetDateTime;
 
 const HISTORY_LIMIT: usize = 128;
+const RETENTION_MS: i64 = 24 * 60 * 60 * 1000;
 const MAX_TIMESTAMP_MS: i64 = 8_640_000_000_000_000;
 
 fn timestamp_ms(now: OffsetDateTime) -> i64 {
@@ -216,6 +217,8 @@ pub struct Notice {
 
 struct Entry {
     notice: Notice,
+    #[cfg(not(windows))]
+    click: Option<(u64, crate::desktop_notifications::WebkitTarget)>,
     conversation: Option<u64>,
     provider: crate::providers::ProviderId,
     url: String,
@@ -237,12 +240,20 @@ pub struct History {
 }
 
 impl History {
+    fn expire(&mut self, now: i64) {
+        self.entries
+            .retain(|entry| now.saturating_sub(entry.notice.time) < RETENTION_MS);
+    }
+
     fn record(&mut self, service: &ServiceConfig, time: i64) -> u64 {
+        self.expire(time);
         self.next_id += 1;
         if self.entries.len() == HISTORY_LIMIT {
             self.entries.pop_back();
         }
         self.entries.push_front(Entry {
+            #[cfg(not(windows))]
+            click: None,
             notice: Notice {
                 id: self.next_id,
                 service_id: service.id.clone(),
@@ -296,6 +307,14 @@ impl History {
                 }
             }
         }
+    }
+
+    fn dismiss_visible(&mut self, ids: &[u64]) -> Result<(), String> {
+        if ids.len() > HISTORY_LIMIT {
+            return Err("Invalid notification selection.".into());
+        }
+        self.entries.retain(|entry| !ids.contains(&entry.notice.id));
+        Ok(())
     }
 }
 
@@ -358,14 +377,51 @@ pub fn retain_configured(app: &AppHandle, services: &[ServiceConfig]) {
         .retain_configured(services);
 }
 
+#[cfg(not(windows))]
+pub fn remember_click(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    id: u64,
+    bridge: u64,
+    target: &crate::desktop_notifications::WebkitTarget,
+) {
+    let center = app.state::<Center>();
+    let mut history = center.0.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = history
+        .entries
+        .iter_mut()
+        .find(|e| e.notice.id == id && e.matches(service))
+    {
+        entry.click = Some((bridge, target.clone()));
+    }
+}
+
 pub fn entries(app: &AppHandle) -> Vec<Notice> {
+    let center = app.state::<Center>();
+    let mut history = center.0.lock().unwrap_or_else(|e| e.into_inner());
+    history.expire(now_ms());
+    history.entries.iter().map(|e| e.notice.clone()).collect()
+}
+
+pub fn dismiss_visible(app: &AppHandle, ids: &[u64]) -> Result<(), String> {
     app.state::<Center>()
         .0
         .lock()
         .unwrap_or_else(|e| e.into_inner())
+        .dismiss_visible(ids)?;
+    changed(app);
+    Ok(())
+}
+
+pub fn account_notice_ids(app: &AppHandle, service: &ServiceConfig) -> Vec<u64> {
+    let center = app.state::<Center>();
+    let mut history = center.0.lock().unwrap_or_else(|e| e.into_inner());
+    history.expire(now_ms());
+    history
         .entries
         .iter()
-        .map(|e| e.notice.clone())
+        .filter(|e| e.matches(service))
+        .map(|e| e.notice.id)
         .collect()
 }
 
@@ -378,23 +434,57 @@ pub fn update(app: &AppHandle, id: u64, action: LocalAction) {
     changed(app);
 }
 
-pub fn open(app: &AppHandle, id: u64) -> Result<(), String> {
+pub async fn open(app: &AppHandle, id: u64) -> Result<(), String> {
     let settings = crate::state::current(app);
-    let center = app.state::<Center>();
-    let history = center.0.lock().unwrap_or_else(|e| e.into_inner());
-    let service = history
-        .entries
-        .iter()
-        .find(|e| e.notice.id == id)
-        .and_then(|entry| {
-            settings
-                .services
-                .iter()
-                .find(|service| entry.matches(service))
+    #[cfg(not(windows))]
+    let click;
+    let service = {
+        let center = app.state::<Center>();
+        let mut history = center.0.lock().unwrap_or_else(|e| e.into_inner());
+        history.expire(now_ms());
+        let entry = history
+            .entries
+            .iter_mut()
+            .find(|e| e.notice.id == id)
+            .ok_or("Notification expired.")?;
+        let service = settings
+            .services
+            .iter()
+            .find(|service| entry.matches(service))
+            .ok_or("Notification service is no longer configured.")?;
+        #[cfg(not(windows))]
+        {
+            click = entry.click.take();
+        }
+        service
+    };
+    #[cfg(windows)]
+    {
+        let handle = app.clone();
+        let service = service.clone();
+        let (reply, result) = tokio::sync::oneshot::channel();
+        app.run_on_main_thread(move || {
+            let routed = crate::notification_bridge::activate_center_notice(&handle, &service, id);
+            let _ = reply.send(routed);
         })
-        .ok_or("Notification service is no longer configured.")?;
-    drop(history);
-    crate::services::activate_configured(app, service)
+        .map_err(|_| "Notification session unavailable.")?;
+        if result.await.unwrap_or(false) {
+            return Ok(());
+        }
+    }
+    crate::services::activate_configured(app, service)?;
+    #[cfg(not(windows))]
+    if let Some((bridge, target)) = click {
+        if crate::notification_bridge::current_bridge(app, &service.id, bridge) {
+            if let (Some(view), Some(script)) = (
+                app.get_webview(&crate::services::label(&service.id)),
+                target.script(service, "click"),
+            ) {
+                let _ = view.eval(script);
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -562,6 +652,33 @@ mod tests {
         settings.services.remove(0);
         settings.migrate_services().unwrap();
         assert!(settings.notification_policy.services.is_empty());
+    }
+
+    #[test]
+    fn grouped_notices_expire_and_snapshot_dismissal_preserves_new_arrivals() {
+        let mut history = History::default();
+        let mut home = account("home");
+        home.provider = crate::providers::ProviderId::Discord;
+        let mut work = home.clone();
+        work.id = "work".into();
+        let first = history.record(&home, 0);
+        let second = history.record(&home, 1);
+        let other = history.record(&work, 2);
+        for (service, id) in [(&home, first), (&home, second), (&work, other)] {
+            assert!(history.group(service, id, 42));
+        }
+        assert_eq!(history.entries[1].notice.conversation_group, Some(first));
+        assert_eq!(history.entries[0].notice.conversation_group, Some(other));
+        let fresh = history.record(&home, RETENTION_MS);
+        assert!(history.entries.iter().all(|e| e.notice.id != first));
+        assert!(history
+            .dismiss_visible(&[second; HISTORY_LIMIT + 1])
+            .is_err());
+        history.dismiss_visible(&[first, second]).unwrap();
+        assert_eq!(history.entries.len(), 2);
+        history.expire(RETENTION_MS + 2);
+        assert_eq!(history.entries.len(), 1);
+        assert_eq!(history.entries[0].notice.id, fresh);
     }
 
     #[test]

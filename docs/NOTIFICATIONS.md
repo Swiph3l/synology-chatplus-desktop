@@ -17,14 +17,20 @@ originating service. Individual native withdrawal requires the Windows bridge. S
 
 The local **Notification Center** is in Settings → Notifications. A configured
 service instance represents one account. The center groups incoming provider
-notifications by that instance, with filters for account and locally unread
-notices. It keeps the most recent 128 entries for the current process. The UI
+notifications by that instance, with filters for provider, account and locally unread
+notices. Verified Discord conversation matches form subgroups. The center keeps up
+to 128 notices from the last 24 hours in the current process. The UI
 receives a local sequence number, instance ID, arrival time, read flag and,
 for proven Discord conversation matches, an opaque local grouping number.
 The history disappears on exit and is excluded from configuration backups.
 The native routing record uses the configured provider and address to reject
-replaced or disabled services. Opening a notice selects the existing service.
-Marking it read or dismissing it changes only the center.
+replaced or disabled services. Opening a notice asks the retained browser notification
+to open its conversation when available. On Windows this uses the same one-use
+WebView2 callback as the native toast. On WebKit, the document and script-session
+identity must still match. When routing is unavailable the existing account opens.
+Marking a notice read, clearing visible rows, or clearing an account's history
+from its service menu affects only local history. Both clear operations capture
+the affected IDs so later arrivals survive.
 
 Do Not Disturb, daily quiet hours (system local time), and a one-hour service
 mute suppress OS delivery while the center continues collecting distinct

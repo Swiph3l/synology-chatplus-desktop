@@ -116,6 +116,7 @@ pub struct MenuState {
     labels: Mutex<Vec<(String, MenuItem<tauri::Wry>)>>,
     submenus: Mutex<Vec<(String, Submenu<tauri::Wry>)>>,
     service_menu: Mutex<Option<Menu<tauri::Wry>>>,
+    notice_selection: Mutex<Option<(String, Vec<u64>)>>,
     settings_target: Mutex<Option<ServiceSettingsTarget>>,
 }
 
@@ -125,6 +126,7 @@ pub enum ServiceAction {
     TrackPreview,
     OpenInBrowser,
     ClearIndicator,
+    ClearNotices,
     ReloadService,
     AddInstance,
     MarkCurrentRead,
@@ -144,6 +146,7 @@ impl ServiceAction {
             Self::TrackPreview => "track-preview",
             Self::OpenInBrowser => "open-in-browser",
             Self::ClearIndicator => "clear-indicator",
+            Self::ClearNotices => "clear-notices",
             Self::ReloadService => "reload-service",
             Self::AddInstance => "add-instance",
             Self::MarkCurrentRead => "mark-read",
@@ -163,6 +166,7 @@ impl ServiceAction {
             Self::TrackPreview => "Track preview",
             Self::OpenInBrowser => "Open in browser",
             Self::ClearIndicator => "Clear local activity indicator",
+            Self::ClearNotices => "Clear local notifications",
             Self::ReloadService => "Reload service",
             Self::AddInstance => "Add another instance",
             Self::MarkCurrentRead => "Mark as read (local)",
@@ -193,6 +197,7 @@ impl ServiceAction {
             "track-preview" => Self::TrackPreview,
             "open-in-browser" => Self::OpenInBrowser,
             "clear-indicator" => Self::ClearIndicator,
+            "clear-notices" => Self::ClearNotices,
             "reload-service" => Self::ReloadService,
             "add-instance" => Self::AddInstance,
             "mark-read" => Self::MarkCurrentRead,
@@ -216,7 +221,9 @@ impl ServiceAction {
                     service.provider,
                     crate::providers::ProviderId::Slack | crate::providers::ProviderId::Spotify
                 ),
-                Self::Mute | Self::Unmute | Self::Notifications => service.supports_notifications(),
+                Self::Mute | Self::Unmute | Self::Notifications | Self::ClearNotices => {
+                    service.supports_notifications()
+                }
                 Self::AllowProviderNotifications => {
                     cfg!(windows) && service.supports_notifications()
                 }
@@ -281,6 +288,7 @@ fn service_actions(service: &ServiceConfig) -> Vec<ServiceMenuEntry> {
         ServiceAction::AddInstance,
         ServiceAction::MarkCurrentRead,
         ServiceAction::AllowProviderNotifications,
+        ServiceAction::ClearNotices,
         ServiceAction::Notifications,
     ]
     .into_iter()
@@ -337,6 +345,18 @@ pub fn dispatch_service(app: &AppHandle, action: ServiceAction, id: &str) -> Res
                 .map_err(|_| crate::i18n::t(app, "about.browserError"))
         }
         ServiceAction::ClearIndicator => crate::unread::acknowledge_all_local_for(app, &service),
+        ServiceAction::ClearNotices => {
+            let menu = app.state::<MenuState>();
+            let selection = menu
+                .notice_selection
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some((_, ids)) = selection.filter(|(owner, _)| owner == id) {
+                crate::notification_center::dismiss_visible(app, &ids)?;
+            }
+            Ok(())
+        }
         ServiceAction::ReloadService => {
             if let Some(view) = app.get_webview(&crate::services::label(id)) {
                 view.reload().map_err(|_| "Could not reload Chat+.".into())
@@ -417,6 +437,7 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
                 .map_err(|_| "Could not read window scale.")?,
         );
     let position = popup_position(x, y, size.width, size.height)?;
+    let notice_ids = crate::notification_center::account_notice_ids(app, &service);
     let menu = Menu::new(app).map_err(|_| "Could not create service menu.")?;
     let mut title: String = service.name.chars().take(24).collect();
     if service.name.chars().count() > 24 {
@@ -443,6 +464,7 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
                 ServiceAction::TrackPreview => crate::i18n::t(app, "media.trackPreview"),
                 ServiceAction::OpenInBrowser => crate::i18n::t(app, "media.openBrowser"),
                 ServiceAction::ClearIndicator => crate::i18n::t(app, "rail.clearActivity"),
+                ServiceAction::ClearNotices => crate::i18n::t(app, "center.clearAccount"),
                 ServiceAction::ReloadService => crate::i18n::t(app, "rail.reloadService"),
                 ServiceAction::AddInstance => crate::i18n::t(app, "rail.addInstance"),
                 ServiceAction::MarkCurrentRead => crate::i18n::t(
@@ -461,7 +483,8 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
                 }
                 _ => crate::i18n::localize(&settings.language, action.title()),
             },
-            action.menu_enabled(&service, settings.active_service.as_deref()),
+            action.menu_enabled(&service, settings.active_service.as_deref())
+                && (action != ServiceAction::ClearNotices || !notice_ids.is_empty()),
             None::<&str>,
         )
         .map_err(|_| "Could not create service menu item.")
@@ -492,6 +515,10 @@ pub fn service_popup(app: &AppHandle, id: &str, x: f64, y: f64) -> Result<(), St
         }
     }
     // Retain the native menu until replaced, including platforms where popup returns before dismissal.
+    *app.state::<MenuState>()
+        .notice_selection
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some((id.into(), notice_ids));
     *app.state::<MenuState>()
         .service_menu
         .lock()
@@ -890,7 +917,7 @@ mod tests {
         if cfg!(windows) {
             advanced.push(ServiceAction::AllowProviderNotifications);
         }
-        advanced.push(ServiceAction::Notifications);
+        advanced.extend([ServiceAction::ClearNotices, ServiceAction::Notifications]);
         assert_eq!(
             service_actions(&service),
             vec![

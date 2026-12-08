@@ -128,6 +128,77 @@ test("Notification Center groups by account, filters locally and routes only opa
   );
 });
 
+test("clearing a displayed conversation excludes other accounts, read rows and new events", async () => {
+  const service = {
+    provider: "discord",
+    name: "Home",
+    url: "https://discord.com/app/",
+    enabled: true,
+    notifications: true,
+  };
+  const f = await fixture({
+    settings: {
+      services: [
+        { ...service, id: "home" },
+        { ...service, id: "work", name: "Work" },
+        {
+          ...service,
+          id: "nas",
+          provider: "synology-chat",
+          name: "NAS",
+          url: "https://nas.example/",
+        },
+      ],
+    },
+    centerNotices: [
+      { id: 5, serviceId: "nas", time: 5000, read: false },
+      { id: 4, serviceId: "work", time: 4000, read: false },
+      { id: 3, serviceId: "home", time: 3000, read: true },
+      {
+        id: 2,
+        serviceId: "home",
+        time: 2000,
+        read: false,
+        conversationGroup: 1,
+      },
+      {
+        id: 1,
+        serviceId: "home",
+        time: 1000,
+        read: false,
+        conversationGroup: 1,
+      },
+    ],
+  });
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const byId = (id) => f.document.getElementById("center-" + id);
+  byId("provider").value = "discord";
+  dispatch(f.window, byId("provider"), "change");
+  assert.equal(byId("service").querySelector('[value="nas"]'), null);
+  assert.equal(byId("history").querySelectorAll("h3").length, 2);
+  byId("service").value = "home";
+  dispatch(f.window, byId("service"), "change");
+  byId("unread").checked = true;
+  dispatch(f.window, byId("unread"), "change");
+  assert.equal(
+    byId("history").querySelectorAll(".center-conversation li").length,
+    2,
+  );
+  byId("clear").click();
+  await f.flush();
+  assert.deepEqual(
+    Array.from(
+      f.calls.find((c) => c.command === "dismiss_local_notices").args.ids,
+    ),
+    [2, 1],
+  );
+  assert.equal(byId("history").textContent, "No matching notices.");
+  assert.equal(byId("clear").disabled, true);
+});
+
 async function fixture(options = {}) {
   const { window, document } = parseHTML(
     '<html><body><main id="app"></main></body></html>',
@@ -275,6 +346,10 @@ async function fixture(options = {}) {
       }
       if (command === "get_notification_center")
         return structuredClone(centerNotices);
+      if (command === "dismiss_local_notices") {
+        centerNotices = centerNotices.filter((n) => !args.ids.includes(n.id));
+        return;
+      }
       if (command === "update_local_notice") {
         if (args.action === "dismiss")
           centerNotices = centerNotices.filter((n) => n.id !== args.id);

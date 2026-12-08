@@ -1181,6 +1181,16 @@
   flex: 1 1 8rem;
   font-variant-numeric: tabular-nums;
 }
+#center-history .center-conversation {
+  display: block;
+  padding-inline-start: 0.6rem;
+  border-inline-start: 1px solid var(--border);
+  border-bottom: 0;
+}
+.center-conversation h4 {
+  margin: 0.4rem 0;
+  font-weight: 600;
+}
 #center-history li[data-read="false"] time {
   border-inline-start: 3px solid var(--accent);
   padding-inline-start: 5px;

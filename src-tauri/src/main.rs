@@ -143,6 +143,7 @@ fn main() {
             commands::get_notification_permission,
             commands::get_notification_center,
             commands::update_local_notice,
+            commands::dismiss_local_notices,
             commands::open_local_notice,
             commands::change_notification_policy,
             commands::toggle_do_not_disturb,

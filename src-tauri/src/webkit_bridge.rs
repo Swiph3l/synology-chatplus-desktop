@@ -437,6 +437,9 @@ async fn run(
                     session: incoming.session.clone(),
                     id: incoming.id,
                 };
+                if let Some(id) = center_id.filter(|_| document_current) {
+                    crate::notification_center::remember_click(app, service, id, bridge, &target);
+                }
                 let delivered = crate::desktop_notifications::deliver_for(
                     app,
                     crate::desktop_notifications::NotificationDelivery {

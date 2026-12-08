@@ -876,6 +876,7 @@ struct AttentionQueryContext {
 
 #[cfg(windows)]
 struct NotificationActivation {
+    center_id: Option<u64>,
     lifetime: std::rc::Rc<BrowserNotification>,
     service: crate::providers::ServiceConfig,
     identity: String,
@@ -1096,7 +1097,34 @@ pub fn report_user_dismissal(app: &tauri::AppHandle, id: &str, identity: &str, g
 }
 
 #[cfg(windows)]
-pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, generation: u64) {
+pub fn activate_center_notice(
+    app: &tauri::AppHandle,
+    service: &crate::providers::ServiceConfig,
+    notice: u64,
+) -> bool {
+    let target = NOTIFICATION_ACTIVATIONS.with(|contexts| {
+        let contexts = contexts.borrow();
+        let context = contexts.iter().find(|context| {
+            context.center_id == Some(notice)
+                && context.service.id == service.id
+                && context.service.provider == service.provider
+                && context.service.url == service.url
+                && current_bridge(app, &service.id, context.bridge_id)
+        })?;
+        Some((context.identity.clone(), context.generation))
+    });
+    target.is_some_and(|(identity, generation)| {
+        report_activation(app, &service.id, &identity, generation)
+    })
+}
+
+#[cfg(windows)]
+pub fn report_activation(
+    app: &tauri::AppHandle,
+    id: &str,
+    identity: &str,
+    generation: u64,
+) -> bool {
     let context = NOTIFICATION_ACTIVATIONS.with(|contexts| {
         let mut contexts = contexts.borrow_mut();
         let position = contexts.iter().position(|context| {
@@ -1117,7 +1145,7 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
             Reason::ActivationUnavailable,
             generation,
         );
-        return;
+        return false;
     };
     if !crate::services::configured(app, &context.service)
         || !current_bridge(app, id, context.bridge_id)
@@ -1130,7 +1158,7 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
             Reason::ActivationUnavailable,
             context.generation,
         );
-        return;
+        return false;
     }
     // Swiph3l: Report the public click before host focus. Discord closes current
     // notifications on focus, which can invalidate a queued click before routing.
@@ -1150,7 +1178,7 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
         // The retained service is still a valid fallback when the browser can
         // no longer route the notification to a specific conversation.
         finish_activation_focus(app, token);
-        return;
+        return true;
     }
     // Discord closes its browser notification inside onclick before routing.
     // Queue the fence after that checkpoint, while its JS stack must complete.
@@ -1164,6 +1192,7 @@ pub fn report_activation(app: &tauri::AppHandle, id: &str, identity: &str, gener
         let dispatcher = timer_app.clone();
         let _ = dispatcher.run_on_main_thread(move || finish_activation_focus(&timer_app, token));
     });
+    true
 }
 
 #[cfg(windows)]
@@ -1299,6 +1328,7 @@ fn finish_native_notification(
                 }
             }
             contexts.push_back(NotificationActivation {
+                center_id: pending.center_id,
                 lifetime: pending.lifetime.clone(),
                 service: pending.service.clone(),
                 identity: pending.identity.clone(),

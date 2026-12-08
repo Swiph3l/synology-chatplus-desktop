@@ -48,6 +48,7 @@ export function mountNotificationCenter(
   let refreshNeeded = false;
   let settingsRevision = 0;
   let fetching = false;
+  let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => void) | undefined;
   let disposed = false;
   const visible = () =>
@@ -57,6 +58,7 @@ export function mountNotificationCenter(
   const select = (id: string) => byId<HTMLSelectElement>(id);
   const check = (id: string) => byId<HTMLInputElement>(id);
   const account = () => select("service").value;
+  const providerFilter = () => select("provider").value;
   const message = (key?: TranslationKey) => {
     byId("status").textContent = key ? t(key) : "";
   };
@@ -65,6 +67,7 @@ export function mountNotificationCenter(
     { section: HTMLElement; list: HTMLUListElement }
   >();
   const rows = new Map<number, HTMLLIElement>();
+  const conversations = new Map<string, HTMLLIElement>();
   const formatter = new Intl.DateTimeFormat(currentLanguage(), {
     dateStyle: "short",
     timeStyle: "short",
@@ -119,12 +122,14 @@ export function mountNotificationCenter(
     );
     const retained = new Set<number>();
     const positions = new Map<string, number>();
+    const conversationPositions = new Map<string, number>();
     const filter = account();
     const unreadOnly = check("unread").checked;
     for (const notice of notices) {
       const service = services.get(notice.serviceId);
       if (
         !service ||
+        (providerFilter() && service.provider !== providerFilter()) ||
         (filter && service.id !== filter) ||
         (unreadOnly && notice.read)
       )
@@ -146,7 +151,34 @@ export function mountNotificationCenter(
       }
       const position = positions.get(service.id) ?? 0;
       if (position === 0) place(history, group.section, positions.size);
-      positions.set(service.id, position + 1);
+      let list = group.list;
+      let index = position;
+      if (notice.conversationGroup !== undefined) {
+        const key = `${service.id}/${notice.conversationGroup}`;
+        const count = conversationPositions.get(key) ?? 0;
+        if (count === 0) {
+          let container = conversations.get(key);
+          if (!container) {
+            container = document.createElement("li");
+            container.className = "center-conversation";
+            container.append(
+              document.createElement("h4"),
+              document.createElement("ul"),
+            );
+            conversations.set(key, container);
+          }
+          container.firstElementChild!.textContent = t("center.conversation", {
+            time: formatter.format(new Date(notice.time)),
+          });
+          place(list, container, position);
+          positions.set(service.id, position + 1);
+        }
+        list = conversations.get(key)!.lastElementChild as HTMLUListElement;
+        index = count;
+        conversationPositions.set(key, count + 1);
+      } else {
+        positions.set(service.id, position + 1);
+      }
       const row = rows.get(notice.id) ?? createRow(notice);
       rows.set(notice.id, row);
       if (row.dataset.read !== String(notice.read)) {
@@ -155,7 +187,7 @@ export function mountNotificationCenter(
           `[data-notice-action="${notice.id}-read"]`,
         )!.hidden = notice.read;
       }
-      place(group.list, row, position);
+      place(list, row, index);
       retained.add(notice.id);
     }
     for (const [id, row] of rows) {
@@ -164,6 +196,13 @@ export function mountNotificationCenter(
         rows.delete(id);
       }
     }
+    for (const [key, section] of conversations) {
+      if (!conversationPositions.has(key)) {
+        section.remove();
+        conversations.delete(key);
+      }
+    }
+    byId<HTMLButtonElement>("clear").disabled = retained.size === 0;
     for (const [id, group] of groups) {
       if (!positions.has(id)) {
         group.section.remove();
@@ -188,11 +227,24 @@ export function mountNotificationCenter(
         refreshNeeded = false;
         const revision = settingsRevision;
         const snapshot = await invoke<Notice[]>("get_notification_center");
+        if (disposed || !visible()) return;
         if (revision !== settingsRevision) {
           refreshNeeded = true;
           continue;
         }
         notices = snapshot;
+        clearTimeout(expiryTimer);
+        if (snapshot.length) {
+          const oldest = Math.min(...snapshot.map((notice) => notice.time));
+          // One wake-up at the retention boundary while history is displayed.
+          const delay = Math.min(
+            86_400_000,
+            Math.max(1000, oldest + 86_400_000 - Date.now()),
+          );
+          expiryTimer = setTimeout(() => {
+            if (visible()) void refresh();
+          }, delay);
+        }
         renderNotices();
       }
     } catch {
@@ -233,12 +285,27 @@ export function mountNotificationCenter(
     const supported = settings.services.filter(
       (s) => s.enabled && supportsNotifications(s),
     );
+    const provider = providerFilter();
+    const available = [
+      ...new Set(supported.map((service) => service.provider)),
+    ];
+    select("provider").replaceChildren(
+      option("", t("center.allProviders")),
+      ...available.map((id) => option(id, providers[id].name)),
+    );
+    select("provider").value = available.some((id) => id === provider)
+      ? provider
+      : "";
+    const accounts = supported.filter(
+      (s) => !providerFilter() || s.provider === providerFilter(),
+    );
     select("service").replaceChildren(
       option("", t("center.allServices")),
-      ...supported.map((s) => option(s.id, s.name)),
+      ...accounts.map((s) => option(s.id, s.name)),
     );
-    if (supported.some((s) => s.id === selected))
-      select("service").value = selected;
+    select("service").value = accounts.some((s) => s.id === selected)
+      ? selected
+      : "";
   }
   async function run(action: () => Promise<void>) {
     if (updating) return;
@@ -315,6 +382,7 @@ export function mountNotificationCenter(
         <label>${t("center.to")} <input id="center-end" type="time"></label>
         <button id="center-save-hours" type="button" class="secondary">${t("common.save")}</button></div>
       </details>
+      <label for="center-provider">${t("services.provider")}</label><select id="center-provider"></select>
       <label for="center-service">${t("common.services")}</label><select id="center-service"></select>
       <div id="center-service-prefs" hidden>
         <label class="toggle"><input id="center-priority" type="checkbox">${t("center.priority")}</label>
@@ -324,6 +392,7 @@ export function mountNotificationCenter(
         <button type="button" id="center-reset" class="secondary">${t("center.reset")}</button>
       </div>
       <label class="toggle"><input id="center-unread" type="checkbox">${t("center.unreadOnly")}</label>
+      <button type="button" class="secondary" id="center-clear" disabled>${t("center.clearVisible")}</button>
       <div id="center-history"></div><small id="center-status" role="status"></small>`;
     root.append(controls);
     select("preview").append(
@@ -356,6 +425,18 @@ export function mountNotificationCenter(
     select("service").onchange = () => {
       showPolicy(false);
       renderNotices();
+    };
+    select("provider").onchange = () => {
+      setServices();
+      showPolicy(false);
+      renderNotices();
+    };
+    byId("clear").onclick = () => {
+      const ids = [...rows.keys()];
+      void run(async () => {
+        await invoke("dismiss_local_notices", { ids });
+        await refresh();
+      });
     };
     byId("mute").onclick = () =>
       change({
@@ -404,6 +485,7 @@ export function mountNotificationCenter(
     "pagehide",
     () => {
       disposed = true;
+      clearTimeout(expiryTimer);
       unlisten?.();
     },
     { once: true },

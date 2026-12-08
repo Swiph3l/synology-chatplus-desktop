@@ -167,13 +167,22 @@ pub fn update_local_notice(
     Ok(())
 }
 #[tauri::command]
+pub fn dismiss_local_notices(
+    window: tauri::Webview,
+    app: tauri::AppHandle,
+    ids: Vec<u64>,
+) -> Result<(), String> {
+    local_view(&window, &["settings"])?;
+    crate::notification_center::dismiss_visible(&app, &ids)
+}
+#[tauri::command]
 pub async fn open_local_notice(
     window: tauri::Webview,
     app: tauri::AppHandle,
     id: u64,
 ) -> Result<(), String> {
     local_view(&window, &["settings"])?;
-    crate::notification_center::open(&app, id)
+    crate::notification_center::open(&app, id).await
 }
 #[tauri::command]
 pub async fn change_notification_policy(
