@@ -105,6 +105,9 @@ pub fn request(
         return NewWindowResponse::Deny;
     }
     if !allowed(service, target) {
+        if crate::tiktok::google_sign_in(service.provider, target) {
+            crate::tiktok::sign_in_notice(app, service);
+        }
         return NewWindowResponse::Deny;
     }
     // WebView creation pumps native messages and can reenter this callback before

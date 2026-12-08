@@ -1,4 +1,5 @@
 {
+  "services.tiktokSignIn": "Google erfordert einen separaten Browser. Melde dich hier mit dem QR-Code oder mit Telefon, E-Mail oder Benutzernamen bei TikTok an.",
   "media.volume": "Lautstärke",
   "media.signIn.email": "Gib hier die E-Mail-Adresse deines Spotify-Kontos ein und folge den Anweisungen von Spotify.",
   "media.signIn.google": "Für die Google-Anmeldung ist ein separater Browser erforderlich. Gib oben die E-Mail-Adresse deines Spotify-Kontos ein, um dich in diesem Chat+-Dienst anzumelden.",

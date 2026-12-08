@@ -6,6 +6,8 @@ TikTok is experimental and disabled by default for each service. Choose **Messag
 
 The official login page offers QR and phone/email/username where available. TikTok controls the QR challenge and its completion inside the service profile. Google requires an external user agent for OAuth. Chat+ has no TikTok-owned callback for importing an external browser session. For an embedded session use TikTok’s first-party login method offered in your region. [TikTok login](https://www.tiktok.com/login) · [Google OAuth policies](https://developers.google.com/identity/protocols/oauth2/policies#use-secure-browsers).
 
+In a new signed-out Edge 158 profile on 11 December 2026, QR opened TikTok’s `/login/qrcode` page. Facebook opened `www.facebook.com/v18.0/dialog/oauth` and redirected to `www.facebook.com/login.php`. Apple opened `appleid.apple.com/auth/authorize`. Chat+ allows those exact HTTPS documents in the account’s related WebView. The browser retains the original request, opener and return state. Google opened `accounts.google.com/o/oauth2/v2/auth` in Edge. Chat+ explains the available in-app login options for that handoff. Completing federation, redeeming a QR code and retaining an authenticated session require a test account.
+
 Chat+ publishes no TikTok unread counts, message notifications or badge state. The runtime has no TikTok notification bridge or messaging API. An unloaded service has no renderer, and the Performance Engine can suspend or close loaded services according to the user's settings.
 
 ## Upstream comparison

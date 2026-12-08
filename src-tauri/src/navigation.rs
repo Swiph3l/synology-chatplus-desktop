@@ -130,14 +130,19 @@ pub(crate) fn authentication_origins(
     }
 }
 
-// Spotify's public Facebook redirect currently uses these two documents.
-// The signed query stays in the browser's original request and profile.
+// Publicly observed identity-provider routes. The signed query stays in the
+// browser's original request and profile.
 pub(crate) fn authentication_documents(
     provider: crate::providers::ProviderId,
 ) -> &'static [&'static str] {
     match provider {
         crate::providers::ProviderId::Spotify => &[
             "https://www.facebook.com/v23.0/dialog/oauth",
+            "https://www.facebook.com/login.php",
+        ],
+        crate::providers::ProviderId::Tiktok => &[
+            "https://appleid.apple.com/auth/authorize",
+            "https://www.facebook.com/v18.0/dialog/oauth",
             "https://www.facebook.com/login.php",
         ],
         _ => &[],
@@ -162,6 +167,7 @@ pub fn external_anchor_target(
 ) -> Option<ExternalTarget> {
     if provider_document(service, target)
         || authentication_document(service, target)
+        || crate::tiktok::google_sign_in(service.provider, target)
         || crate::downloads::attachment_popup(service, target)
     {
         return None;
@@ -188,6 +194,35 @@ mod tests {
             web: Default::default(),
         }
     }
+    #[test]
+    fn tiktok_social_sign_in_keeps_the_related_request_scoped_to_observed_routes() {
+        use crate::providers::ProviderId;
+        let account = provider_service(ProviderId::Tiktok, "https://www.tiktok.com/messages");
+        for raw in [
+            "https://appleid.apple.com/auth/authorize?state=fixture",
+            "https://www.facebook.com/v18.0/dialog/oauth?state=fixture",
+            "https://www.facebook.com/login.php?next=fixture",
+        ] {
+            let url = Url::parse(raw).unwrap();
+            assert!(crate::popups::allowed(&account, &url));
+            assert!(!provider_document(&account, &url));
+            assert!(external_anchor_target(&account, &url).is_none());
+        }
+        for raw in [
+            "https://www.facebook.com/",
+            "https://appleid.apple.com/account",
+            "https://fake@appleid.apple.com/auth/authorize",
+            "https://www.facebook.com.invalid/v18.0/dialog/oauth",
+        ] {
+            assert!(!crate::popups::allowed(&account, &Url::parse(raw).unwrap()));
+        }
+        let google =
+            Url::parse("https://accounts.google.com/o/oauth2/v2/auth?state=fixture").unwrap();
+        assert!(crate::tiktok::google_sign_in(account.provider, &google));
+        assert!(!crate::popups::allowed(&account, &google));
+        assert!(external_anchor_target(&account, &google).is_none());
+    }
+
     #[test]
     fn spotify_facebook_auth_uses_only_the_observed_documents_in_the_service_profile() {
         use crate::providers::ProviderId;

@@ -1,4 +1,5 @@
 {
+  "services.tiktokSignIn": "Google exige un navigateur séparé. Pour vous connecter ici, utilisez le code QR de TikTok ou l’option téléphone, e-mail ou nom d’utilisateur.",
   "media.volume": "Volume",
   "media.signIn.email": "Pour vous connecter ici, saisissez l’adresse e-mail de votre compte Spotify et suivez les instructions de Spotify.",
   "media.signIn.google": "La connexion avec Google nécessite un navigateur distinct. Pour vous connecter à ce service Chat+, saisissez ci-dessus l’adresse e-mail de votre compte Spotify.",

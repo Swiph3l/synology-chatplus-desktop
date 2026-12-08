@@ -1,4 +1,5 @@
 {
+  "services.tiktokSignIn": "Google requiere un navegador independiente. Para iniciar sesión aquí, usa el código QR de TikTok o la opción de teléfono, correo o nombre de usuario.",
   "media.volume": "Volumen",
   "media.signIn.email": "Para iniciar sesión aquí, escribe el correo de tu cuenta de Spotify y sigue las instrucciones de Spotify.",
   "media.signIn.google": "El inicio de sesión con Google requiere un navegador independiente. Para iniciar sesión en este servicio de Chat+, escribe arriba el correo de tu cuenta de Spotify.",

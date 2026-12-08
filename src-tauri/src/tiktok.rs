@@ -5,6 +5,17 @@ const MESSAGES: &str = "https://www.tiktok.com/messages";
 const FULL: &str = "https://www.tiktok.com/";
 pub(crate) const MEDIA_SCRIPT: &str = include_str!("../../src/theme/providers/tiktok-media.js");
 
+pub(crate) fn google_sign_in(provider: crate::providers::ProviderId, target: &Url) -> bool {
+    provider == crate::providers::ProviderId::Tiktok
+        && &target[..url::Position::AfterPath] == "https://accounts.google.com/o/oauth2/v2/auth"
+}
+
+pub(crate) fn sign_in_notice(app: &AppHandle, service: &crate::providers::ServiceConfig) {
+    if crate::state::current(app).active_service.as_deref() == Some(service.id.as_str()) {
+        crate::shell::report(app, crate::i18n::t(app, "services.tiktokSignIn"));
+    }
+}
+
 pub(crate) fn allows(target: &Url) -> bool {
     target.scheme() == "https"
         && target.host_str() == Some("www.tiktok.com")

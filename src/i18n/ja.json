@@ -1,4 +1,5 @@
 {
+  "services.tiktokSignIn": "Google には別のブラウザが必要です。ここでログインするには、TikTok の QR コード、電話番号、メールアドレス、またはユーザー名を使用してください。",
   "media.volume": "音量",
   "media.signIn.email": "ここでログインするには、Spotify アカウントのメールアドレスを入力し、Spotify の案内に従ってください。",
   "media.signIn.google": "Google でのログインには別のブラウザが必要です。この Chat+ サービスにログインするには、上の欄に Spotify アカウントのメールアドレスを入力してください。",

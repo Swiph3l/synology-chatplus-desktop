@@ -151,6 +151,10 @@ fn open_confirmed(
 }
 
 pub fn request(app: &AppHandle, service: &ServiceConfig, target: &url::Url, source_window: &str) {
+    if crate::tiktok::google_sign_in(service.provider, target) {
+        crate::tiktok::sign_in_notice(app, service);
+        return;
+    }
     if !permitted(&state::current(app), service, target) {
         return;
     }

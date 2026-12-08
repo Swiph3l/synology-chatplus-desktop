@@ -1,4 +1,5 @@
 {
+  "services.tiktokSignIn": "Google richiede un browser separato. Per accedere qui, usa il codice QR di TikTok oppure l’opzione telefono, email o nome utente.",
   "media.volume": "Volume",
   "media.signIn.email": "Per accedere qui, inserisci l’indirizzo email del tuo account Spotify e segui le istruzioni di Spotify.",
   "media.signIn.google": "L’accesso con Google richiede un browser separato. Per accedere a questo servizio Chat+, inserisci qui sopra l’indirizzo email del tuo account Spotify.",
