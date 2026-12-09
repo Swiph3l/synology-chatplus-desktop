@@ -588,23 +588,29 @@ pub(crate) fn load_status(app: &AppHandle, service: &ServiceConfig) -> &'static 
     let live = app.get_webview(&label(&service.id)).is_some();
     let lifecycle = app.state::<Lifecycle>();
     let startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
-    if startup.reserved(&service.id) {
+    let identity = SessionIdentity::from(service);
+    if startup
+        .creating
+        .as_ref()
+        .is_some_and(|ticket| ticket.identity == identity)
+    {
         return "creating";
     }
-    if !live {
-        return "no live view";
-    }
-    match startup
+    let document = startup
         .loads
         .get(&service.id)
-        .filter(|load| load.ticket.identity == SessionIdentity::from(service))
-    {
-        Some(load) => match load.document {
-            Document::Finished => "document load finished",
-            Document::Loading => "document loading",
-            Document::CreationFailed => "creation failed",
-        },
-        None => "unknown",
+        .filter(|load| load.ticket.identity == identity)
+        .map(|load| &load.document);
+    document_status(live, document)
+}
+
+fn document_status(live: bool, document: Option<&Document>) -> &'static str {
+    match (live, document) {
+        (_, Some(Document::CreationFailed)) => "creation failed",
+        (false, _) => "no live view",
+        (true, Some(Document::Loading)) => "document loading",
+        (true, Some(Document::Finished)) => "document load finished",
+        (true, None) => "unknown",
     }
 }
 #[cfg(windows)]
@@ -1056,6 +1062,19 @@ fn remove_configuration(settings: &mut state::Settings, id: &str) -> Result<(), 
 
 #[cfg(test)]
 mod removal_tests {
+    #[test]
+    fn a_failed_current_creation_is_distinct_from_an_unopened_profile() {
+        assert_eq!(
+            super::document_status(false, Some(&super::Document::CreationFailed)),
+            "creation failed"
+        );
+        assert_eq!(super::document_status(false, None), "no live view");
+        assert_eq!(
+            super::document_status(false, Some(&super::Document::Finished)),
+            "no live view"
+        );
+    }
+
     use super::*;
     use crate::providers::ProviderId;
 

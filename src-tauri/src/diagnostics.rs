@@ -715,6 +715,7 @@ fn selected_provider_summary(
     };
     let history = app.state::<NotificationHistory>();
     let load = crate::services::load_status(app, service);
+    let transport = crate::connection::for_service(app, Some(&service.id));
     let history = history.0.lock().unwrap_or_else(|e| e.into_inner());
     let mut records = history
         .events
@@ -735,6 +736,7 @@ fn selected_provider_summary(
         "provider": service.provider.definition().display_name,
         "capabilities": selected_capabilities(service),
         "load": load,
+        "transport": transport,
         "lastUnreadSource": source.unwrap_or("unknown"),
         "providerObserverEvidence": if observed { "observed" } else { "unknown" },
         "notificationBridge": match bridge { Some(true) => "ready", Some(false) => "unavailable", None => "unknown" },
