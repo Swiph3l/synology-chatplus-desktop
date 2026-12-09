@@ -75,7 +75,8 @@ def click_rail(host, entry):
 def collect(args, profile, name, services, switches=0):
     settings_path = profile / "settings.json"
     prefs = dict(services=services, activeService=services[0]["id"] if services else None,
-                 serviceSchema=1, onboardingCompleted=True, automaticUpdates=False, closeToTray=False, language="en")
+                 serviceSchema=1, onboardingCompleted=True, automaticUpdates=False, closeToTray=False,
+                 minimizeToTray=False, language="en")
     settings_path.write_text(json.dumps({"settings": prefs}), encoding="utf-8")
     state = dict(width=920, height=610, x=30, y=30, prev_x=30, prev_y=30,
                  maximized=False, visible=True, decorated=True, fullscreen=False)
@@ -88,8 +89,12 @@ def collect(args, profile, name, services, switches=0):
     try:
         host = until(lambda: workspace(app.pid, tray), "No test workspace in expected state")
         latency = round((time.monotonic() - start) * 1000)
-        expected = 3 if switches else 2 if name in ("synology", "tray") else 1
+        expected = 1 if name == "media" else 1 + len(services)
         until(lambda: len(controllers(host)) == expected, f"Expected {expected} fixture controllers")
+        minimized = name == "minimized"
+        if minimized:
+            geometry.user32.ShowWindow(host, 6)  # SW_MINIMIZE
+            until(lambda: geometry.user32.IsIconic(host), "Workspace did not minimize")
         time.sleep(2)
         capture_dir = args.output / name
         duration = args.idle_seconds if name == "extended-idle" else 12
@@ -97,7 +102,7 @@ def collect(args, profile, name, services, switches=0):
                    str(ROOT / "scripts/profile-process-tree.ps1"), "-RootProcessId", str(app.pid),
                    "-DurationSeconds", str(duration), "-SampleIntervalSeconds", "2",
                    "-OutputDirectory", str(capture_dir), "-Scenario", "switching" if switches else "tray" if tray else "idle",
-                   "-WindowState", "tray" if tray else "foreground", "-ServiceCount", str(len(services)),
+                   "-WindowState", "tray" if tray else "minimized" if minimized else "foreground", "-ServiceCount", str(len(services)),
                    "-AccountCount", "0", "-SwitchesPerformed", str(switches)]
         sampler = subprocess.Popen(command, stdout=subprocess.DEVNULL)
         switch_ms = []
@@ -129,6 +134,7 @@ def collect(args, profile, name, services, switches=0):
                     complete=len(values), samples=len(raw),
                     medianProcesses=statistics.median(v["processCount"] for v in values),
                     medianPrivateMiB=round(statistics.median(v["privateBytes"] for v in values) / 2**20, 1),
+                    medianWorkingSetMiB=round(statistics.median(v["workingSetBytes"] for v in values) / 2**20, 1),
                     deltaPrivateMiB=round((values[-1]["privateBytes"]-values[0]["privateBytes"])/2**20, 1),
                     medianCpuPercent=round(statistics.median(cpu), 4))
     finally:
@@ -215,7 +221,7 @@ if __name__ == "__main__":
     parser.add_argument("--live-tiktok-only", action="store_true", help="Open the public full site in a new muted test profile and measure playing and hidden video")
     parser.add_argument("--idle-seconds", type=int, default=120, choices=range(12, 14401), metavar="12..14400")
     args = parser.parse_args()
-    if not re.fullmatch(r"io\.github\.swiph3l\.chatplus-desktop\.bench[a-z0-9]+", args.identifier):
+    if not re.fullmatch(r"io\.github\.swiph3l\.chatplus-desktop\.bench[a-z0-9]+(?:-[0-9]+)?", args.identifier):
         parser.error("Use a new benchmark-only identifier")
     if args.identifier.encode("ascii") not in args.binary.read_bytes():
         parser.error("The executable does not contain this benchmark identifier")
@@ -232,7 +238,11 @@ if __name__ == "__main__":
                      url=url + row + "/", enabled=True) for row in ["a", "b"]]
     synology = [dict(id="fixture-nas", provider="synology-chatplus", name="Test NAS", url=url, enabled=True)]
     scenarios = [("empty", [], 0), ("synology", synology, 0), ("switching", fixtures, 12),
-                 ("tray", synology, 0), ("extended-idle", [], 0)]
+                 ("minimized", synology, 0), ("tray", synology, 0), ("extended-idle", [], 0)]
+    for count in (5, 10):
+        accounts = [dict(fixtures[0], id=f"fixture-{n}", name=f"Fixture {n}", url=f"{url}{n}/")
+                    for n in range(count)]
+        scenarios.append((f"profiles-{count}", accounts, 0))
     if args.media:
         scenarios.append(("media", media_services(), 0))
     results = []
