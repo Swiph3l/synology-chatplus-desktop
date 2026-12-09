@@ -132,6 +132,50 @@ fn popup_background(theme: &state::Theme, system: tauri::Theme) -> tauri::window
     crate::shell::themed_background_color(theme, system)
 }
 
+fn title_bar_reachable(
+    position: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    origin: tauri::PhysicalPosition<i32>,
+    area: tauri::PhysicalSize<u32>,
+) -> bool {
+    let left = i64::from(position.x).max(i64::from(origin.x));
+    let right = (i64::from(position.x) + i64::from(size.width))
+        .min(i64::from(origin.x) + i64::from(area.width));
+    position.y >= origin.y
+        && i64::from(position.y) + 24 <= i64::from(origin.y) + i64::from(area.height)
+        && right - left >= i64::from(size.width.min(96))
+}
+
+/// Preserve usable opener coordinates, including monitors left of the primary.
+/// Compositors which own placement may decline to expose or change coordinates.
+fn recover_offscreen_popup(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let position = window.outer_position()?;
+    let size = window.outer_size()?;
+    let monitors = window.available_monitors()?;
+    if monitors.is_empty()
+        || monitors.iter().any(|monitor| {
+            let area = monitor.work_area();
+            title_bar_reachable(position, size, area.position, area.size)
+        })
+    {
+        return Ok(());
+    }
+    let monitor = app
+        .get_window("main")
+        .and_then(|main| main.current_monitor().ok().flatten());
+    if let Some(monitor) = monitor.as_ref().or_else(|| monitors.first()) {
+        let area = monitor.work_area();
+        let center = |start: i32, room: u32, length: u32| {
+            start.saturating_add((room.saturating_sub(length) / 2) as i32)
+        };
+        window.set_position(tauri::PhysicalPosition::new(
+            center(area.position.x, area.size.width, size.width),
+            center(area.position.y, area.size.height, size.height),
+        ))?;
+    }
+    Ok(())
+}
+
 /// Update only app-owned chrome/default canvas, never provider or PDF document CSS.
 pub fn apply_popup_appearance(
     window: &tauri::WebviewWindow,
@@ -270,6 +314,9 @@ fn create(
         if !crate::services::configured(app, service) {
             return Err(std::io::Error::other("The originating service changed.").into());
         }
+        if !center {
+            let _ = recover_offscreen_popup(app, &window);
+        }
         window.show()
     })();
     if let Err(error) = setup {
@@ -286,6 +333,28 @@ fn create(
 mod tests {
     use super::*;
     use crate::providers::{NotificationColor, ProviderId};
+
+    #[test]
+    fn popup_title_bar_must_be_reachable_on_a_real_work_area() {
+        use tauri::{PhysicalPosition as Pos, PhysicalSize as Size};
+        let area = Pos::new(-1920, 40);
+        let screen = Size::new(1920, 1040);
+        let window = Size::new(600, 400);
+        for (x, y, expected) in [
+            (-1800, 50, true),
+            (-2480, 50, false),
+            (-95, 50, false),
+            (-96, 50, true),
+            (-1800, 0, false),
+            (-1800, 1060, false),
+            (i32::MAX, i32::MIN, false),
+        ] {
+            assert_eq!(
+                title_bar_reachable(Pos::new(x, y), window, area, screen),
+                expected
+            );
+        }
+    }
 
     fn service(id: &str) -> ServiceConfig {
         ServiceConfig {
