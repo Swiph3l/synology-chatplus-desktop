@@ -1191,7 +1191,7 @@ mod tests {
         if cfg!(windows) {
             advanced.push(ServiceAction::AllowProviderNotifications);
         }
-        advanced.push(ServiceAction::Notifications);
+        advanced.extend([ServiceAction::ClearNotices, ServiceAction::Notifications]);
         assert_eq!(
             service_actions(&clicked),
             vec![
