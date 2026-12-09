@@ -64,7 +64,9 @@ function showServiceUnread(
     count > 0;
   button.classList.toggle("has-unread", unread);
   button.classList.toggle("has-direct-mentions", unread && combined);
-  const baseTitle = button.dataset.baseTitle!;
+  const baseTitle = button.classList.contains("rail-playing")
+    ? button.dataset.baseTitle + " · " + t("media.playing")
+    : button.dataset.baseTitle!;
   const activity = attention
     ? t("rail.activity.attention")
     : combined
@@ -129,6 +131,7 @@ export async function renderServices() {
   footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
   app.append(footer.element);
   let spotify: ReturnType<typeof mountSpotifyPlayer> | undefined;
+  const playingServices = new Set<string>();
   let reorder: ReturnType<typeof bindRailReorder> | undefined;
   let reorderSaving = false;
   let deferredRender = false;
@@ -369,6 +372,8 @@ export async function renderServices() {
         button.type = "button";
         button.dataset.railKey = service.id;
         button.dataset.service = service.id;
+        if (service.provider === "spotify" && playingServices.has(service.id))
+          button.classList.add("rail-playing");
         button.dataset.bucket = bucket;
         applyNotificationColor(button, service);
         button.setAttribute("aria-haspopup", "menu");
@@ -580,7 +585,23 @@ export async function renderServices() {
       !spotify &&
       settings.services.some((s) => s.enabled && s.provider === "spotify")
     ) {
-      spotify = mountSpotifyPlayer(app, footer.element, footer.report);
+      spotify = mountSpotifyPlayer(
+        app,
+        footer.element,
+        footer.report,
+        (id, playing) => {
+          if (playingServices.has(id) === playing) return;
+          if (playing) playingServices.add(id);
+          else playingServices.delete(id);
+          for (const button of app.querySelectorAll<HTMLButtonElement>(
+            ".rail-services button[data-service]",
+          )) {
+            if (button.dataset.service !== id) continue;
+            button.classList.toggle("rail-playing", playing);
+            showServiceUnread(button, unread.services[id]);
+          }
+        },
+      );
     }
     updateMediaLandings();
     app.querySelector(".workspace-empty:not(.tiktok-landing)")?.remove();

@@ -54,6 +54,7 @@ export function mountSpotifyPlayer(
   app: HTMLElement,
   footer: HTMLElement,
   report: (text: string) => void,
+  setRailPlaying: (id: string, playing: boolean) => void,
 ) {
   let configured: ServiceConfig[] = [];
   let sources: ServiceConfig[] = [];
@@ -68,7 +69,8 @@ export function mountSpotifyPlayer(
   let generation = 0;
   let busy = false;
   let dirty = false;
-  let unlisten: (() => void) | undefined;
+  let listening = false;
+  const railReads = new Map<string, { desktop: boolean; revision: number }>();
   let playback: SpotifyPlayback | undefined;
   let actionPending = false;
   let active: string | null = null;
@@ -384,6 +386,30 @@ export function mountSpotifyPlayer(
   }
 
   let requestedProbe: string | undefined;
+  // The transport-only native read returns cached state. It never starts a
+  // WebView or requests track details from another account.
+  async function refreshRail(id: string) {
+    const account = railReads.get(id);
+    if (!account) return;
+    const request = ++account.revision;
+    const result = await invoke<SpotifyPlayback>("get_spotify_playback", {
+      serviceId: id,
+      detail: "transport",
+      checkMedia: false,
+    }).catch(() => undefined);
+    if (
+      !disposed &&
+      railReads.get(id) === account &&
+      account.revision === request
+    )
+      setRailPlaying(
+        id,
+        result?.serviceId === id &&
+          result.available &&
+          result.state === "playing",
+      );
+  }
+
   async function refresh(check = false) {
     if (!observed || disposed) return;
     if (check) requestedProbe = observed;
@@ -394,10 +420,13 @@ export function mountSpotifyPlayer(
     busy = true;
     const request = generation;
     const serviceId = observed;
+    const account = railReads.get(serviceId);
+    const railRevision = account && ++account.revision;
+    let result: SpotifyPlayback | undefined;
     const checkMedia = requestedProbe === serviceId;
     requestedProbe = undefined;
     try {
-      const result = await invoke<SpotifyPlayback>("get_spotify_playback", {
+      result = await invoke<SpotifyPlayback>("get_spotify_playback", {
         serviceId,
         checkMedia,
         ...(!expanded && { detail: "transport" }),
@@ -408,6 +437,18 @@ export function mountSpotifyPlayer(
       if (request === generation) playback = undefined;
     } finally {
       busy = false;
+      if (
+        !disposed &&
+        account &&
+        railReads.get(serviceId) === account &&
+        railRevision === account.revision
+      )
+        setRailPlaying(
+          serviceId,
+          result?.serviceId === serviceId &&
+            result.available &&
+            result.state === "playing",
+        );
       if (request === generation) draw();
       if (dirty) {
         dirty = false;
@@ -435,22 +476,8 @@ export function mountSpotifyPlayer(
       requestedProbe = undefined;
       observed = target;
       playback = undefined;
-      const request = ++generation;
-      unlisten?.();
-      unlisten = undefined;
-      if (target) {
-        void listen<string>("spotify-playback-changed", ({ payload }) => {
-          if (request === generation && payload === target) void refresh();
-        })
-          .then((stop) => {
-            if (request !== generation) return stop();
-            unlisten = stop;
-            void refresh();
-          })
-          .catch(() => {
-            if (request === generation) void refresh();
-          });
-      }
+      generation++;
+      if (target && listening) void refresh();
     }
     if (!source) expanded = false;
     draw();
@@ -488,6 +515,26 @@ export function mountSpotifyPlayer(
     ]);
     if (key === signature) return;
     signature = key;
+    const added = [];
+    for (const [id, account] of railReads) {
+      if (
+        !configured.some(
+          (s) => s.id === id && !!s.controlSpotifyApp === account.desktop,
+        )
+      ) {
+        railReads.delete(id);
+        setRailPlaying(id, false);
+      }
+    }
+    for (const source of configured) {
+      if (!railReads.has(source.id)) {
+        railReads.set(source.id, {
+          desktop: !!source.controlSpotifyApp,
+          revision: 0,
+        });
+        added.push(source.id);
+      }
+    }
     const primary = configured.find((s) => s.id === activeId);
     if (primary?.id !== signInService) {
       signInService = primary?.id;
@@ -544,7 +591,27 @@ export function mountSpotifyPlayer(
         sources.find((s) => !s.controlSpotifyApp) ||
         sources[0],
     );
+    if (listening)
+      for (const id of added) {
+        if (id !== observed) void refreshRail(id);
+      }
   }
+  const playerEvents = listen<string>(
+    "spotify-playback-changed",
+    ({ payload }) => {
+      if (disposed || !railReads.has(payload)) return;
+      if (observed === payload) void refresh();
+      else void refreshRail(payload);
+    },
+  ).catch(() => undefined);
+  void playerEvents.then(() => {
+    listening = true;
+    if (disposed) return;
+    for (const id of railReads.keys()) {
+      if (id === observed) void refresh();
+      else void refreshRail(id);
+    }
+  });
   const signInEvents = listen<[string, string]>(
     "spotify-sign-in",
     ({ payload: [id, notice] }) => {
@@ -573,7 +640,7 @@ export function mountSpotifyPlayer(
     resetTrack();
     void previewMenu.then((stop) => stop?.());
     void signInEvents.then((stop) => stop?.());
-    unlisten?.();
+    void playerEvents.then((stop) => stop?.());
   });
   return { update };
 }

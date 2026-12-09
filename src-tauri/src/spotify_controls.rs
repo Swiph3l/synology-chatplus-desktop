@@ -131,7 +131,9 @@ struct TransportTarget {
 
 impl TransportTarget {
     fn from_playback(playback: &SpotifyPlayback) -> Option<Self> {
-        if !playback.available || playback.actions.is_empty() {
+        if !playback.available
+            || (playback.actions.is_empty() && playback.state != PlaybackState::Playing)
+        {
             return None;
         }
         Some(Self {

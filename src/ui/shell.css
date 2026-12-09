@@ -281,6 +281,17 @@ body.services-page {
   touch-action: none;
   user-select: none;
 }
+.rail-services .rail-playing::after {
+  content: "♪";
+  position: absolute;
+  inset-inline-start: 2px;
+  bottom: 1px;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--text);
+  background: var(--sidebar);
+  pointer-events: none;
+}
 .rail-services img {
   -webkit-user-drag: none;
   pointer-events: none;

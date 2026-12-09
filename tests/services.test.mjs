@@ -1561,7 +1561,8 @@ test("the Spotify preview form routes pasted and current tracks to the selected 
         c.command === "open_spotify_web_player" ||
         c.command === "open_spotify_app" ||
         (c.command === "get_spotify_playback" &&
-          c.args.serviceId === "second-music"),
+          c.args.serviceId === "second-music" &&
+          c.args.detail !== "transport"),
     ),
   );
 });
@@ -1620,7 +1621,7 @@ test("Spotify sign-in guidance follows the active account document and remains v
     !f.calls.some(
       (c) =>
         c.command.startsWith("open_spotify") ||
-        c.command === "get_spotify_playback",
+        (c.command === "get_spotify_playback" && c.args.detail !== "transport"),
     ),
   );
 });
@@ -1700,11 +1701,11 @@ test("the collapsed Spotify footer controls the embedded session from another ch
     f.calls.filter((c) => c.command === "get_spotify_playback");
   assert.deepEqual(
     reads().map((c) => c.args.serviceId),
-    ["music"],
+    ["desktop", "music"],
   );
   notify("desktop");
   await f.flush();
-  assert.equal(reads().length, 1);
+  assert.equal(reads().length, 3);
   state = {
     serviceId: "music",
     sessionId: "web/fixture",
@@ -1776,6 +1777,60 @@ test("the collapsed Spotify footer controls the embedded session from another ch
   render([{ ...music, showMiniPlayer: false }]);
   await f.flush();
   assert.equal(f.document.querySelector(".spotify-quick-control"), null);
+});
+
+test("playing markers follow both Spotify accounts across selection, rail replacement and stale replies", async () => {
+  const pending = new Map();
+  const f = await contextFixture((command, args) => {
+    if (command !== "get_spotify_playback") return;
+    assert.equal(args.detail, "transport");
+    return new Promise((resolve) => pending.set(args.serviceId, resolve));
+  });
+  const first = {
+    id: "music-a",
+    provider: "spotify",
+    name: "A",
+    enabled: true,
+  };
+  const other = { ...first, id: "music-b", name: "B", showMiniPlayer: false };
+  const render = (accounts, activeService) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [...f.settings.services, ...accounts],
+        activeService,
+      },
+    });
+  const row = (id) =>
+    f.document.querySelector(`.rail-services [data-service="${id}"]`);
+  const reply = (id, state) =>
+    pending.get(id)({ serviceId: id, available: true, state, actions: [] });
+  const notify = (id) =>
+    f.events.get("spotify-playback-changed")({ payload: id });
+  render([first, other], "first");
+  await f.flush();
+  reply(first.id, "paused");
+  reply(other.id, "playing");
+  await f.flush();
+  assert.equal(row(first.id).classList.contains("rail-playing"), false);
+  assert.match(row(other.id).getAttribute("aria-label"), /Playing/);
+  render([first, { ...other, name: "B renamed" }], first.id);
+  assert.equal(row(other.id).classList.contains("rail-playing"), true);
+  assert.match(row(other.id).title, /B renamed.*Playing/);
+  notify(first.id);
+  notify(other.id);
+  const stale = pending.get(other.id);
+  reply(first.id, "playing");
+  render([first], first.id);
+  render([first, other], "first");
+  await f.flush();
+  reply(other.id, "paused");
+  stale({ serviceId: other.id, available: true, state: "playing" });
+  await f.flush();
+  assert.equal(row(other.id).classList.contains("rail-playing"), false);
+  assert.equal(row(first.id).classList.contains("rail-playing"), true);
+  render([], "first");
+  assert.equal(f.document.querySelector(".rail-playing"), null);
 });
 
 test("Mini Player volume targets the measured Web Player session and disappears without a local media source", async () => {
