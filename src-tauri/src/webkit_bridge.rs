@@ -437,6 +437,7 @@ async fn run(
                     session: incoming.session.clone(),
                     id: incoming.id,
                 };
+                #[cfg(not(windows))]
                 if let Some(id) = center_id.filter(|_| document_current) {
                     crate::notification_center::remember_click(app, service, id, bridge, &target);
                 }
