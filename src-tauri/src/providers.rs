@@ -120,6 +120,10 @@ impl ProviderId {
                 mode: IntegrationMode::Webview,
                 attachment_download: if cfg!(windows) {
                     "webview2-session-save-dialog"
+                } else if cfg!(target_os = "linux") {
+                    "webkitgtk-session-save-dialog-requires-2.40"
+                } else if cfg!(target_os = "macos") {
+                    "wkdownload-session-save-sheet-native-acceptance-pending"
                 } else {
                     "engine-dependent-unverified"
                 },
