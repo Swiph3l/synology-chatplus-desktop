@@ -15,6 +15,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { connectPage } from "./helpers/webview2-test-page.mjs";
 
 const trackId = "11dFghVXANMlKmJXsNCbNl";
+const measureTree = process.env.CHATPLUS_SPOTIFY_MEASURE_TREE === "1";
 const sharedTrack = `https://open.spotify.com/track/${trackId}`;
 const evidence = path.resolve(process.argv[2] || "");
 assert(
@@ -356,6 +357,53 @@ async function exercise(policy, index) {
       "No Spotify-scoped Windows audio after Play",
       10000,
     );
+    if (measureTree) {
+      await meter.ask("stage", { name: "process-tree" });
+      const sampler = spawn(
+        "powershell",
+        [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "scripts/profile-process-tree.ps1",
+          "-RootProcessId",
+          String(child.pid),
+          "-OutputDirectory",
+          path.join(evidence, "spotify-preview"),
+          "-DurationSeconds",
+          "12",
+          "-SampleIntervalSeconds",
+          "2",
+          "-Scenario",
+          "multi-service",
+          "-WindowState",
+          "foreground",
+          "-ServiceCount",
+          String(services.length),
+          "-AccountCount",
+          "0",
+          "-PerformanceProfile",
+          policy,
+        ],
+        { windowsHide: true, stdio: "ignore" },
+      );
+      assert.equal(
+        await new Promise((resolve, reject) => {
+          sampler.once("error", reject);
+          sampler.once("exit", resolve);
+        }),
+        0,
+        "Process sampler failed",
+      );
+      record.measuredOutput = await meter.ask("read", { name: "process-tree" });
+      assert(
+        record.measuredOutput.samples >= 3 &&
+          record.measuredOutput.audible === record.measuredOutput.samples,
+        "Preview output did not persist for the process-tree capture",
+      );
+      return;
+    }
     await stage("foreground");
     await transport("Pause");
     await delay(550);
@@ -483,15 +531,13 @@ try {
   );
   await fs.mkdir(profile);
   ownProfile = true;
-  for (const [i, policy] of [
-    "performance",
-    "balanced",
-    "eco",
-    "custom",
-  ].entries()) {
+  const profiles = measureTree
+    ? ["balanced"]
+    : ["performance", "balanced", "eco", "custom"];
+  for (const [i, policy] of profiles.entries()) {
     await exercise(policy, i);
     console.log(
-      `${policy}: real preview, foreground, background, minimize and tray completed`,
+      `${policy}: ${measureTree ? "preview process-tree sample" : "foreground, background, minimize and tray"} completed`,
     );
   }
 } catch (error) {
