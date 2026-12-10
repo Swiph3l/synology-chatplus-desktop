@@ -101,7 +101,14 @@ fn main() {
     let builder = builder.on_permission_request(|_, _| tauri::webview::PermissionResponse::Default);
     let app = builder
         .plugin(tauri_plugin_store::Builder::default().build())
-        .plugin(tauri_plugin_opener::init())
+        // The plugin's global click handler cancels _blank before the browser
+        // can dispatch NewWindowRequested, then calls IPC forbidden to provider
+        // pages. Rust callers retain their explicit, authorized opener actions.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_autostart::Builder::new()

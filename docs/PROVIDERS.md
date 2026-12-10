@@ -107,8 +107,8 @@ external-browser preference and an explicit destination confirmation. External
 identity-provider cookie handoff is not implemented, which limits some SSO flows.
 
 Related popups share the originating profile and remain subject to navigation
-guards. Downloads use that profile's authenticated WebView2 pipeline; Chat+
-does not export cookies or auto-execute attachments. See
+guards. Downloads use the originating engine and account profile.
+The desktop prompts for the destination and leaves completed files closed. See
 [Links and downloads](LINKS_AND_DOWNLOADS.md).
 
 ## Adapter contracts

@@ -245,6 +245,29 @@ test("a trusted same-view Discord attachment uses a related request and restores
   assert.equal(f.anchor.getAttribute("target"), null);
 });
 
+test("issue 82 routes a Discord download control into its account window while preserving Discord's safety handler", async () => {
+  const f = fixture({ provider: "discord", origin: "https://discord.com" });
+  const href =
+    "https://cdn.discordapp.com/attachments/11/22/diagram.png?ex=test&hm=a%2Fb";
+  f.anchor.setAttribute("href", href);
+  f.anchor.removeAttribute("target");
+  f.anchor.setAttribute("download", "diagram.png");
+  const icon = f.document.createElement("span");
+  f.anchor.append(icon);
+  let targetSeenByProvider;
+  f.anchor.addEventListener("click", (event) => {
+    targetSeenByProvider = f.anchor.getAttribute("target");
+    event.preventDefault();
+  });
+  f.click({}, icon);
+  assert.equal(targetSeenByProvider, "_blank");
+  assert.equal(f.anchor.getAttribute("href"), href);
+  assert.equal(f.anchor.getAttribute("download"), "diagram.png");
+  assert.deepEqual(f.messages, []);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(f.anchor.getAttribute("target"), null);
+});
+
 test("Spotify Facebook sign-in anchors stay in the profile and unrelated Facebook links require confirmation", () => {
   const f = fixture({
     provider: "spotify",

@@ -598,6 +598,109 @@ def test_embedded_frames(binary, profile):
             media.shutdown()
 
 
+def test_attachment_download(binary, profile):
+    content = b"Chat+ synthetic attachment\x00\xff"
+    hits = []
+    ready = threading.Event()
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Set-Cookie", "fixture=sample; Path=/; HttpOnly; SameSite=Strict")
+                self.end_headers()
+                self.wfile.write(b'<style>body{margin:0}a{display:block;width:300px;height:60px}</style>'
+                                 b'<a download href="/redirect">Save test download</a>'
+                                 b'<a target="_blank" href="/child">Cancel related download</a>'
+                                 b'<script>requestAnimationFrame(()=>fetch("/ready"))</script>')
+            elif self.path == "/ready":
+                ready.set()
+                self.send_response(204)
+                self.end_headers()
+            elif self.path == "/redirect":
+                self.send_response(302)
+                self.send_header("Location", "/main")
+                self.end_headers()
+            elif self.path in ("/main", "/child") and self.headers.get("Cookie") == "fixture=sample":
+                hits.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", 'attachment; filename="chatplus-fixture.bin"')
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+            else:
+                if self.path in ("/main", "/child"):
+                    hits.append(self.path + "-without-fixture-cookie")
+                self.send_error(404)
+
+        def log_message(self, *_):
+            pass
+
+    def exercise(host):
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(host, ctypes.byref(pid))
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "chosen-file.bin"
+            assert ready.wait(10)
+            service = next(c for c in windows(host) if class_name(c) == "WRY_WEBVIEW" and bounds(c, host)[0] > 0)
+            widget = next(c for c in windows(service) if class_name(c) == "Chrome_RenderWidgetHostHWND")
+            dpi = user32.GetDpiForWindow(host)
+            for label, accept in [("Cancel related download", False), ("Save test download", True)]:
+                point = (round((20 if accept else 80) * dpi / 96) << 16) | round(24 * dpi / 96)
+                for message, flags in [(0x0200, 0), (0x0201, 1), (0x0202, 0)]:
+                    assert user32.PostMessageW(widget, message, flags, point)
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
+                    dialog = None
+                    for handle in windows():
+                        owner = wintypes.DWORD()
+                        title = ctypes.create_unicode_buffer(100)
+                        user32.GetWindowThreadProcessId(handle, ctypes.byref(owner))
+                        if owner.value == pid.value and class_name(handle) == "#32770":
+                            user32.GetWindowTextW(handle, title, len(title))
+                            if title.value == "Save attachment as" and presented(handle):
+                                dialog = handle
+                                break
+                    if dialog:
+                        break
+                    time.sleep(0.05)
+                assert dialog, f"No native Save As after {label}; completed fixture requests {hits}"
+                if accept:
+                    edit = next(child for child in windows(dialog) if class_name(child) == "Edit"
+                                and user32.GetDlgCtrlID(child) == 1001)
+                    checked = ctypes.create_unicode_buffer(1024)
+                    # Replace the selection as an edit operation. WM_SETTEXT can
+                    # update the child text without updating IFileSaveDialog's model.
+                    user32.SendMessageW(edit, 0x00b1, 0, -1)
+                    user32.SendMessageW(edit, 0x00c2, 1, ctypes.c_wchar_p(str(path)))
+                    user32.SendMessageW(edit, 0x000d, len(checked), ctypes.byref(checked))
+                    assert checked.value == str(path)
+                # IDOK or IDCANCEL are sent only to this fixture process's Save As dialog.
+                button = user32.GetDlgItem(dialog, 1 if accept else 2)
+                assert button and user32.PostMessageW(button, 0x00f5, 0, 0)
+                while user32.IsWindow(dialog) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                assert not user32.IsWindow(dialog), "Save As did not finish"
+                if accept:
+                    while (not path.exists() or path.stat().st_size != len(content)) and time.monotonic() < deadline:
+                        time.sleep(0.05)
+                    assert path.read_bytes() == content
+            assert hits == ["/child", "/main"], "Both requests must retain the synthetic account cookie"
+            assert list(Path(work).iterdir()) == [path]
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            service = dict(id="download-test", name="Download", provider="mattermost", enabled=True,
+                           url=f"http://127.0.0.1:{server.server_port}/")
+            test_geometry(binary, profile, False, services=[service], exercise=exercise)
+            print("WebView2 saved exact fixture bytes after redirect and cancelled a related-window transfer.")
+        finally:
+            server.shutdown()
+
+
 def test_related_popup(binary, profile):
     """A trusted top-document form keeps its POST and its isolated profile."""
     completed = threading.Event()
@@ -667,7 +770,9 @@ if __name__ == "__main__":
         subprocess.run(["node", "scripts/tauri.mjs", "build", "--debug", "--no-bundle",
                         "--config", str(config)], cwd=root, check=True)
         target = root / os.environ.get("CARGO_TARGET_DIR", "src-tauri/target")
-        binary = target / "debug/chatplus-desktop.exe"
+        binary = Path(work) / "chatplus-geometry.exe"
+        shutil.copy2(target / "debug/chatplus-desktop.exe", binary)
+        assert identifier.encode("ascii") in binary.read_bytes(), "Expected an isolated fixture binary"
         profile.mkdir()
         try:
             for maximized in (True, False):
@@ -681,6 +786,7 @@ if __name__ == "__main__":
             test_profile_isolation(binary, profile)
             test_embedded_frames(binary, profile)
             test_related_popup(binary, profile)
+            test_attachment_download(binary, profile)
             test_restored_media(binary, profile, Path(os.environ["LOCALAPPDATA"]) / identifier)
             test_geometry(binary, profile, False, services=[
                 dict(id="fixture", provider="synology-chatplus", name="Fixture",

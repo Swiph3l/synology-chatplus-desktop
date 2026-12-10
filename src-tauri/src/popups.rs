@@ -265,6 +265,10 @@ fn create(
     // actual opener supplies the related environment/configuration on each OS.
     .window_features(features)
     .on_navigation(move |target| nav_frames.navigate(&nav_app, &configured, target, &nav_label));
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.on_download(crate::downloads::deny_implicit);
+    }
     #[cfg(not(windows))]
     {
         builder = builder.on_new_window(move |target, features| {
@@ -307,7 +311,7 @@ fn create(
         frames.attach(app, window.as_ref(), service, window.label())?;
         crate::external_links::attach(app, window.as_ref(), service)?;
         crate::authentication_diagnostics::attach(app, window.as_ref(), service);
-        crate::downloads::attach(app, window.as_ref(), &service.id)?;
+        crate::downloads::attach(app, window.as_ref(), service)?;
         // A settings worker may have invalidated this owner while build() ran.
         // Ownership was reserved before build(), so reconciliation sees pending
         // windows as well; stale pending windows are destroyed at this check.

@@ -72,7 +72,9 @@ fn content_rules(service: &ServiceConfig, popup: bool) -> Option<String> {
     }
     if popup && service.provider == ProviderId::Discord {
         for host in ["cdn[.]discordapp[.]com", "media[.]discordapp[.]net"] {
-            allow(format!("^https://{host}/attachments/[^/]+/[^/]+/[^/?#]+"));
+            allow(format!(
+                "^https://{host}/attachments/[^/?#]+/[^/?#]+/[^/?#]+([?#].*)?$"
+            ));
         }
     }
     rules.push(json!({"trigger":{"url-filter":".*", "resource-type":["popup"], "load-context":["child-frame"]},
@@ -148,6 +150,8 @@ impl FramePolicy {
             .transpose()
             .map_err(|_| invalid())?;
         let installed = self.installed.clone();
+        let handle = app.clone();
+        let ticket = crate::services::session_ticket(app, service);
         let service = service.clone();
         view.with_webview(move |platform| {
             let gtk = platform.inner();
@@ -159,15 +163,42 @@ impl FramePolicy {
                     decision.ignore();
                     return true;
                 };
-                if response.is_main_frame_main_resource()
-                    && !response
-                        .response()
-                        .and_then(|r| r.uri())
-                        .and_then(|u| Url::parse(&u).ok())
-                        .is_some_and(|url| super::super::main_document(&service, &url, popup))
-                {
-                    decision.ignore();
-                    return true;
+                if response.is_main_frame_main_resource() {
+                    let Some(resource) = response.response() else {
+                        decision.ignore();
+                        return true;
+                    };
+                    let target = resource.uri().and_then(|u| Url::parse(&u).ok());
+                    if !target
+                        .as_ref()
+                        .is_some_and(|url| super::super::main_document(&service, url, popup))
+                    {
+                        decision.ignore();
+                        return true;
+                    }
+                    if resource.status_code() >= 400
+                        && ticket
+                            .as_ref()
+                            .is_some_and(|ticket| ticket.current(&handle))
+                        && target.as_ref().is_some_and(|url| {
+                            url.scheme() == "https"
+                                && crate::downloads::attachment_popup(&service, url)
+                        })
+                    {
+                        crate::downloads::event(&handle, &service.id, "failed", None);
+                    }
+                    let attachment = resource
+                        .http_headers()
+                        .and_then(|headers| headers.content_disposition())
+                        .is_some_and(|(disposition, _)| {
+                            disposition.eq_ignore_ascii_case("attachment")
+                        });
+                    if resource.status_code() < 400
+                        && (attachment || !response.is_mime_type_supported())
+                    {
+                        decision.download();
+                        return true;
+                    }
                 }
                 false
             });

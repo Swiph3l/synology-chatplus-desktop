@@ -1,19 +1,33 @@
-//! Attachment transfers stay in WebView2, including provider cookies and Windows download protection.
+//! Attachment transfers stay in the originating WebView and account.
 use crate::providers::{ProviderId, ServiceConfig};
 use tauri::{AppHandle, Webview};
 
-#[cfg(windows)]
-use std::sync::{Mutex, OnceLock};
-#[cfg(any(windows, test))]
-use std::{
-    collections::{HashSet, VecDeque},
-    path::{Path, PathBuf},
-};
+// WRY accepts an implicit local path by default. Local views have no download
+// privilege. Provider views replace this fallback for each owned GTK transfer.
+#[cfg(target_os = "linux")]
+pub(crate) fn deny_implicit(_: Webview, _: tauri::webview::DownloadEvent<'_>) -> bool {
+    false
+}
 
+#[cfg(target_os = "macos")]
+#[path = "downloads_macos.rs"]
+pub(crate) mod macos;
+
+#[cfg(any(windows, target_os = "linux"))]
+use std::sync::{Mutex, OnceLock};
+#[cfg(target_os = "linux")]
+#[path = "downloads_linux.rs"]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::attach;
 #[cfg(any(windows, test))]
+use std::collections::VecDeque;
+use std::path::Path;
+#[cfg(any(windows, target_os = "linux", test))]
+use std::{collections::HashSet, path::PathBuf};
+
 const MAX_FILENAME_UNITS: usize = 224;
 
-#[cfg(any(windows, test))]
 fn decode_filename(value: &str) -> String {
     let mut decoded = Vec::with_capacity(value.len());
     let mut bytes = value.bytes().peekable();
@@ -35,7 +49,6 @@ fn decode_filename(value: &str) -> String {
     String::from_utf8(decoded).unwrap_or_else(|_| value.into())
 }
 
-#[cfg(any(windows, test))]
 fn truncate_units(value: &str, limit: usize) -> String {
     let mut used = 0;
     value
@@ -47,7 +60,6 @@ fn truncate_units(value: &str, limit: usize) -> String {
         .collect()
 }
 
-#[cfg(any(windows, test))]
 fn filename_parts(value: &str) -> (&str, &str) {
     match value.rsplit_once('.') {
         Some((stem, extension)) if !stem.is_empty() && !extension.is_empty() => {
@@ -57,7 +69,6 @@ fn filename_parts(value: &str) -> (&str, &str) {
     }
 }
 
-#[cfg(any(windows, test))]
 fn safe_filename(value: &str) -> Result<String, &'static str> {
     let decoded = decode_filename(value);
     let cleaned: String = decoded
@@ -112,16 +123,16 @@ fn safe_filename(value: &str) -> Result<String, &'static str> {
     ))
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[derive(Default)]
 struct Names(HashSet<String>);
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn path_key(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 impl Names {
     fn reserve_selected(&mut self, destination: &Path) -> Result<PathBuf, &'static str> {
         if !destination.is_absolute() || destination.file_name().is_none() {
@@ -134,21 +145,36 @@ impl Names {
         }
         Ok(destination.to_owned())
     }
+    #[cfg(any(windows, test))]
     fn reserve(
         &mut self,
         destination: &Path,
-        mut exists: impl FnMut(&Path) -> std::io::Result<bool>,
+        exists: impl FnMut(&Path) -> std::io::Result<bool>,
     ) -> Result<PathBuf, &'static str> {
         let parent = destination
             .parent()
             .filter(|parent| parent.is_absolute())
             .ok_or("destination-unavailable")?;
-        let name = safe_filename(
+        self.reserve_in(
+            parent,
             destination
                 .file_name()
                 .and_then(|name| name.to_str())
                 .ok_or("filename-unavailable")?,
-        )?;
+            exists,
+        )
+    }
+
+    fn reserve_in(
+        &mut self,
+        parent: &Path,
+        suggested: &str,
+        mut exists: impl FnMut(&Path) -> std::io::Result<bool>,
+    ) -> Result<PathBuf, &'static str> {
+        if !parent.is_absolute() {
+            return Err("destination-unavailable");
+        }
+        let name = safe_filename(suggested)?;
         let (stem, extension) = filename_parts(&name);
         for number in 0..10_000 {
             let filename = if number == 0 {
@@ -172,15 +198,15 @@ impl Names {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn names() -> &'static Mutex<Names> {
     static NAMES: OnceLock<Mutex<Names>> = OnceLock::new();
     NAMES.get_or_init(Default::default)
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 struct Reservation(PathBuf);
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl Drop for Reservation {
     fn drop(&mut self) {
         names()
@@ -216,6 +242,7 @@ pub fn attachment_popup(service: &ServiceConfig, target: &url::Url) -> bool {
                 && parts.next().is_some_and(|id| !id.is_empty())
                 && parts.next().is_some_and(|id| !id.is_empty())
                 && parts.next().is_some_and(|name| !name.is_empty())
+                && parts.next().is_none()
         })
 }
 
@@ -230,10 +257,7 @@ fn attachment_popup_script(service: &ServiceConfig, target: &url::Url) -> Option
 }
 
 fn popup_failed(app: &AppHandle, service_id: &str) {
-    #[cfg(windows)]
     event(app, service_id, "failed", None);
-    #[cfg(not(windows))]
-    let _ = (app, service_id);
 }
 
 /// Re-route a recognized attachment navigation through its originating public
@@ -304,8 +328,7 @@ pub fn open_attachment_popup(
     Ok(())
 }
 
-#[cfg(windows)]
-fn event(app: &AppHandle, service: &str, state: &'static str, path: Option<&Path>) {
+pub(crate) fn event(app: &AppHandle, service: &str, state: &'static str, path: Option<&Path>) {
     use tauri::Emitter;
     // Only the user-selected local path enters the ephemeral shell UI. Signed
     // provider URLs, cookies and message content never enter events or logs.
@@ -366,6 +389,7 @@ struct PendingDownload {
     deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
     service: String,
     session: ServiceConfig,
+    ticket: crate::services::LoadTicket,
     owner: isize,
     selected: std::cell::RefCell<Option<PathBuf>>,
 }
@@ -380,7 +404,7 @@ impl Drop for PendingDownload {
 #[cfg(windows)]
 thread_local! {
     // COM references never cross their originating WebView UI apartment.
-    static DIALOGS: std::cell::RefCell<DialogQueue<PendingDownload>> = std::cell::RefCell::new(DialogQueue::default());
+    static DIALOGS: std::cell::RefCell<DialogQueue<Box<PendingDownload>>> = std::cell::RefCell::new(DialogQueue::default());
 }
 
 #[cfg(windows)]
@@ -472,9 +496,8 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, StateChangedEventHandler};
     use windows::core::{HSTRING, PWSTR};
     unsafe {
-        if !crate::services::configured(app, &pending.session) {
+        if !pending.ticket.current(app) || !crate::services::configured(app, &pending.session) {
             pending.args.SetCancel(true)?;
-            event(app, &pending.service, "cancelled", None);
             return Ok(());
         }
         let mut suggested = PWSTR::null();
@@ -492,9 +515,8 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
             return Ok(());
         };
         *pending.selected.borrow_mut() = Some(selected.clone());
-        if !crate::services::configured(app, &pending.session) {
+        if !pending.ticket.current(app) || !crate::services::configured(app, &pending.session) {
             pending.args.SetCancel(true)?;
-            event(app, &pending.service, "cancelled", Some(&selected));
             return Ok(());
         }
         let reservation = if path_key(&selected) == path_key(&proposed.0) {
@@ -514,6 +536,7 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
             .SetResultFilePath(&HSTRING::from(destination.as_os_str()))?;
         let operation = pending.args.DownloadOperation()?;
         let state_app = app.clone();
+        let state_ticket = pending.ticket.clone();
         let state_service = pending.service.clone();
         let state_path = destination.clone();
         let transfer = crate::services::protect_transfer(app, &pending.session);
@@ -525,15 +548,14 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
                 };
                 let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
                 let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-                if operation.State(&mut state).is_err() {
-                    event(&state_app, &state_service, "failed", Some(&state_path));
-                    return Ok(());
-                }
-                if state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
-                    if operation.InterruptReason(&mut reason).is_err() {
+                if operation.State(&mut state).is_err()
+                    || (state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
+                        && operation.InterruptReason(&mut reason).is_err())
+                {
+                    if state_ticket.current(&state_app) {
                         event(&state_app, &state_service, "failed", Some(&state_path));
-                        return Ok(());
                     }
+                    return Ok(());
                 }
                 let state = download_state(state, reason);
                 let mut can_resume = Default::default();
@@ -543,7 +565,9 @@ fn prepare_download(app: &AppHandle, pending: &PendingDownload) -> windows::core
                 if reservation_finished(state, resumable) {
                     reservation.borrow_mut().take();
                 }
-                event(&state_app, &state_service, state, Some(&state_path));
+                if state_ticket.current(&state_app) {
+                    event(&state_app, &state_service, state, Some(&state_path));
+                }
                 Ok(())
             })),
             &mut 0,
@@ -581,26 +605,90 @@ fn reservation_finished(state: &str, resumable: bool) -> bool {
 }
 
 #[cfg(windows)]
-pub fn attach(app: &AppHandle, view: &Webview, service_id: &str) -> tauri::Result<()> {
+fn observe_attachment_response(
+    app: &AppHandle,
+    session: &ServiceConfig,
+    ticket: crate::services::LoadTicket,
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_4,
+) -> windows::core::Result<()> {
+    use std::{cell::Cell, rc::Rc};
+    use webview2_com::{
+        CoTaskMemPWSTR,
+        Microsoft::Web::WebView2::Win32::ICoreWebView2NavigationCompletedEventArgs2,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    };
+    use windows::core::{Interface, PWSTR};
+    // An expired signed link often returns an HTML error page, so there is no
+    // DownloadStarting event. Keep only the matching navigation ID in memory.
+    let active = Rc::new(Cell::new(None));
+    let started = active.clone();
+    let owner = session.clone();
+    let app = app.clone();
+    let service = session.clone();
+    unsafe {
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut uri = PWSTR::null();
+                    let mut id = 0;
+                    args.Uri(&mut uri)?;
+                    let attachment = url::Url::parse(&CoTaskMemPWSTR::from(uri).to_string())
+                        .is_ok_and(|url| url.scheme() == "https" && attachment_popup(&owner, &url));
+                    args.NavigationId(&mut id)?;
+                    started.set(attachment.then_some(id));
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut id = 0;
+                    args.NavigationId(&mut id)?;
+                    if active.get() == Some(id) {
+                        active.set(None);
+                        let mut status = 0;
+                        if args
+                            .cast::<ICoreWebView2NavigationCompletedEventArgs2>()
+                            .and_then(|a| a.HttpStatusCode(&mut status))
+                            .is_ok()
+                            && status >= 400
+                            && ticket.current(&app)
+                            && crate::services::configured(&app, &service)
+                        {
+                            event(&app, &service.id, "failed", None);
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )
+    }
+}
+
+#[cfg(windows)]
+pub fn attach(app: &AppHandle, view: &Webview, service: &ServiceConfig) -> tauri::Result<()> {
     use webview2_com::{DownloadStartingEventHandler, Microsoft::Web::WebView2::Win32::*};
     use windows::core::Interface;
     let owner = view.window().hwnd()?.0 as isize;
-    let Some(session) = crate::state::current(app)
-        .services
-        .into_iter()
-        .find(|service| service.id == service_id && service.enabled)
-    else {
-        event(app, service_id, "unavailable", None);
-        return Ok(());
-    };
+    let ticket = crate::services::session_ticket(app, service)
+        .ok_or_else(|| std::io::Error::other("Attachment session changed."))?;
+    let session = service.clone();
     let app = app.clone();
-    let service = service_id.to_owned();
+    let service = service.id.clone();
+    let discord_popup =
+        crate::popups::is_popup_label(view.label()) && session.provider == ProviderId::Discord;
     view.with_webview(move |view| unsafe {
         let result = (|| -> windows::core::Result<()> {
             let core = view
                 .controller()
                 .CoreWebView2()?
                 .cast::<ICoreWebView2_4>()?;
+            if discord_popup {
+                observe_attachment_response(&app, &session, ticket.clone(), &core)?;
+            }
             let handler_app = app.clone();
             let handler_service = service.clone();
             core.add_DownloadStarting(
@@ -613,14 +701,15 @@ pub fn attach(app: &AppHandle, view: &Webview, service_id: &str) -> tauri::Resul
                         event(&handler_app, &handler_service, "failed", None);
                         return Ok(());
                     };
-                    let pending = PendingDownload {
+                    let pending = Box::new(PendingDownload {
                         args: args.clone(),
                         deferral,
                         service: handler_service.clone(),
                         session: session.clone(),
+                        ticket: ticket.clone(),
                         owner,
                         selected: Default::default(),
-                    };
+                    });
                     match DIALOGS.with(|queue| queue.borrow_mut().push(pending)) {
                         Ok(true) => schedule_dialog(&handler_app),
                         Ok(false) => {}
@@ -641,8 +730,8 @@ pub fn attach(app: &AppHandle, view: &Webview, service_id: &str) -> tauri::Resul
     })
 }
 
-#[cfg(not(windows))]
-pub fn attach(_: &AppHandle, _: &Webview, _: &str) -> tauri::Result<()> {
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn attach(_: &AppHandle, _: &Webview, _: &ServiceConfig) -> tauri::Result<()> {
     Ok(())
 }
 
@@ -885,6 +974,7 @@ mod tests {
             "https://user:password@cdn.discordapp.com/attachments/1/2/a.pdf",
             "https://cdn.discordapp.com/assets/a.js",
             "https://cdn.discordapp.com/attachments/1/2/",
+            "https://cdn.discordapp.com/attachments/1/2/name/extra",
             "blob:https://other.example.com/id",
             "blob:https://user:secret@chat.example.com/id",
             "blob:null/id",

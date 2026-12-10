@@ -15,7 +15,6 @@ function externalTarget(
   policy: ExternalLinkPolicy,
 ): string | null {
   if (
-    anchor.hasAttribute("download") ||
     anchor.isContentEditable ||
     anchor.getAttribute("aria-disabled") === "true" ||
     anchor.closest("[inert]")
@@ -48,6 +47,32 @@ function externalTarget(
   )
     return null;
   if (
+    policy.provider === "discord" &&
+    document.location.origin === policy.origin &&
+    target.protocol === "https:" &&
+    !target.port &&
+    ["cdn.discordapp.com", "media.discordapp.net"].includes(target.hostname) &&
+    /^\/attachments\/[^/]+\/[^/]+\/[^/]+$/.test(target.pathname)
+  ) {
+    // Chromium can treat a cross-origin download attribute as navigation.
+    // Keep that request in a related account window even for an <a download>.
+    // The provider retains its click handlers, including file safety prompts.
+    if (
+      !frameName ||
+      ["_self", "_top", "_parent"].includes(frameName.toLowerCase())
+    ) {
+      const previous = anchor.getAttribute("target");
+      anchor.setAttribute("target", "_blank");
+      setTimeout(() => {
+        if (anchor.getAttribute("target") !== "_blank") return;
+        if (previous === null) anchor.removeAttribute("target");
+        else anchor.setAttribute("target", previous);
+      }, 0);
+    }
+    return null;
+  }
+  if (
+    anchor.hasAttribute("download") ||
     target.origin === policy.origin ||
     policy.authenticationOrigins.includes(target.origin) ||
     policy.authenticationDocuments.includes(target.origin + target.pathname)
@@ -74,30 +99,6 @@ function externalTarget(
     anchor.matches(".gif-picker__items a.giphy-gif")
   )
     return null;
-  if (
-    policy.provider === "discord" &&
-    target.protocol === "https:" &&
-    !target.port &&
-    ["cdn.discordapp.com", "media.discordapp.net"].includes(target.hostname) &&
-    /^\/attachments\/[^/]+\/[^/]+\/[^/]+/.test(target.pathname)
-  ) {
-    // Let the browser create the related request with its original source
-    // frame. A later top navigation cannot identify who initiated it.
-    if (
-      document.location.origin === policy.origin &&
-      (!frameName ||
-        ["_self", "_top", "_parent"].includes(frameName.toLowerCase()))
-    ) {
-      const previous = anchor.getAttribute("target");
-      anchor.setAttribute("target", "_blank");
-      setTimeout(() => {
-        if (anchor.getAttribute("target") !== "_blank") return;
-        if (previous === null) anchor.removeAttribute("target");
-        else anchor.setAttribute("target", previous);
-      }, 0);
-    }
-    return null;
-  }
   if (
     policy.provider === "slack" &&
     target.protocol === "https:" &&

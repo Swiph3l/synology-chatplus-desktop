@@ -1016,7 +1016,9 @@ fn build_window(app: &AppHandle, request_id: &str) -> Result<(), ()> {
     let builder = builder.owner_raw(context.parent.hwnd().map_err(|_| ())?);
     // AppKit attaches the ready window with beginSheet:completionHandler:.
     #[cfg(target_os = "linux")]
-    let builder = builder.transient_for_raw(&context.parent.gtk_window().map_err(|_| ())?);
+    let builder = builder
+        .on_download(crate::downloads::deny_implicit)
+        .transient_for_raw(&context.parent.gtk_window().map_err(|_| ())?);
     let window = builder.build().map_err(|_| ())?;
     let handle = app.clone();
     let close_id = request_id.to_owned();

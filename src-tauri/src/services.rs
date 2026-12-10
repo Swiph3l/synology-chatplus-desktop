@@ -79,7 +79,6 @@ pub(crate) struct LoadTicket {
     started: Instant,
 }
 
-#[cfg(windows)]
 impl LoadTicket {
     pub(crate) fn current(&self, app: &AppHandle) -> bool {
         app.state::<Lifecycle>()
@@ -88,6 +87,7 @@ impl LoadTicket {
             .unwrap_or_else(|error| error.into_inner())
             .current(self)
     }
+    #[cfg(windows)]
     fn activity(&self, app: &AppHandle, change: impl FnOnce(&mut Activity)) {
         let lifecycle = app.state::<Lifecycle>();
         let mut startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
@@ -106,6 +106,7 @@ impl LoadTicket {
         }
     }
 
+    #[cfg(windows)]
     pub(crate) fn audio_quiet(&self, app: &AppHandle, quiet: bool) {
         self.activity(app, |a| a.audio_quiet = quiet);
     }
@@ -550,6 +551,13 @@ pub fn active(app: &AppHandle) -> Option<Webview> {
 }
 pub fn configured(app: &AppHandle, service: &ServiceConfig) -> bool {
     configured_identity(&state::current(app), service)
+}
+pub(crate) fn session_ticket(app: &AppHandle, service: &ServiceConfig) -> Option<LoadTicket> {
+    let lifecycle = app.state::<Lifecycle>();
+    let startup = lifecycle.1.lock().unwrap_or_else(|e| e.into_inner());
+    let ticket = &startup.loads.get(&service.id)?.ticket;
+    (ticket.identity == SessionIdentity::from(service) && startup.current(ticket))
+        .then(|| ticket.clone())
 }
 pub(crate) fn configured_identity(settings: &state::Settings, service: &ServiceConfig) -> bool {
     settings.services.iter().any(|current| {
@@ -1866,6 +1874,8 @@ fn create_registered(
     let url = url::Url::parse("about:blank").unwrap();
     let builder =
         WebviewBuilder::new(&session.webview_label, WebviewUrl::External(url)).focused(false);
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_download(crate::downloads::deny_implicit);
     #[cfg(not(windows))]
     let builder = builder.initialization_script(include_str!("../webkit-bridge.js"));
     let mut builder = builder
@@ -2042,7 +2052,7 @@ fn create_registered(
         crate::platform::observe_connection(app, &view, service, ticket, &entry)
             .map_err(|_| "Could not observe service connection.")?;
         crate::authentication_diagnostics::attach(app, &view, service);
-        crate::downloads::attach(app, &view, &service.id)
+        crate::downloads::attach(app, &view, service)
             .map_err(|_| "Could not observe attachment downloads.")?;
         crate::external_links::attach(app, &view, service)
             .map_err(|_| "Could not attach external-link handling.")?;

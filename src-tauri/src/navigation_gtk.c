@@ -1,6 +1,18 @@
 #include <webkit2/webkit2.h>
 #include <string.h>
 
+// WRY 0.57 installs a destination chooser that silently accepts its default
+// path. It runs before later handlers and stops the signal. Replace only the
+// destination handlers already attached to this new, owned download instance.
+void chatplus_claim_gtk_download(WebKitDownload *download) {
+    guint signal = g_signal_lookup("decide-destination", WEBKIT_TYPE_DOWNLOAD);
+    gulong handler;
+    while ((handler = g_signal_handler_find(download, G_SIGNAL_MATCH_ID | G_SIGNAL_MATCH_UNBLOCKED,
+            signal, 0, NULL, NULL, NULL)) != 0) {
+        g_signal_handler_block(download, handler);
+    }
+}
+
 typedef struct {
     WebKitUserContentManager *manager;
     GWeakRef view;

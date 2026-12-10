@@ -49,7 +49,7 @@ fn open(
     }
     let theme = state::current(app).theme;
     let bootstrap=format!("(()=>{{const apply=()=>{{if(!document.documentElement)return false;document.documentElement.dataset.theme={};return true}};if(!apply()){{const observer=new MutationObserver(()=>{{if(apply())observer.disconnect()}});observer.observe(document,{{childList:true}})}}}})()",serde_json::to_string(&theme).unwrap());
-    let window = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()))
+    let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(path.into()))
         .title(title)
         .inner_size(size.0, size.1)
         .resizable(resizable)
@@ -57,8 +57,10 @@ fn open(
         .visible(false)
         .theme(theme.native())
         .initialization_script(&bootstrap)
-        .on_navigation(crate::navigation::local_settings)
-        .build()?;
+        .on_navigation(crate::navigation::local_settings);
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_download(crate::downloads::deny_implicit);
+    let window = builder.build()?;
     // Only the main window participates in window-state restoration.
     #[cfg(not(target_os = "macos"))]
     window.remove_menu()?;

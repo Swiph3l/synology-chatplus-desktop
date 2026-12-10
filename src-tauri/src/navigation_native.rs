@@ -128,14 +128,19 @@ impl FramePolicy {
     #[cfg(target_os = "macos")]
     pub fn attach(
         &self,
-        _: &AppHandle,
+        app: &AppHandle,
         view: &Webview,
-        _: &ServiceConfig,
+        service: &ServiceConfig,
         _: &str,
     ) -> tauri::Result<()> {
         let identity = std::sync::Arc::as_ptr(&self.installed) as usize;
+        let session = crate::downloads::macos::Session::new(app, service);
         view.with_webview(move |platform| unsafe {
-            chatplus_install_wk_navigation(platform.inner(), identity)
+            chatplus_install_wk_navigation(
+                platform.inner(),
+                identity,
+                Box::into_raw(session).cast(),
+            )
         })
     }
 }
@@ -158,7 +163,11 @@ fn only_a_main_source_link_to_the_main_frame_can_reroute_an_attachment() {
 
 #[cfg(target_os = "macos")]
 extern "C" {
-    fn chatplus_install_wk_navigation(view: *mut std::ffi::c_void, identity: usize);
+    fn chatplus_install_wk_navigation(
+        view: *mut std::ffi::c_void,
+        identity: usize,
+        session: *mut std::ffi::c_void,
+    );
     fn chatplus_wk_action(identity: usize) -> u32;
 }
 

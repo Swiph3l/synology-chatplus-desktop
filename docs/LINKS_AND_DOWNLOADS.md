@@ -90,10 +90,19 @@ documents.
 Discord attachment exceptions are limited to credential-free HTTPS on port 443 at
 `cdn.discordapp.com` or `media.discordapp.net`, under a populated
 `/attachments/<channel>/<attachment>/<filename>` path. Do not classify arbitrary CDN
-URLs by extension. Recognized same-window CDN navigation is cancelled and queued
-through the originating provider's public `window.open` with an exact JSON-serialized
-URL, allowing the same related-popup path to retain its session. No arbitrary URL
-or external-opener fallback is allowed for this operation.
+URLs by extension. A trusted click in Discord on a CDN attachment targeting the
+current document temporarily targets a related window. This also covers a
+cross-origin `<a download>`, which the browser can treat as navigation. The
+original URL, including its signature, stays on the anchor and Discord can
+still cancel the click or show its file warning. The server response controls
+whether the engine offers a download or displays an inline preview.
+
+Alpha.3 enabled the opener plugin's global click handler. It cancelled
+`target="_blank"` clicks and attempted a plugin command from remote pages.
+Provider pages lack that permission, so the browser never received the new
+window request. Alpha.4 disables the plugin's automatic click handling. The
+desktop continues to open approved external destinations through its explicit
+Rust actions. [Discord issue #82](https://github.com/Swiph3l/synology-chatplus-desktop/issues/82)
 
 ## Windows Save As and transfer lifecycle
 
@@ -124,12 +133,52 @@ logs. Hook setup failure is reported as unavailable. A download already intercep
 is cancelled when its picker or deferral fails; do not fall back to a second transfer
 or a different destination.
 
+## WebKit downloads
+
+Tauri's `on_download` returns the decision for `DownloadEvent::Requested`
+synchronously. On macOS, `Finished` can omit the destination. Chat+ uses each
+engine's native continuation so a Save dialog can remain open after the
+callback returns. A single manager publishes status for the originating
+account. [Tauri WebviewBuilder](https://docs.rs/tauri/2.12.5/tauri/webview/struct.WebviewBuilder.html#method.on_download)
+
+On macOS 14+, the service and its related windows attach a native
+`WKDownloadDelegate` to an authorized WebKit transfer. A main-frame download
+action, an attachment disposition, or unsupported MIME can start the transfer.
+The native Save sheet supplies the destination. Cancellation supplies no
+destination. The delegate checks redirects against the service policy and
+sends the terminal result to the local shell. A data URL is eligible only
+as an explicit download from an allowed main document. Native macOS
+acceptance is pending. [Apple WKDownloadDelegate](https://developer.apple.com/documentation/webkit/wkdownloaddelegate)
+
+On Linux, WebKitGTK 2.40+ can defer the destination until a GTK Save dialog
+returns. The download's originating WebView identifies its account, even
+when a popup and its parent share the native WebKit context. WRY 0.57.0
+installs a handler that accepts a filename in Downloads or the process's
+working directory. Every Linux view disables that implicit save. The owning
+provider view takes over destination selection for its individual download.
+Account replacement invalidates the pending selection. GTK uses the configured Downloads folder if
+available and otherwise starts in the home directory. Earlier engines cannot
+use asynchronous destination selection and report a failed transfer.
+[WRY default download handler](https://docs.rs/wry/0.57.0/src/wry/lib.rs.html#868),
+[WRY GTK destination selection](https://docs.rs/wry/0.57.0/src/wry/webkitgtk/web_context.rs.html),
+[WebKitGTK destination selection](https://webkitgtk.org/reference/webkit2gtk/2.40.2/signal.Download.decide-destination.html)
+
+Both WebKit paths propose an available name and reject an occupied
+destination. They keep the transfer in the provider session. WebView2 uses
+the native picker's overwrite confirmation. On all three platforms a printable
+HTTP error page for an authorized Discord CDN attachment can report a failed
+download before the engine creates a transfer.
+
 ## Platform and validation boundaries
 
-External-link confirmation has native paths on Windows, macOS and Linux; the new
-platforms require native acceptance and have no unconfirmed fallback. The managed
-Save As and download-status integration remains Windows-specific. On macOS/Linux,
-use the provider's web app in a browser for attachments. Provider behavior still
+External-link confirmation has native paths on Windows, macOS and Linux. The Windows
+geometry suite clicks a related link, cancels its native picker, then saves a
+redirected main-view attachment at a chosen path and checks its exact bytes.
+Both requests must carry the isolated fixture's synthetic HTTP-only cookie.
+The packaged Linux fixture cancels a main-view Save dialog and saves a
+redirected related-window attachment, verifying its cookie and exact bytes.
+An authenticated Discord account is still required to check its current
+attachment controls and the headers returned by its real CDN. Provider behavior
 determines whether a click creates a browser download, popup or notification; a
 public `window.open` override can also prevent an attachment popup. See
 [platform capability boundaries](PLATFORMS.md#capability-boundaries).
@@ -144,6 +193,8 @@ transfers additionally need [Windows acceptance](WINDOWS_ACCEPTANCE.md).
 Source: [`navigation.rs`](../src-tauri/src/navigation.rs),
 [`external_links.rs`](../src-tauri/src/external_links.rs),
 [`downloads.rs`](../src-tauri/src/downloads.rs),
+[`downloads_linux.rs`](../src-tauri/src/downloads_linux.rs),
+[`navigation_macos.m`](../src-tauri/src/navigation_macos.m),
 [`services.rs`](../src-tauri/src/services.rs),
 [`platform.rs`](../src-tauri/src/platform.rs) and
 [`external-link.ts`](../src/ui/external-link.ts). Theme injection must preserve these

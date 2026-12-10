@@ -189,7 +189,7 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
     if !settings.onboarding_completed {
         return crate::shell::onboarding(app).map_err(|_| "Could not open setup.".into());
     }
-    let window = WebviewWindowBuilder::new(
+    let builder = WebviewWindowBuilder::new(
         app,
         "main",
         WebviewUrl::App("index.html?page=services".into()),
@@ -204,9 +204,12 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
     .inner_size(1280., 680.)
     .min_inner_size(900., 600.)
     .theme(settings.theme.native())
-    .on_navigation(crate::navigation::local_settings)
-    .build()
-    .map_err(|_| "Could not create desktop window.")?;
+    .on_navigation(crate::navigation::local_settings);
+    #[cfg(target_os = "linux")]
+    let builder = builder.on_download(crate::downloads::deny_implicit);
+    let window = builder
+        .build()
+        .map_err(|_| "Could not create desktop window.")?;
     #[cfg(target_os = "linux")]
     crate::service_layout::gtk_workspace::attach(window.as_ref())?;
     #[cfg(windows)]
