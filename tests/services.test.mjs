@@ -1626,6 +1626,43 @@ test("Spotify sign-in guidance follows the active account document and remains v
   );
 });
 
+test("Google guidance stays in the active TikTok workspace", async () => {
+  const f = await contextFixture();
+  const social = {
+    id: "social",
+    name: "TikTok",
+    provider: "tiktok",
+    enabled: true,
+    tiktokExperimental: true,
+    url: "https://www.tiktok.com/messages",
+  };
+  const select = (activeService) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [...f.settings.services, social],
+        activeService,
+      },
+    });
+  const notify = () => f.events.get("tiktok-sign-in")({ payload: social.id });
+  select("first");
+  notify();
+  assert.doesNotMatch(
+    f.document.querySelector(".app-footer").textContent,
+    /Google requires/,
+  );
+  select("social");
+  notify();
+  assert.match(
+    f.document.querySelector(".app-footer").textContent,
+    /Google requires/,
+  );
+  assert.equal(
+    f.calls.some((c) => c.command === "open_settings"),
+    false,
+  );
+});
+
 test("switching a TikTok entry discards the previous document's connection status", async () => {
   const f = await contextFixture();
   const messages = {

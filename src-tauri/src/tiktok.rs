@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use url::Url;
 
 const MESSAGES: &str = "https://www.tiktok.com/messages";
@@ -12,7 +12,7 @@ pub(crate) fn google_sign_in(provider: crate::providers::ProviderId, target: &Ur
 
 pub(crate) fn sign_in_notice(app: &AppHandle, service: &crate::providers::ServiceConfig) {
     if crate::state::current(app).active_service.as_deref() == Some(service.id.as_str()) {
-        crate::shell::report(app, crate::i18n::t(app, "services.tiktokSignIn"));
+        let _ = app.emit_to("main", "tiktok-sign-in", &service.id);
     }
 }
 

@@ -739,6 +739,19 @@ export async function renderServices() {
   await listen("notification-issue", () => {
     footer.report(t("footer.status.notification"));
   });
+  await listen<string>("tiktok-sign-in", ({ payload }) => {
+    if (
+      payload === settings.activeService &&
+      settings.services.some(
+        (s) =>
+          s.id === payload &&
+          s.provider === "tiktok" &&
+          s.enabled &&
+          s.tiktokExperimental,
+      )
+    )
+      footer.report(t("services.tiktokSignIn"));
+  });
   await listen<AttachmentDownload>("attachment-download", ({ payload }) => {
     // Swiph3l: A background download may finish after removal or a service switch;
     // validate its stable ID before showing the path as plain footer text.
