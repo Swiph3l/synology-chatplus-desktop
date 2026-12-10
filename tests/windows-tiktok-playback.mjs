@@ -1,9 +1,9 @@
 // Live signed-out smoke. The Python runner supplies a new isolated profile.
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { connectPage } from "./helpers/webview2-test-page.mjs";
+import { connectProfilePage } from "./helpers/webview2-test-page.mjs";
 
 const [profile, pid, output] = process.argv.slice(2);
 const sessions = [];
@@ -17,19 +17,7 @@ async function until(check, label, timeout = 25000) {
   throw new Error(label);
 }
 async function connect(dir, hostname, queryKey) {
-  const port = await until(async () => {
-    try {
-      return (
-        await readFile(
-          path.join(dir, "EBWebView", "DevToolsActivePort"),
-          "utf8",
-        )
-      ).split(/\r?\n/)[0];
-    } catch {
-      return null;
-    }
-  }, "No debug endpoint for " + hostname);
-  const page = await connectPage(port, hostname, queryKey);
+  const page = await connectProfilePage(dir, hostname, queryKey);
   sessions.push(page);
   return page;
 }

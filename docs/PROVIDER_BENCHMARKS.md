@@ -1,5 +1,30 @@
 # Windows provider benchmarks
 
+## Alpha 4 media on Windows
+
+On December 11, 2026, the signed-out media probes used release-mode x64 binaries for the Alpha 3 tag (`dccd42d`) and the Alpha 4 candidate. Both ran on Windows build 26300, WebView2 158.0.4370.61, with 32 logical processors. Each binary used its own test-only application identifier. The tests used public media and a loopback fixture in private Windows desktops. Neither test stored audio.
+
+| Workload                         | Build   | Complete samples | Processes | Private MiB | Working set MiB |  CPU % |
+| -------------------------------- | ------- | ---------------: | --------: | ----------: | --------------: | -----: |
+| Spotify public preview playing   | Alpha 3 |              6/6 |        29 |     1,586.5 |         2,279.2 | 0.2815 |
+| Spotify public preview playing   | Alpha 4 |              5/6 |        29 |     1,552.5 |         2,227.5 | 0.5205 |
+| Full TikTok video playing, muted | Alpha 3 |              6/6 |        14 |       966.9 |         1,321.5 | 0.4804 |
+| Full TikTok video playing, muted | Alpha 4 |              6/6 |        14 |     1,142.3 |         1,331.7 | 1.1526 |
+| TikTok hidden, Spotify selected  | Alpha 3 |              6/6 |        22 |     1,560.4 |         1,850.2 | 0.9188 |
+| TikTok hidden, Spotify selected  | Alpha 4 |              6/6 |        22 |     1,725.7 |         1,808.1 | 1.1042 |
+
+The figures are medians across the entire application process tree, sampled every two seconds for 12 seconds. One Alpha 4 Spotify sample had incomplete process counters and was excluded. Private bytes can be added across processes. Total working sets count shared pages more than once. CPU percentages use the 32-processor total. Each build ran each workload once. The live video, site resources, caches and host activity can differ between runs.
+
+The Spotify workspace loaded a local Synology fixture, the signed-out Discord page and the public Spotify player. During the Balanced capture the Spotify-scoped Windows audio session produced 64/64 positive readings on Alpha 3 and 59/59 on Alpha 4. The candidate exposed EME and Media Session, reported probable AAC support, accepted temporary Widevine and PlayReady AAC configurations and rejected the tested FairPlay configuration. Its public preview exposed no eligible writable HTML media volume. Protected playback requires a separate licence and an eligible account.
+
+In a second Alpha 4 run the public preview produced 162/162 positive playing readings and 0/20 paused readings across Performance, Balanced, Eco and Custom. Each policy retained the same player document through switches to Synology and Discord, minimization, tray hiding and restoration. The Spotify rail icon showed its playing indicator in the foreground and after switching to Synology, and cleared it on Pause. On the ordinary signed-out full track, a Play click yielded 0/10 positive readings and no active media element.
+
+The TikTok workspace had three configured services. The active video played in the full-site TikTok view. Switching to Spotify left TikTok loaded and started the Spotify service. The additional browser processes and their memory belong to the combined workload. On Alpha 4 the video advanced from 0.152 to 13.001 seconds, stayed paused at 13.304 seconds throughout the hidden capture and was paused at 13.393 seconds after returning. These runs explicitly enabled pause on Alpha 3 and used the saved-settings default on Alpha 4. The subsequent silent synthetic Mattermost event appeared on the Alpha 4 rail within 65 ms and native submission was visible within 85 ms.
+
+The Alpha 3 QA executable SHA-256 was `18b1aae6a6bf9e172c3525570b6a31c2eee3ec30a3d5206ec2837765eeaf2366`. The Alpha 4 QA executable SHA-256 was `af9a3471c722be042cb74a81a2ba511e77584bede73041da3704a43a78f52118`. To repeat the Spotify capture, set `CHATPLUS_SPOTIFY_MEASURE_TREE=1` for `python -B tests/windows-spotify-audio.py --run <fresh-directory>`. Use `tests/windows-provider-benchmark.py --live-tiktok-only` for the live video workload with a fresh QA binary, identifier and output directory. [Spotify verification](providers/spotify.md) · [TikTok verification](providers/tiktok.md)
+
+## Earlier RC comparison
+
 On December 1, 2026, the baseline and candidate used the same number of processes for an empty workspace, a local Synology fixture and two local Mattermost fixtures. Twelve alternating Mattermost rail clicks reached the persisted active service in a median of 22.1 ms on the baseline and 21.7 ms on the candidate. A single run per build and workload does not establish a performance trend.
 
 ## Process groups

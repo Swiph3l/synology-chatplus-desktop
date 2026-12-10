@@ -181,7 +181,7 @@ def live_video(args, profile, url):
                  automaticUpdates=False, closeToTray=False, desktopNotifications=True, language="en",
                  services=[
                      dict(id="fixture-tiktok", name="TikTok", provider="tiktok", url="https://www.tiktok.com/",
-                          enabled=True, tiktokExperimental=True, pauseBackgroundVideo=True, muteAudio=True),
+                          enabled=True, tiktokExperimental=True, muteAudio=True),
                      dict(id="fixture-spotify", name="Spotify", provider="spotify", url="https://open.spotify.com/",
                           enabled=True),
                      dict(id="fixture-nas", name="Local fixture", provider="mattermost", url=url, enabled=True,

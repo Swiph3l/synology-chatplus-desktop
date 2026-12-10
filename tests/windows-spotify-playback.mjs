@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
-import { connectPage } from "./helpers/webview2-test-page.mjs";
+import { connectProfilePage } from "./helpers/webview2-test-page.mjs";
 
 const trackId = "11dFghVXANMlKmJXsNCbNl";
 const measureTree = process.env.CHATPLUS_SPOTIFY_MEASURE_TREE === "1";
@@ -63,31 +63,6 @@ async function until(test, message, timeout = 20000) {
     await delay(120);
   }
   throw Error(message);
-}
-
-async function connection(directory, host) {
-  const file = path.join(directory, "EBWebView", "DevToolsActivePort");
-  const port = await until(
-    async () => {
-      try {
-        const [p] = (await fs.readFile(file, "utf8")).split(/\r?\n/);
-        const response = await fetch(
-          `http://127.0.0.1:${Number(p)}/json/list`,
-          { signal: AbortSignal.timeout(700) },
-        );
-        return (
-          (await response.json()).some(
-            (t) => t.type === "page" && new URL(t.url).hostname === host,
-          ) && p
-        );
-      } catch {
-        return false;
-      }
-    },
-    `No live ${host} in the test profile`,
-    45000,
-  );
-  return connectPage(port, host);
 }
 
 function hitPoint(page, selector, text) {
@@ -226,7 +201,7 @@ async function exercise(policy, index) {
   const meter = observer(child.pid, folder);
   const pages = [];
   try {
-    const shell = await connection(cache, "tauri.localhost");
+    const shell = await connectProfilePage(cache, "tauri.localhost");
     pages.push(shell);
     result.webview2 = (await shell.call("Browser.getVersion")).product;
     record.confirmedProfile = await until(
@@ -257,7 +232,7 @@ async function exercise(policy, index) {
     };
     await select("qa-discord");
     await select("qa-spotify");
-    const spotify = await connection(folder, "open.spotify.com");
+    const spotify = await connectProfilePage(folder, "open.spotify.com");
     pages.push(spotify);
     if (index === 0) {
       record.normalSignedOutHomepage = await until(async () => {
@@ -402,12 +377,42 @@ async function exercise(policy, index) {
           record.measuredOutput.audible === record.measuredOutput.samples,
         "Preview output did not persist for the process-tree capture",
       );
+      record.runtime = await spotify.evaluate(`(async () => {
+        const audio = document.createElement('audio');
+        const contentType = 'audio/mp4; codecs="mp4a.40.2"';
+        const result = {aac:audio.canPlayType(contentType), eme:typeof navigator.requestMediaKeySystemAccess === 'function',
+          mediaSession:!!navigator.mediaSession, volumeAvailable:window.__chatplusSpotifyPlayer(null,null,false,true).volumePercent != null, keys:{}};
+        if (result.eme) for (const [system,init] of [['com.widevine.alpha','cenc'],['com.microsoft.playready','cenc'],['com.apple.fps','sinf']]) {
+          try {
+            await navigator.requestMediaKeySystemAccess(system,[{initDataTypes:[init],audioCapabilities:[{contentType}],
+              distinctiveIdentifier:'not-allowed',persistentState:'not-allowed',sessionTypes:['temporary']}]);
+            result.keys[system]='accepted';
+          } catch(error) {
+            result.keys[system]=error.name==='NotSupportedError'?'unsupported':'indeterminate';
+          }
+        }
+        return result;
+      })()`);
       return;
     }
+    const railPlaying = () =>
+      shell.evaluate(
+        'document.querySelector(".rail-services button[data-service=qa-spotify]")?.classList.contains("rail-playing")',
+      );
+    record.rail = {};
     await stage("foreground");
+    record.rail.foreground = await until(
+      railPlaying,
+      "Playing rail indicator missing",
+    );
     await transport("Pause");
     await delay(550);
     await stage("paused");
+    await until(
+      async () => (await railPlaying()) === false,
+      "Paused rail indicator stayed on",
+    );
+    record.rail.paused = false;
     await transport("Play");
     await meter.ask("stage", { name: "resume" });
     await until(
@@ -416,6 +421,10 @@ async function exercise(policy, index) {
       6000,
     );
     await stage("synology", () => select("qa-nas"));
+    record.rail.background = await until(
+      railPlaying,
+      "Background rail indicator missing",
+    );
     await stage("discord", () => select("qa-discord"));
     await stage("minimized", () =>
       windowState("minimize", (s) => s.visible && s.minimized),
