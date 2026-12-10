@@ -98,7 +98,7 @@ test("new languages switch all main Settings areas and preserve interpolation an
 test("Brazilian Portuguese and Italian translate every surface while preserving private error details", () => {
   const unchangedLabels = new Set([
     "media.spotify",
-      "media.volume",
+    "media.volume",
     "about.github",
     "common.no",
     "footer.version",

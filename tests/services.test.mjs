@@ -1551,7 +1551,7 @@ test("the Spotify preview form routes pasted and current tracks to the selected 
   });
   assert.match(
     form.querySelector('[role="status"]').textContent,
-    /open.spotify.com/,
+    /open\.spotify\.com/,
   );
   form.querySelector(".spotify-preview-close").click();
   assert.equal(f.document.querySelector(".spotify-panel"), null);

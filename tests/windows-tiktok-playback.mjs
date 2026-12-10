@@ -73,14 +73,24 @@ const video =
   "(()=>{const v=document.querySelector('video');return v ? {paused:v.paused,time:v.currentTime,ready:v.readyState}:null})()";
 try {
   const shell = await connect(profile, "tauri.localhost");
+  const { result: shellDocument } = await shell.call("Runtime.evaluate", {
+    expression: "document",
+  });
   const click = async (selector) =>
-    until(
-      () =>
-        shell.evaluate(
-          `(()=>{const b=document.querySelector(${JSON.stringify(selector)}); if(!b)return false;b.click();return true})()`,
-        ),
-      "Missing fixture control",
-    );
+    until(async () => {
+      const reply = await shell.call("Runtime.callFunctionOn", {
+        objectId: shellDocument.objectId,
+        functionDeclaration: `function(selector) {
+            const button = this.querySelector(selector);
+            if (!button) return false;
+            button.click();
+            return true;
+          }`,
+        arguments: [{ value: selector }],
+        returnByValue: true,
+      });
+      return reply.result.value;
+    }, "Missing fixture control");
   await click(".tiktok-landing[data-service=fixture-tiktok] button");
   const site = await connect(
     path.join(profile, "services", "fixture-tiktok"),
