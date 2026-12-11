@@ -50,53 +50,51 @@ impl Player {
                     let playing = Arc::new(AtomicBool::new(true));
                     let status = playing.clone();
                     let _registration = bus
-                        .register_object(
-                            PATH,
-                            &xml.lookup_interface(INTERFACE).unwrap(),
-                            move |conn, _, _, _, method, _, call| {
-                                calls.fetch_add(1, Ordering::Relaxed);
-                                if method == "Pause" {
-                                    playing.store(false, Ordering::Relaxed);
-                                    let update = (
-                                        INTERFACE,
-                                        Properties::from([(
-                                            "PlaybackStatus".into(),
-                                            "Paused".to_variant(),
-                                        )]),
-                                        Vec::<String>::new(),
-                                    )
-                                        .to_variant();
-                                    conn.emit_signal(
-                                        None,
-                                        PATH,
-                                        PROPERTIES,
-                                        "PropertiesChanged",
-                                        Some(&update),
-                                    )
-                                    .unwrap();
+                        .register_object(PATH, &xml.lookup_interface(INTERFACE).unwrap())
+                        .method_call(move |conn, _, _, _, method, _, call| {
+                            calls.fetch_add(1, Ordering::Relaxed);
+                            if method == "Pause" {
+                                playing.store(false, Ordering::Relaxed);
+                                let update = (
+                                    INTERFACE,
+                                    Properties::from([(
+                                        "PlaybackStatus".into(),
+                                        "Paused".to_variant(),
+                                    )]),
+                                    Vec::<String>::new(),
+                                )
+                                    .to_variant();
+                                conn.emit_signal(
+                                    None,
+                                    PATH,
+                                    PROPERTIES,
+                                    "PropertiesChanged",
+                                    Some(&update),
+                                )
+                                .unwrap();
+                            }
+                            call.return_value(None);
+                        })
+                        .property(move |_, _, _, _, property| {
+                            properties_read.fetch_add(1, Ordering::Relaxed);
+                            match property {
+                                "PlaybackStatus" => if status.load(Ordering::Relaxed) {
+                                    "Playing"
+                                } else {
+                                    "Paused"
                                 }
-                                call.return_value(None);
-                            },
-                            move |_, _, _, _, property| {
-                                properties_read.fetch_add(1, Ordering::Relaxed);
-                                match property {
-                                    "PlaybackStatus" => if status.load(Ordering::Relaxed) {
-                                        "Playing"
-                                    } else {
-                                        "Paused"
-                                    }
-                                    .to_variant(),
-                                    "CanPause" | "CanControl" => true.to_variant(),
-                                    "Metadata" => Properties::from([(
-                                        "xesam:title".into(),
-                                        "Fixture".to_variant(),
-                                    )])
-                                    .to_variant(),
-                                    _ => false.to_variant(),
-                                }
-                            },
-                            |_, _, _, _, _, _| false,
-                        )
+                                .to_variant(),
+                                "CanPause" | "CanControl" => true.to_variant(),
+                                "Metadata" => Properties::from([(
+                                    "xesam:title".into(),
+                                    "Fixture".to_variant(),
+                                )])
+                                .to_variant(),
+                                _ => false.to_variant(),
+                            }
+                        })
+                        .set_property(|_, _, _, _, _, _| false)
+                        .build()
                         .unwrap();
                     let reply = call(
                         &bus,
