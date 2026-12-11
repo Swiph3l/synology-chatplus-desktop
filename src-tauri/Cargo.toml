@@ -26,7 +26,7 @@ pkg-config = "0.3"
 
 [dependencies]
 time = { version = "0.3.55", features = ["local-offset"] }
-tauri = { version = "~2.12.5", features = ["tray-icon", "image-png", "unstable"] }
+tauri = { version = "~2.13.0", features = ["tray-icon", "image-png", "unstable"] }
 tauri-plugin-store = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-opener = "2"
@@ -48,8 +48,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # Already supplied by the Linux Tauri runtime. Configure the isolated WebKit
 # context and its native media control through the same crate instance.
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "0.18"
-webkit2gtk = { version = "2.0", features = ["v2_30"] }
+gtk = "0.19"
+webkit2gtk = { version = "3.0", features = ["v2_30"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWindow", "NSApplication", "block2"] }
@@ -58,7 +58,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-tauri-runtime = "~2.12"
+tauri-runtime = "~2.13"
 tauri-winrt-notification = "0.8.1"
 webview2-com = "0.39"
 # Swiph3l: Retain individual native toasts so provider closure removes only its own entry.
@@ -69,10 +69,10 @@ winreg = "0.56"
 base64 = "0.23.1"
 minisign = "0.10.0"
 rcgen = "0.14.10"
-tauri = { version = "~2.12.5", features = ["test"] }
+tauri = { version = "~2.13.0", features = ["test"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-glib = "=0.18.5"
+glib = "0.22"
 
 [patch.crates-io]
 # Swiph3l: Preserve GTK3 compatibility while backporting the upstream iterator
