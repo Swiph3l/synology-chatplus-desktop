@@ -598,10 +598,41 @@ def test_embedded_frames(binary, profile):
             media.shutdown()
 
 
+def invoke_provider_control(host, name, control_type):
+    """Activate the named control through WebView2's accessibility tree."""
+    script = """
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient
+$root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:CHATPLUS_TEST_HOST)
+$role = $env:CHATPLUS_TEST_CONTROL_TYPE
+$name = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::NameProperty, $env:CHATPLUS_TEST_CONTROL_NAME)
+$type = [Windows.Automation.PropertyCondition]::new(
+    [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::$role)
+$match = [Windows.Automation.AndCondition]::new($name, $type)
+$end = [DateTime]::UtcNow.AddSeconds(12)
+do {
+    $item = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+    if ($item -and $item.Current.IsEnabled -and -not $item.Current.IsOffscreen) {
+        $invoke = $null
+        if ($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)) {
+            $invoke.Invoke()
+            return
+        }
+    }
+    Start-Sleep -Milliseconds 100
+} while ([DateTime]::UtcNow -lt $end)
+throw "The provider control '$env:CHATPLUS_TEST_CONTROL_NAME' did not become available"
+"""
+    env = dict(os.environ, CHATPLUS_TEST_HOST=str(host), CHATPLUS_TEST_CONTROL_NAME=name,
+               CHATPLUS_TEST_CONTROL_TYPE=control_type)
+    subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                   env=env, timeout=20, check=True)
+
+
 def test_attachment_download(binary, profile):
     content = b"Chat+ synthetic attachment\x00\xff"
     hits = []
-    ready = threading.Event()
 
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -610,14 +641,8 @@ def test_attachment_download(binary, profile):
                 self.send_header("Content-Type", "text/html")
                 self.send_header("Set-Cookie", "fixture=sample; Path=/; HttpOnly; SameSite=Strict")
                 self.end_headers()
-                self.wfile.write(b'<style>body{margin:0}a{display:block;width:300px;height:60px}</style>'
-                                 b'<a download href="/redirect">Save test download</a>'
-                                 b'<a target="_blank" href="/child">Cancel related download</a>'
-                                 b'<script>requestAnimationFrame(()=>fetch("/ready"))</script>')
-            elif self.path == "/ready":
-                ready.set()
-                self.send_response(204)
-                self.end_headers()
+                self.wfile.write(b'<a download href="/redirect">Save test download</a> '
+                                 b'<a target="_blank" href="/child">Cancel related download</a>')
             elif self.path == "/redirect":
                 self.send_response(302)
                 self.send_header("Location", "/main")
@@ -643,14 +668,8 @@ def test_attachment_download(binary, profile):
         user32.GetWindowThreadProcessId(host, ctypes.byref(pid))
         with tempfile.TemporaryDirectory() as work:
             path = Path(work) / "chosen-file.bin"
-            assert ready.wait(10)
-            service = next(c for c in windows(host) if class_name(c) == "WRY_WEBVIEW" and bounds(c, host)[0] > 0)
-            widget = next(c for c in windows(service) if class_name(c) == "Chrome_RenderWidgetHostHWND")
-            dpi = user32.GetDpiForWindow(host)
             for label, accept in [("Cancel related download", False), ("Save test download", True)]:
-                point = (round((20 if accept else 80) * dpi / 96) << 16) | round(24 * dpi / 96)
-                for message, flags in [(0x0200, 0), (0x0201, 1), (0x0202, 0)]:
-                    assert user32.PostMessageW(widget, message, flags, point)
+                invoke_provider_control(host, label, "Hyperlink")
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
                     dialog = None
@@ -727,25 +746,7 @@ def test_related_popup(binary, profile):
             pass
 
     def exercise(host):
-        script = """
-Add-Type -AssemblyName UIAutomationClient
-$root = [Windows.Automation.AutomationElement]::FromHandle([IntPtr]__HANDLE__)
-$match = [Windows.Automation.PropertyCondition]::new(
-    [Windows.Automation.AutomationElement]::NameProperty, 'Test provider sign-in')
-$end = [DateTime]::UtcNow.AddSeconds(12)
-do {
-    $item = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
-    if ($item) {
-        $invoke = $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-        $invoke.Invoke()
-        return
-    }
-    Start-Sleep -Milliseconds 100
-} while ([DateTime]::UtcNow -lt $end)
-throw 'The provider sign-in control did not appear'
-"""
-        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                        script.replace("__HANDLE__", str(host))], timeout=20, check=True)
+        invoke_provider_control(host, "Test provider sign-in", "Button")
         assert completed.wait(12), "The related window did not deliver the original form and profile cookie"
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Login) as server:
