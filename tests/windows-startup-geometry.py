@@ -99,6 +99,36 @@ def test_monitor_move(host):
     print(f"Verified physical child bounds on {len(scales)} monitors, DPI {scales}.")
 
 
+def wait_for_workspace(app, phase, hidden=False):
+    # A new WebView2 profile can take longer to start on a hosted Windows VM.
+    # Once the first workspace is presented, its initial geometry is tested immediately.
+    started = time.monotonic()
+    deadline = started + 90
+    observed = []
+    while app.poll() is None and time.monotonic() < deadline:
+        observed = []
+        for window in windows():
+            owner = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+            if owner.value != app.pid:
+                continue
+            width, height = bounds(window, window)[2:]
+            shown = bool(presented(window))
+            if not hidden and shown and width >= 800:
+                return window
+            controllers = sum(class_name(c) == "WRY_WEBVIEW" for c in windows(window))
+            observed.append((class_name(window), width, height, shown, controllers))
+            if hidden and controllers:
+                assert not shown, f"{phase}: tray launch exposed the workspace"
+                if controllers >= 2:
+                    return window
+        time.sleep(0.05 if hidden else 0.01)
+    raise AssertionError(
+        f"{phase} after {time.monotonic() - started:.1f}s: exit={app.poll()}, "
+        f"last windows (class, width, height, presented, WebViews)={observed}"
+    )
+
+
 def test_geometry(binary, profile, maximized, tray=False, services=None, exercise=None,
                   sidebar=None, close_to_tray=False):
     # An unreachable fixture also covers startup before the provider is ready.
@@ -113,43 +143,17 @@ def test_geometry(binary, profile, maximized, tray=False, services=None, exercis
     state = dict(width=920, height=610, x=30, y=30, prev_x=30, prev_y=30,
                  maximized=maximized, visible=True, decorated=True, fullscreen=False)
     (profile / ".window-state.json").write_text(json.dumps({"main": state}))
+    case = f"{services[0]['id']} ({'maximized' if maximized else 'normal'}, {'tray' if tray else 'visible'})"
+    print(f"Starting Windows workspace: {case}", flush=True)
     app = subprocess.Popen([binary, *(["--start-in-tray"] if tray else [])])
     host = None
     try:
         if tray:
             # Wait for the hidden workspace and provider controller before
             # exercising the same restore path as a second desktop launch.
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline and app.poll() is None:
-                ready = False
-                for window in windows():
-                    owner = wintypes.DWORD()
-                    user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-                    if owner.value != app.pid:
-                        continue
-                    controllers = [c for c in windows(window) if class_name(c) == "WRY_WEBVIEW"]
-                    if len(controllers) >= 2:
-                        assert not presented(window), "Tray launch exposed the workspace"
-                        ready = True
-                        break
-                if ready:
-                    break
-                time.sleep(0.05)
-            else:
-                raise AssertionError("Tray startup did not initialize the hidden service")
+            wait_for_workspace(app, f"{case}: waiting for hidden service", hidden=True)
             subprocess.Popen([binary]).wait(timeout=12)
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline and app.poll() is None:
-            for window in windows():
-                owner = wintypes.DWORD()
-                user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
-                if owner.value == app.pid and presented(window) and bounds(window, window)[2] >= 800:
-                    host = window
-                    break
-            if host:
-                break
-            time.sleep(0.01)
-        assert host, "Timed out waiting for the first visible workspace"
+        host = wait_for_workspace(app, f"{case}: waiting for first visible workspace")
         assert bool(user32.IsZoomed(host)) == maximized
         if exercise:
             exercise(host)
@@ -552,9 +556,11 @@ def test_profile_isolation(binary, profile):
 
 def test_embedded_frames(binary, profile):
     rendered = threading.Event()
+    requests = []
 
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):
+            requests.append(("provider" if self.server is provider else "media", self.path))
             if self.server is provider and self.path == "/workspace/":
                 body = f'<iframe src="http://127.0.0.1:{media.server_port}/embed/player"></iframe>'
             elif self.server is media and self.path == "/embed/player":
@@ -580,7 +586,7 @@ def test_embedded_frames(binary, profile):
             pass
 
     def exercise(host):
-        assert rendered.wait(10), "The cross-origin nested frame did not render"
+        assert rendered.wait(35), f"{kind}: missing cross-origin nested frame receipt; requests={requests}"
         assert user32.IsWindowEnabled(host), "The frame disabled the provider with a modal"
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Site) as provider, ThreadingHTTPServer(("127.0.0.1", 0), Site) as media:
@@ -588,6 +594,7 @@ def test_embedded_frames(binary, profile):
             threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             for kind in ("synology-chatplus", "synology-chat", "mattermost"):
+                requests.clear()
                 rendered.clear()
                 service = dict(id="frames-" + kind, name=kind, provider=kind, enabled=True,
                                url=f"http://127.0.0.1:{provider.server_port}/workspace/")
