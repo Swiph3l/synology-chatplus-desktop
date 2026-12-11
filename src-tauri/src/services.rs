@@ -2018,8 +2018,6 @@ fn create_registered(
                 .map_err(|_| "Could not hide background service.")?;
         }
         #[cfg(target_os = "linux")]
-        crate::service_layout::gtk_workspace::attach(&view)?;
-        #[cfg(target_os = "linux")]
         if service.provider == crate::providers::ProviderId::Spotify {
             let id = service.id.clone();
             let handle = app.clone();

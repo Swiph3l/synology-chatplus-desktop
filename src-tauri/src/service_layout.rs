@@ -1,86 +1,28 @@
-//! The shell reports the chrome around its service cell. GTK uses these insets
-//! as overlay margins; other platforms convert them into a physical rectangle.
+//! The shell reports the chrome around its service cell in logical pixels.
 use serde::Deserialize;
 use std::sync::Mutex;
-#[cfg(not(target_os = "linux"))]
-use tauri::Rect;
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect};
 
 #[cfg(target_os = "linux")]
-pub(crate) mod gtk_workspace {
-    use super::{insets, Insets};
+pub(crate) fn observe_gtk_room(shell: &tauri::Webview) -> tauri::Result<()> {
     use gtk::prelude::*;
-    use tauri::Manager;
+    use std::cell::Cell;
 
-    fn overlay(parent: &gtk::Box) -> Option<gtk::Overlay> {
-        parent
-            .children()
-            .into_iter()
-            .find_map(|widget| widget.downcast::<gtk::Overlay>().ok())
-    }
-
-    fn margins(widget: &gtk::Widget, chrome: Insets) {
-        let (start, end) = if widget.direction() == gtk::TextDirection::Rtl {
-            (chrome.right, chrome.left)
-        } else {
-            (chrome.left, chrome.right)
-        };
-        widget.set_margin_start(start.round() as i32);
-        widget.set_margin_end(end.round() as i32);
-        widget.set_margin_top(chrome.top.round() as i32);
-        widget.set_margin_bottom(chrome.bottom.round() as i32);
-    }
-
-    pub(crate) fn attach(view: &tauri::Webview) -> Result<(), String> {
-        let shell = view.label() == "main";
-        let chrome = insets(view.app_handle());
-        let (tx, rx) = std::sync::mpsc::channel();
-        view.with_webview(move |platform| {
-            let widget: gtk::Widget = platform.inner().upcast();
-            let ok = widget
-                .parent()
-                .and_then(|p| p.downcast::<gtk::Box>().ok())
-                .is_some_and(|parent| {
-                    // Tauri packs Linux children into its menu VBox. Let GTK allocate
-                    // the shell once and position each provider over its content area.
-                    if shell {
-                        let stack = gtk::Overlay::new();
-                        parent.pack_start(&stack, true, true, 0);
-                        parent.remove(&widget);
-                        stack.add(&widget);
-                        stack.show();
-                    } else if let Some(stack) = overlay(&parent) {
-                        parent.remove(&widget);
-                        widget.set_halign(gtk::Align::Fill);
-                        widget.set_valign(gtk::Align::Fill);
-                        margins(&widget, chrome);
-                        stack.add_overlay(&widget);
-                    } else {
-                        return false;
-                    }
-                    true
-                });
-            let _ = tx.send(ok);
-        })
-        .map_err(|_| "Could not attach the workspace WebView.")?;
-        if rx.recv() == Ok(true) {
-            Ok(())
-        } else {
-            Err("Could not attach the workspace WebView to its GTK container.".into())
-        }
-    }
-
-    pub(super) fn synchronize(window: &tauri::Window, chrome: Insets) {
-        let Some(stack) = window.default_vbox().ok().and_then(|vbox| overlay(&vbox)) else {
-            return;
-        };
-        let shell = stack.child();
-        for widget in stack.children() {
-            if shell.as_ref() != Some(&widget) {
-                margins(&widget, chrome);
-            }
-        }
-    }
+    let app = shell.app_handle().clone();
+    shell.with_webview(move |platform| {
+        let previous = Cell::new((0, 0));
+        platform
+            .inner()
+            .connect_size_allocate(move |_, allocation| {
+                let room = (allocation.width(), allocation.height());
+                if room.0 > 1 && room.1 > 1 && previous.replace(room) != room {
+                    // Tauri sizes its full-window shell in the GtkFixed allocation pass.
+                    // Apply the provider rectangles after GTK finishes that pass.
+                    let app = app.clone();
+                    gtk::glib::idle_add_local_once(move || request(&app, "gtk-allocation"));
+                }
+            });
+    })
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -167,7 +109,6 @@ impl Bounds {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
     fn apply(self, view: &tauri::Webview, scale: f64, force: bool) -> bool {
         if !force
             && view.bounds().is_ok_and(|bounds| {
@@ -201,9 +142,19 @@ fn insets(app: &AppHandle) -> Insets {
         .insets
 }
 
+fn workspace_size(window: &tauri::Window) -> Option<PhysicalSize<u32>> {
+    #[cfg(target_os = "linux")]
+    {
+        // The shell fills Tauri's native container, below the menu and decorations.
+        window.app_handle().get_webview("main")?.size().ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    window.inner_size().ok()
+}
+
 pub(crate) fn initial(window: &tauri::Window) -> Option<Bounds> {
     Bounds::from_client(
-        window.inner_size().ok()?,
+        workspace_size(window)?,
         window.scale_factor().ok()?,
         insets(window.app_handle()),
     )
@@ -211,7 +162,7 @@ pub(crate) fn initial(window: &tauri::Window) -> Option<Bounds> {
 
 pub(crate) fn measured(app: &AppHandle, chrome: Insets) -> Result<(), String> {
     let window = app.get_window("main").ok_or("Window unavailable.")?;
-    let size = window.inner_size().map_err(|_| "Window unavailable.")?;
+    let size = workspace_size(&window).ok_or("Window unavailable.")?;
     let scale = window.scale_factor().map_err(|_| "Window unavailable.")?;
     if Bounds::from_client(size, scale, chrome).is_none() {
         return Err("Invalid workspace viewport.".into());
@@ -257,32 +208,20 @@ pub(crate) fn request(app: &AppHandle, reason: &'static str) {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn synchronize(app: &AppHandle, reason: &'static str, _: bool) {
-    if let Some(window) = app.get_window("main") {
-        gtk_workspace::synchronize(&window, insets(app));
-        app.state::<Layout>()
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .last = Some(reason);
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
 pub(crate) fn synchronize(app: &AppHandle, reason: &'static str, presenting: bool) {
     let layout = app.state::<Layout>();
-    let (chrome, shell_size) = {
-        let state = layout.0.lock().unwrap_or_else(|e| e.into_inner());
-        (state.insets, state.shell_size)
-    };
+    let state = layout.0.lock().unwrap_or_else(|e| e.into_inner());
+    let chrome = state.insets;
+    #[cfg(not(target_os = "linux"))]
+    let shell_size = state.shell_size;
+    drop(state);
     let Some(window) = app.get_window("main") else {
         return;
     };
     if window.is_minimized().unwrap_or(true) {
         return;
     }
-    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+    let (Some(size), Ok(scale)) = (workspace_size(&window), window.scale_factor()) else {
         return;
     };
     if size.width == 0 || size.height == 0 || !scale.is_finite() || scale <= 0. {
@@ -290,6 +229,7 @@ pub(crate) fn synchronize(app: &AppHandle, reason: &'static str, presenting: boo
     }
     // Let the shell reflow even if its old insets occupy the whole new
     // window. Its observer can then send the new, usable service cell.
+    #[cfg(not(target_os = "linux"))]
     if presenting || shell_size != Some(size) {
         if let Some(shell) = app.get_webview("main") {
             let client = Bounds {
@@ -321,7 +261,7 @@ pub(crate) fn synchronize(app: &AppHandle, reason: &'static str, presenting: boo
 
 pub(crate) fn diagnostic(app: &AppHandle) -> Option<String> {
     let window = app.get_window("main")?;
-    let size = window.inner_size().ok()?;
+    let size = workspace_size(&window)?;
     let scale = window.scale_factor().ok()?;
     let viewport = Bounds::from_client(size, scale, insets(app))?;
     let actual = crate::services::active(app).and_then(|view| view.bounds().ok());

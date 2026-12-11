@@ -211,12 +211,14 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
         .build()
         .map_err(|_| "Could not create desktop window.")?;
     #[cfg(target_os = "linux")]
-    crate::service_layout::gtk_workspace::attach(window.as_ref())?;
+    crate::service_layout::observe_gtk_room(window.as_ref())
+        .map_err(|_| "Could not observe the GTK workspace allocation.")?;
     #[cfg(windows)]
     crate::windows_resume::observe(&window.as_ref().window());
     // In the unstable multi-WebView runtime the initial shell is given a
     // proportional resize handler. Its queued normal-size event can run after
     // the restored maximized layout. Give the same owner both rectangles.
+    #[cfg(not(target_os = "linux"))]
     window
         .as_ref()
         .set_auto_resize(false)
