@@ -1,5 +1,17 @@
 # Alpha 4 branch review
 
+## Review after the alpha.4 test run
+
+The base for this pass was `origin/main` at `4b42692755f7bf6ee595393bb8a9006fae723a7d`. Five PRs were open on December 11. The earlier review below records the state before that commit.
+
+- [#78](https://github.com/Swiph3l/synology-chatplus-desktop/pull/78) updates the workflow pins to setup-node 7.2.0 and CodeQL 4.39.5. All eight version comments match their verified revisions.
+- [#79](https://github.com/Swiph3l/synology-chatplus-desktop/pull/79) updates Vite to 8.4.1 along with Prettier and Node 22 typings. The updated npm lock retains css-what 8.1.0.
+- [#70](https://github.com/Swiph3l/synology-chatplus-desktop/pull/70) updates the Tauri API and CLI to 2.13. The candidate pairs them with native Tauri 2.13 and Wry 0.58.2. Linux uses the matching GTK3 and WebKitGTK bindings and upstream glib 0.22. macOS passes the existing account identifier to the updated WebView builder.
+- [#83](https://github.com/Swiph3l/synology-chatplus-desktop/pull/83) updates cc, getrandom and rcgen. The Windows job failed while activating a download link. Moving the fixture links reproduced the same empty request list. The test now invokes the visible named link through WebView2 accessibility before checking cancellation, the session cookie and the saved file bytes.
+- [#80](https://github.com/Swiph3l/synology-chatplus-desktop/pull/80) requested tauri-runtime 2.12.4, tauri-build 2.7.6 and windows 0.101.0. The Tauri migration includes newer versions of both Tauri crates. The Windows bindings must stay on 0.62 while Tauri, Wry and WebView2 expose those types to the application. Testing the 0.101 change on Windows produced compiler errors at the window handle, string and COM boundaries. Revisit this part when the runtime crates publish compatible bindings. [Tauri 2.13 dependencies](https://docs.rs/crate/tauri/2.13.0) · [WebView2 COM dependencies](https://docs.rs/crate/webview2-com/0.39.1)
+
+## Initial review against alpha.3
+
 `git fetch origin` on December 11, 2026 confirmed that `origin/main` and the peeled `v1.1.0-alpha.3` tag both pointed to `dccd42d31d3683cbfe1b0061038de3426d43d76f`. The working directory and index on `main` were clean before the first change. At the time of the expanded branch review, two local media commits and in-progress changes were already present. They were preserved.
 
 ## Open pull requests against main
