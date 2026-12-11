@@ -18,7 +18,11 @@ webpki-root-certs uses CDLA-Permissive-2.0; its complete license is retained in
 third-party/webpki-root-certs-LICENSE.txt and bundled. Its cargo-deny exception is
 limited to that crate. No blanket license-check exemptions are used.
 
-The modified [glib 0.18.5 source](../vendor/glib-0.18.5) retains its upstream
+The Linux binary links the crates.io glib 0.22 package. Its MIT license and
+copyright notices match the copies in the installer resources. The locked
+metadata check verifies both files.
+
+The archived [glib 0.18.5 source](../vendor/glib-0.18.5) retains its upstream
 [MIT license](../vendor/glib-0.18.5/LICENSE) and
 [copyright notices](../vendor/glib-0.18.5/COPYRIGHT). It contains a narrow upstream
 security fix recorded with the original archive and file hashes in

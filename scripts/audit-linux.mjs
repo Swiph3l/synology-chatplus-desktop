@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,24 +20,18 @@ export function classifyLinux(output, status) {
   return "PASS";
 }
 
-// Swiph3l: Registry scanners omit a path-patched crate. Restore its published
-// identity only in a temporary audit inventory, never in the compiled graph.
-export function registryAuditLock(lock, manifest) {
-  const blocks = lock.split(/(?=^\[\[package\]\]\r?$)/m);
-  const glib = blocks.filter((block) => /^name = "glib"$/m.test(block));
-  assert.equal(glib.length, 1, "Expected exactly one locked glib package");
-  const block = glib[0];
-  assert.match(block, /^version = "0\.18\.5"$/m, "Unreviewed glib version");
-  assert.doesNotMatch(
-    block,
-    /^(?:source|checksum) = /m,
-    "glib must use the verified path patch",
-  );
-  const restored = block.replace(
-    /^(version = "0\.18\.5")\r?$/m,
-    `$1\nsource = "${manifest.package.registrySource}"\nchecksum = "${manifest.package.archiveSha256}"`,
-  );
-  return blocks.map((entry) => (entry === block ? restored : entry)).join("");
+// The archive has its own inventory. The shipped graph always uses Cargo.lock as-is.
+export function historicalRegistryLock({ package: pkg }) {
+  return [
+    "version = 4",
+    "",
+    "[[package]]",
+    `name = "${pkg.name}"`,
+    `version = "${pkg.version}"`,
+    `source = "${pkg.registrySource}"`,
+    `checksum = "${pkg.archiveSha256}"`,
+    "",
+  ].join("\n");
 }
 
 export function verifyRegistryAudit(report, status, manifest) {
@@ -81,6 +75,7 @@ export function verifyRegistryAudit(report, status, manifest) {
         "Malformed RustSec finding",
       );
       if (finding.package.name !== "glib") continue;
+      assert.ok(manifest, "Unexpected advisory for the shipped glib crate");
       assert.equal(kind, "unsound", "Unreviewed glib advisory category");
       assert.equal(
         finding.advisory.id,
@@ -112,7 +107,7 @@ export function verifyRegistryAudit(report, status, manifest) {
   }
   assert.equal(
     backported,
-    1,
+    manifest ? 1 : 0,
     "The original glib advisory must remain visible before its verified backport is accepted",
   );
   return backported;
@@ -135,26 +130,33 @@ async function audit() {
       (args.length === 2 && args[0] === "--advisory-db" && args[1]),
     "Usage: audit-linux.mjs [--advisory-db path]",
   );
-  const { manifest, root } = await verifyBackport({ metadata: true });
-  const temporary = await mkdtemp(path.join(tmpdir(), "chatplus-glib-audit-"));
-  try {
-    const lock = await readFile(
-      path.join(root, "src-tauri/Cargo.lock"),
-      "utf8",
-    );
-    const inventory = path.join(temporary, "Cargo.lock");
-    await writeFile(inventory, registryAuditLock(lock, manifest));
+  const { manifest, root, glib } = await verifyBackport({ metadata: true });
+  const auditFile = (file, historicalManifest) => {
     const registry = run([
       "audit",
       "--json",
       "--file",
-      inventory,
+      file,
       ...(args.length ? ["--db", args[1]] : []),
     ]);
-    const report = JSON.parse(registry.stdout);
-    const reviewed = verifyRegistryAudit(report, registry.status, manifest);
+    if (registry.stderr) process.stderr.write(registry.stderr);
+    return verifyRegistryAudit(
+      JSON.parse(registry.stdout),
+      registry.status,
+      historicalManifest,
+    );
+  };
+  auditFile(path.join(root, "src-tauri/Cargo.lock"));
+  console.log(
+    `Audited the release Cargo.lock with upstream glib ${glib.version}.`,
+  );
+  const temporary = await mkdtemp(path.join(tmpdir(), "chatplus-glib-audit-"));
+  try {
+    const inventory = path.join(temporary, "Cargo.lock");
+    await writeFile(inventory, historicalRegistryLock(manifest));
+    const reviewed = auditFile(inventory, manifest);
     console.log(
-      `Original registry identity audited; verified backported advisory findings: ${reviewed}.`,
+      `Historical glib ${manifest.package.version} registry inventory confirmed ${reviewed} archived advisory.`,
     );
     const policy = run([
       "deny",

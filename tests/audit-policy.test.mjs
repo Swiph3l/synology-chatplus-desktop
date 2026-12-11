@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   classifyLinux,
-  registryAuditLock,
+  historicalRegistryLock,
   verifyRegistryAudit,
 } from "../scripts/audit-linux.mjs";
 
@@ -58,24 +58,33 @@ test("Linux policy no longer accepts an unpatched advisory exception", () => {
     assert.throws(() => classifyLinux(text, status));
 });
 
-test("audit inventory restores only the original glib registry identity", () => {
-  const lock =
-    '# generated\n[[package]]\nname = "glib"\nversion = "0.18.5"\ndependencies = ["libc"]\n\n[[package]]\nname = "libc"\nversion = "0.2.0"\n';
-  const restored = registryAuditLock(lock, manifest);
-  assert.ok(
-    restored.includes(`checksum = "${manifest.package.archiveSha256}"`),
-  );
-  assert.ok(restored.includes(`source = "${manifest.package.registrySource}"`));
-  assert.equal(
-    restored.split('[[package]]\nname = "libc"')[1],
-    lock.split('[[package]]\nname = "libc"')[1],
-  );
-  assert.throws(() => registryAuditLock(restored, manifest));
+test("historical inventory identifies only the original glib archive", () => {
+  const inventory = historicalRegistryLock(manifest);
+  assert.deepEqual(inventory.trim().split("\n"), [
+    "version = 4",
+    "",
+    "[[package]]",
+    'name = "glib"',
+    'version = "0.18.5"',
+    `source = "${manifest.package.registrySource}"`,
+    `checksum = "${manifest.package.archiveSha256}"`,
+  ]);
+});
+
+test("the release lock audit requires a clean upstream glib report", () => {
+  const clean = { ...report(), warnings: {} };
+  assert.equal(verifyRegistryAudit(clean, 0), 0);
+  assert.throws(() => verifyRegistryAudit(report(), 0), /shipped glib/);
+  assert.throws(() => verifyRegistryAudit(clean, 1));
   assert.throws(() =>
-    registryAuditLock(lock.replace("0.18.5", "0.20.0"), manifest),
+    verifyRegistryAudit(
+      {
+        ...clean,
+        vulnerabilities: { found: true, count: 1, list: [finding()] },
+      },
+      0,
+    ),
   );
-  assert.throws(() => registryAuditLock(lock + lock, manifest));
-  assert.throws(() => registryAuditLock("", manifest));
 });
 
 test("original-identity review accepts only the verified backported unsoundness", () => {

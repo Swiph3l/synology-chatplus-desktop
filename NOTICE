@@ -19,7 +19,9 @@ maintained by, or supported by Synology Inc.
 Synology and related product names and trademarks belong to their respective
 owners. Third-party dependencies retain their own copyrights and licenses.
 
-The repository includes a modified copy of glib 0.18.5 from the gtk-rs project.
+Linux builds link the upstream glib 0.22 crate from the gtk-rs project. Its MIT
+license and copyright notices match the copies bundled with this distribution.
+The repository also archives a modified copy of glib 0.18.5.
 It retains its upstream MIT license and copyright notices in
 vendor/glib-0.18.5/LICENSE and vendor/glib-0.18.5/COPYRIGHT. The original registry
 archive and narrow upstream security backport are recorded in

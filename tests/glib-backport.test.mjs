@@ -125,34 +125,68 @@ test("the backport cannot cite a different source checksum or upstream commit", 
   }
 });
 
-test("Linux metadata must select the verified path exactly once", () => {
-  const id = "path+file:///reviewed/glib#0.18.5";
-  const metadata = {
-    packages: [
-      {
-        name: "glib",
-        version: "0.18.5",
-        source: null,
-        manifest_path: path.join(repoRoot, vendorPath, "Cargo.toml"),
-        id,
-      },
-    ],
-    resolve: { nodes: [{ id, dependencies: [] }] },
+test("Linux runtime has one fixed upstream glib shared by GTK and WebKitGTK", () => {
+  const registry = "registry+https://github.com/rust-lang/crates.io-index";
+  const glib = {
+    name: "glib",
+    version: "0.22.11",
+    source: registry,
+    id: `${registry}#glib@0.22.11`,
+    manifest_path: path.join(
+      repoRoot,
+      "registry",
+      "glib-0.22.11",
+      "Cargo.toml",
+    ),
   };
-  assert.equal(verifyMetadata(metadata), metadata.packages[0]);
+  const parents = ["gtk", "webkit2gtk"].map((name) => ({
+    name,
+    id: `${registry}#${name}@1.0.0`,
+  }));
+  const app = {
+    id: "path+file:///repo#chatplus-desktop@1.1.0-alpha.4",
+    name: "chatplus-desktop",
+  };
+  const metadata = {
+    packages: [glib, ...parents, app],
+    resolve: {
+      root: app.id,
+      nodes: [
+        { id: glib.id, deps: [] },
+        ...parents.map((p) => ({
+          id: p.id,
+          deps: [{ pkg: glib.id, dep_kinds: [{ kind: null }] }],
+        })),
+        {
+          id: app.id,
+          deps: parents.map(({ id }) => ({
+            pkg: id,
+            dep_kinds: [{ kind: null }],
+          })),
+        },
+      ],
+    },
+  };
+  assert.equal(verifyMetadata(metadata), glib);
   for (const change of [
-    (value) => (value.packages[0].version = "0.18.4"),
-    (value) =>
-      (value.packages[0].source =
-        "registry+https://github.com/rust-lang/crates.io-index"),
-    (value) =>
-      (value.packages[0].manifest_path = path.join(
+    (value) => {
+      value.packages[0].version = "0.18.5";
+      value.packages[0].source = null;
+      value.packages[0].manifest_path = path.join(
         repoRoot,
-        "other/Cargo.toml",
-      )),
-    (value) =>
-      value.packages.push({ ...value.packages[0], version: "0.22.10" }),
-    (value) => (value.resolve.nodes = []),
+        vendorPath,
+        "Cargo.toml",
+      );
+    },
+    (value) => (value.packages[0].version = "0.19.9"),
+    (value) => (value.packages[0].version = "0.22.0-alpha.1"),
+    (value) => (value.packages[0].source = "git+https://example.invalid/glib"),
+    (value) => (value.packages[0].id = `${registry}#glib@0.18.5`),
+    (value) => value.packages.push({ ...glib, version: "0.18.5" }),
+    (value) => value.resolve.nodes.shift(),
+    (value) => (value.resolve.nodes[1].deps[0].dep_kinds[0].kind = "dev"),
+    (value) => (value.resolve.nodes[2].deps = []),
+    (value) => (value.resolve.nodes[3].deps[0].dep_kinds[0].kind = "dev"),
   ]) {
     const changed = structuredClone(metadata);
     change(changed);
