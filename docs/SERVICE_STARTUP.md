@@ -53,13 +53,12 @@ service after the user switches away or leaves the application.
 
 ## Restored windows and service geometry
 
-On Linux, Tauri initially adds the WebKit widgets to its vertical GTK box.
-The host keeps the native menu in that box and places the local shell inside
-a GTK overlay. Each live provider occupies the content rectangle in the overlay,
-using the shell's rail and footer measurements as logical margins. Packing the
-shell and provider as ordinary box children made them divide the available
-height. The packaged Linux startup smoke checks actual webpage viewport
-dimensions after resizing the native window.
+On Linux, Tauri 2.13 owns a GTK fixed container below the native menu. It sizes
+the local shell to fill that container. Each provider stays in the same container
+and receives its own bounds from the shell size and the measured rail and footer.
+When GTK reallocates the shell, the application updates those bounds after the
+allocation completes. The packaged Linux startup smoke checks actual webpage
+viewport dimensions after resizing the native window.
 
 On v1.0.6 a Windows user saw the selected Synology view at its former size
 inside a maximized frame until a second resize or service selection. A local
