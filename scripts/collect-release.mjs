@@ -19,24 +19,27 @@ const rustTarget = process.argv[3];
 if (rustTarget && rustTarget !== config.rustTarget)
   throw new Error("Rust build target disagrees with release target");
 const buildRoot = path.join("src-tauri/target", rustTarget ?? "", "release");
-const candidates = [];
-async function walk(dir) {
-  for (const entry of await readdir(dir, { withFileTypes: true })) {
-    const file = path.join(dir, entry.name);
-    if (entry.isDirectory()) await walk(file);
-    else if (entry.isFile()) candidates.push(file);
-  }
-}
-await walk(path.join(buildRoot, "bundle"));
-function unique(extension) {
-  const matches = candidates.filter((file) => file.endsWith(extension));
+const bundleDirectories = {
+  ".exe": "nsis",
+  ".AppImage": "appimage",
+  ".deb": "deb",
+  ".app.tar.gz": "macos",
+  ".dmg": "dmg",
+};
+async function unique(extension) {
+  // Tauri keeps build tools and staging trees alongside its final packages.
+  const dir = path.join(buildRoot, "bundle", bundleDirectories[extension]);
+  const entries = await readdir(dir, { withFileTypes: true });
+  const matches = entries.filter(
+    (entry) => entry.isFile() && entry.name.endsWith(extension),
+  );
   if (matches.length !== 1)
     throw new Error(
-      `Expected exactly one ${extension} package for this target`,
+      `Expected exactly one ${extension} package in ${dir}, found ${matches.length}`,
     );
-  return matches[0];
+  return path.join(dir, matches[0].name);
 }
-const updater = unique(config.updaterExtension);
+const updater = await unique(config.updaterExtension);
 if (!(await readFile(updater)).length)
   throw new Error("Updater package must be nonempty");
 if (!(await readFile(updater + ".sig", "utf8")).trim())
@@ -73,7 +76,7 @@ if (standalone) {
   await copyFile(application, path.join("release-artifacts", standalone));
 }
 if (config.installerExtension) {
-  const installer = unique(config.installerExtension);
+  const installer = await unique(config.installerExtension);
   if (!(await readFile(installer)).length)
     throw new Error("Installer package must be nonempty");
   await copyFile(installer, path.join("release-artifacts", installerName));

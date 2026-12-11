@@ -304,15 +304,27 @@ for (const [target, config] of Object.entries(releaseTargets).filter(
       config.rustTarget,
       "release/bundle",
     );
-    await mkdir(bundle, { recursive: true });
+    const linux = target === "linux-x86_64";
+    const updaterDir = path.join(bundle, linux ? "appimage" : "macos");
+    const installerDir = path.join(bundle, linux ? "deb" : "dmg");
+    await mkdir(updaterDir, { recursive: true });
+    await mkdir(installerDir, { recursive: true });
     const artifact = path.join(
-      bundle,
+      updaterDir,
       `ChatPlus Desktop${config.updaterExtension}`,
     );
     const setup = path.join(
-      bundle,
+      installerDir,
       `ChatPlus Desktop${config.installerExtension}`,
     );
+    if (linux) {
+      const tools = path.join(updaterDir, "tools");
+      await mkdir(tools);
+      await writeFile(
+        path.join(tools, "linuxdeploy-plugin-appimage.AppImage"),
+        "packaging tool",
+      );
+    }
     await writeFile(artifact, application);
     await writeFile(artifact + ".sig", signature);
     await writeFile(setup, installer);
@@ -342,7 +354,7 @@ for (const [target, config] of Object.entries(releaseTargets).filter(
     rejected(collect(), /Updater signature must be nonempty/);
     await writeFile(artifact + ".sig", signature);
     await writeFile(
-      path.join(bundle, `duplicate${config.updaterExtension}`),
+      path.join(updaterDir, `duplicate${config.updaterExtension}`),
       application,
     );
     rejected(collect(), /Expected exactly one/);
