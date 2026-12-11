@@ -10,15 +10,22 @@ function fixture() {
     packageJson: {
       engines: { node: "^22.12.0 || ^24.0.0" },
       dependencies: { "@tauri-apps/api": "2.12.3" },
-      devDependencies: { "@types/node": "^22.20.5" },
+      devDependencies: {
+        "@types/node": "^22.20.5",
+        "@tauri-apps/cli": "~2.12.4",
+      },
     },
     packageLock: {
       packages: {
         "": {
           dependencies: { "@tauri-apps/api": "2.12.3" },
-          devDependencies: { "@types/node": "^22.20.5" },
+          devDependencies: {
+            "@types/node": "^22.20.5",
+            "@tauri-apps/cli": "~2.12.4",
+          },
         },
         "node_modules/@tauri-apps/api": { version: "2.12.3" },
+        "node_modules/@tauri-apps/cli": { version: "2.12.6" },
         "node_modules/@types/node": { version: "22.20.5" },
       },
     },
@@ -75,6 +82,17 @@ test("an API-only minor bump and a stale native lockfile fail before packaging",
     'name = "tauri"\nversion = "2.11.6"',
   );
   assert.throws(() => checkDependencyAlignment(sources), /locked native/);
+});
+
+test("the packaging CLI must resolve on the same minor as the Tauri API", () => {
+  const sources = fixture();
+  sources.packageLock.packages["node_modules/@tauri-apps/cli"].version =
+    "2.13.0";
+  assert.throws(() => checkDependencyAlignment(sources), /Tauri CLI/);
+  sources.packageLock.packages["node_modules/@tauri-apps/cli"].version =
+    "2.12.6";
+  sources.packageJson.devDependencies["@tauri-apps/cli"] = "~2.13.0";
+  assert.throws(() => checkDependencyAlignment(sources), /Tauri CLI/);
 });
 
 test("a Windows or WebView2-only interface bump cannot pass the alignment gate", () => {
