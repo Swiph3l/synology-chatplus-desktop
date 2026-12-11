@@ -26,9 +26,9 @@ architecture and clearly unofficial branding should remain intact.
 Native CI covers Windows x64, Linux x64 and both macOS architectures.
 macOS and Linux remain candidates pending the
 [platform acceptance checklist](docs/PLATFORMS.md#native-acceptance-checklist).
-The glib source backport requires its source/resolution guard, strict audit and
-Linux debug/optimized iterator regression. Preserve the verified vendor source;
-do not weaken those checks to produce a package. Native runtime acceptance is
+Changes to the Linux dependencies require the glib upstream resolution check,
+audit and debug/optimized iterator regression. Preserve the verified historical
+backport and its separate advisory inventory. Native runtime acceptance is
 separate from a successful build. Tags enter a signed draft release workflow;
 routine contributions must not tag, publish or push a release.
 

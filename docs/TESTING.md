@@ -226,11 +226,10 @@ explicitly when validating production signatures. It does not replace an install
 signed-updater test. Packaging, installation and restart gates are covered by the
 [release checklist](RELEASE_CHECKLIST.md) and [updater guide](UPDATER.md).
 Each release target also needs its strict `cargo deny --target <rust-target>` gate.
-The GTK3 graph includes a verified glib iterator backport. Its source/resolution
-guard must pass, and `node scripts/audit-linux.mjs` requires both `cargo-audit`
-and `cargo-deny` to check the compiled dependency graph and separately review
-the original registry identity. A path dependency disappearing from an advisory
-report is not evidence that it is fixed.
+The GTK3 graph resolves one upstream glib 0.22 from crates.io. The resolution
+guard verifies the GTK and WebKitGTK runtime edges and the bundled license
+notices. `node scripts/audit-linux.mjs` audits the release lockfile and target,
+then checks the historical backport with its own registry inventory.
 
 On Linux, exercise the first-party integration regression in both modes:
 

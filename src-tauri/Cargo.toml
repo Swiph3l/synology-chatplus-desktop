@@ -74,8 +74,3 @@ tauri = { version = "~2.13.0", features = ["test"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 glib = "0.22"
-
-[patch.crates-io]
-# Swiph3l: Preserve GTK3 compatibility while backporting the upstream iterator
-# soundness fix. security/glib-backport.json pins every published and patched byte.
-glib = { path = "../vendor/glib-0.18.5" }

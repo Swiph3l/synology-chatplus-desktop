@@ -97,34 +97,53 @@ async function inventory(directory, allowedDirectories, relative = "") {
   return files;
 }
 
-export function verifyMetadata(
-  metadata,
-  { root = repoRoot, vendorDirectory = path.join(root, vendorPath) } = {},
-) {
-  requireValue(
-    path.resolve(vendorDirectory) === path.resolve(root, vendorPath),
-    "The expected glib directory must remain inside the repository vendor path.",
-  );
+export function verifyMetadata(metadata) {
   const packages = metadata?.packages;
   requireValue(
     Array.isArray(packages),
     "Cargo package metadata is unavailable.",
   );
-  const glib = packages.filter((entry) => entry.name === "glib");
+  const glibs = packages.filter((entry) => entry.name === "glib");
+  const glib = glibs[0];
+  const nodes = metadata.resolve?.nodes;
+  const registry = "registry+https://github.com/rust-lang/crates.io-index";
+  // The supported upstream 0.22 line contains the fix released in 0.20.0.
   requireValue(
-    glib.length === 1 &&
-      glib[0].version === "0.18.5" &&
-      glib[0].source === null &&
-      typeof glib[0].manifest_path === "string" &&
-      path.isAbsolute(glib[0].manifest_path) &&
-      path.resolve(glib[0].manifest_path) ===
-        path.resolve(vendorDirectory, "Cargo.toml") &&
-      typeof glib[0].id === "string" &&
-      Array.isArray(metadata.resolve?.nodes) &&
-      metadata.resolve.nodes.some((node) => node.id === glib[0].id),
-    "The locked Linux graph must resolve exactly one glib 0.18.5 from the verified vendor directory.",
+    glibs.length === 1 &&
+      /^0\.22\.(0|[1-9]\d*)$/.test(glib.version) &&
+      glib.source === registry &&
+      glib.id === `${registry}#glib@${glib.version}` &&
+      typeof glib.manifest_path === "string" &&
+      path.isAbsolute(glib.manifest_path) &&
+      Array.isArray(nodes) &&
+      nodes.some((node) => node.id === glib.id),
+    "The locked Linux graph must resolve exactly one stable glib 0.22 from crates.io.",
   );
-  return glib[0];
+  const normalDependencies = new Map(
+    nodes.map((node) => [
+      node.id,
+      (node.deps ?? [])
+        .filter((edge) => edge.dep_kinds.some(({ kind }) => kind === null))
+        .map((edge) => edge.pkg),
+    ]),
+  );
+  // Follow normal edges from the application. Dev-only packages also occur
+  // in Cargo metadata because the iterator regression is a test dependency.
+  const reachable = new Set([metadata.resolve.root]);
+  for (const id of reachable) {
+    for (const dependency of normalDependencies.get(id) ?? [])
+      reachable.add(dependency);
+  }
+  for (const name of ["gtk", "webkit2gtk"]) {
+    const parents = packages.filter((entry) => entry.name === name);
+    requireValue(
+      parents.length === 1 &&
+        reachable.has(parents[0].id) &&
+        normalDependencies.get(parents[0].id)?.includes(glib.id),
+      `The locked Linux graph must use that glib as a runtime dependency of ${name}.`,
+    );
+  }
+  return glib;
 }
 
 export async function verifyBackport({
@@ -200,7 +219,17 @@ export async function verifyBackport({
       ],
       { cwd: root, encoding: "utf8", maxBuffer: 30e6, timeout: 300_000 },
     );
-    verifyMetadata(JSON.parse(stdout), { root, vendorDirectory });
+    const glib = verifyMetadata(JSON.parse(stdout));
+    for (const notice of ["LICENSE", "COPYRIGHT"]) {
+      const current = await readFile(
+        path.join(path.dirname(glib.manifest_path), notice),
+      );
+      requireValue(
+        sha256(current) === manifest.pristineFiles[notice],
+        `Update the bundled glib ${notice} to match ${glib.version}.`,
+      );
+    }
+    return { manifest, root, vendorDirectory, glib };
   }
   return { manifest, root, vendorDirectory };
 }
@@ -215,12 +244,14 @@ if (
       args.length === 0 || (args.length === 1 && args[0] === "--metadata"),
       "Usage: node scripts/check-glib-backport.mjs [--metadata]",
     );
-    await verifyBackport({ metadata: args.includes("--metadata") });
+    const { glib } = await verifyBackport({
+      metadata: args.includes("--metadata"),
+    });
     console.log(
-      "Verified the 121-file glib 0.18.5 archive and exact upstream backport" +
-        (args.includes("--metadata")
-          ? ", including locked Linux resolution."
-          : "."),
+      "Verified the 121-file glib 0.18.5 source archive and its historical backport." +
+        (glib
+          ? ` Linux runtime uses glib ${glib.version} from crates.io with matching license notices.`
+          : ""),
     );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

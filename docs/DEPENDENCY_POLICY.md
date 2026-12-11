@@ -49,29 +49,26 @@ See [licensing](LICENSING.md) for distribution requirements.
 
 ## Linux advisory boundary
 
-The GTK3/WebKitGTK graph requires glib 0.18. The published `0.18.5` crate has
-[RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html), an
-invalid immutable out-parameter in `VariantStrIter::impl_get`. The repository
-vendors that exact crate at [vendor/glib-0.18.5](../vendor/glib-0.18.5) and applies
-the upstream two-line mutable out-parameter fix from
-[gtk-rs commit 05dff0e](https://github.com/gtk-rs/gtk-rs-core/commit/05dff0ee696f9bcd8617cd48c4b812d046d440cb).
-The crate retains version `0.18.5`; this is a reviewed source backport, not an
-upgrade to the incompatible glib 0.20 API.
+GTK 0.19 and WebKitGTK 3 share the official glib 0.22 crate from crates.io.
+The locked Linux graph must contain exactly one stable glib on this line,
+selected by both runtime consumers. RustSec lists the upstream fix for
+[RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html)
+from 0.20.0 onward. Cargo verifies registry checksums against the committed
+lockfile. The resolution check also compares the shipped glib notices with
+the resolved package.
 
-[security/glib-backport.json](../security/glib-backport.json) records the original
-registry source, archive checksum, complete file inventory and patched file hash.
-[check-glib-backport.mjs](../scripts/check-glib-backport.mjs) verifies the retained
-source and, with `--metadata`, the actual Cargo dependency resolution. Every GTK
-consumer must resolve to that same checked copy. Missing, additional or modified
-source files and an unexpected package resolution fail the guard.
+Earlier releases used a [glib 0.18.5 backport](../vendor/glib-0.18.5).
+The [provenance manifest](../security/glib-backport.json) records the original
+archive, all 121 file hashes and the exact
+[upstream fix](https://github.com/gtk-rs/gtk-rs-core/commit/05dff0ee696f9bcd8617cd48c4b812d046d440cb).
+The [source and resolution check](../scripts/check-glib-backport.mjs)
+authenticates these archived sources independently of the runtime.
 
-Registry advisory scanners do not establish that a path dependency contains the
-fix. [audit-linux.mjs](../scripts/audit-linux.mjs) therefore combines the source
-and resolution guard, the strict Linux target audit and a separate advisory review
-using the original registry package identity. The original advisory remains
-recorded rather than disappearing behind the path override. Unexpected advisories,
-malformed output and tool failures must fail. The advisory ignore list remains
-empty; the former Windows-only Linux warning exception no longer approves a run.
+The [Linux audit](../scripts/audit-linux.mjs) runs RustSec on the actual release
+lockfile and rejects any advisory for the shipped glib. It checks the original
+0.18.5 registry identity in a separate historical inventory and requires its
+known advisory to remain visible. Cargo-deny enforces the Linux target policy
+with an empty advisory ignore list.
 
 Run the source/audit checks on any development host with Cargo, cargo-audit and cargo-deny.
 On Linux, also run the integration regression in both build modes; optimized
@@ -85,12 +82,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test glib_variant_ite
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml --test glib_variant_iter
 ```
 
-All checks need results for the candidate revision. A vendored source hash is not
-native runtime acceptance, and an audit pass does not cover other code paths or
-the operating system's GLib libraries. Retire the backport when a compatible
-maintained dependency graph supplies the fix. The aggregate release still
-requires all four target manifests and security gates; Linux failures block the
-whole draft instead of silently dropping a platform.
+Record results for the candidate revision. Linux failures block the aggregate
+release across all four targets. Test the operating system's native libraries
+and packaged runtime as part of platform acceptance.
 
 Inspect normal/build and development edges when evaluating reachability:
 

@@ -26,7 +26,7 @@ jobs:
         with:
           toolchain: stable
       - run: npm ci
-      - name: Verify the glib backport source and resolved dependency
+      - name: Verify upstream glib resolution, notices and archived backport
         run: node scripts/check-glib-backport.mjs --metadata
       - run: npm run check:dependencies
       - run: npm audit
@@ -43,7 +43,7 @@ jobs:
       - name: License, source and advisory policy
         if: ${{ !cancelled() }}
         run: cargo deny --manifest-path src-tauri/Cargo.toml --config deny.toml --locked check
-      - name: Strict Linux audit and original glib advisory review
+      - name: Audit shipped Linux dependencies and historical glib independently
         if: ${{ !cancelled() }}
         run: node scripts/audit-linux.mjs
       - name: Gitleaks current tree and history (free CLI)

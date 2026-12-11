@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y libwebkit2gtk-4.1-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good build-essential libxdo-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libfuse2 xvfb
       - run: npm ci
-      - name: Verify the glib backport source and resolved dependency
+      - name: Verify upstream glib resolution, notices and archived backport
         run: node scripts/check-glib-backport.mjs --metadata
       - run: npm run check:dependencies
       - run: npm run format:check

@@ -151,8 +151,8 @@ GitHub continues to provide both source archives.
 
 The aggregate manifest requires all four targets and their exact source provenance.
 Strict target dependency checks run before release packaging. Linux additionally
-requires verification of the checked glib source backport, actual Cargo resolution,
-original-registry advisory review and debug/optimized iterator regression. No
+requires verification of upstream glib in the release lockfile, archived backport
+provenance and the debug/optimized iterator regression. No
 advisory ignore replaces these checks. Native acceptance and Apple signing/notarization
 remain separate checks; see [platform support](PLATFORMS.md).
 
