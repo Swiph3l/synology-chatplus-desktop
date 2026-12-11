@@ -1939,7 +1939,7 @@ fn create_registered(
         #[cfg(target_os = "macos")]
         {
             let _ = profile;
-            builder = builder.data_store_identifier(crate::platform::profile_identifier(
+            builder = builder.profile_identifier(crate::platform::profile_identifier(
                 &app.config().identifier,
                 &service.id,
             ));
