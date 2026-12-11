@@ -217,7 +217,7 @@ pub(super) fn control(
 pub(super) struct Watch {
     closed: Option<glib::SignalHandlerId>,
     bus: gio::DBusConnection,
-    subscriptions: Vec<gio::SignalSubscriptionId>,
+    subscriptions: Vec<gio::SignalSubscription>,
 }
 impl Watch {
     pub(super) fn alive(&self) -> bool {
@@ -229,9 +229,7 @@ impl Drop for Watch {
         if let Some(id) = self.closed.take() {
             self.bus.disconnect(id);
         }
-        for id in self.subscriptions.drain(..) {
-            self.bus.signal_unsubscribe(id);
-        }
+        self.subscriptions.clear();
     }
 }
 fn affects_playback(data: &glib::Variant) -> bool {
@@ -261,37 +259,37 @@ pub(super) fn watch(_: u64, changed: Arc<dyn Fn() + Send + Sync>) -> Result<Watc
     let closed = bus.connect_closed(move |_, _, _| disconnected());
     let mut subscriptions = Vec::new();
     let ownership = Arc::clone(&changed);
-    subscriptions.push(bus.signal_subscribe(
+    subscriptions.push(bus.subscribe_to_signal(
         Some(DBUS),
         Some(DBUS),
         Some("NameOwnerChanged"),
         Some(BUS_PATH),
         Some(PLAYER),
         gio::DBusSignalFlags::NONE,
-        move |_, _, _, _, _, _| ownership(),
+        move |_| ownership(),
     ));
     let properties = Arc::clone(&changed);
-    subscriptions.push(bus.signal_subscribe(
+    subscriptions.push(bus.subscribe_to_signal(
         Some(PLAYER),
         Some(PROPERTIES),
         Some("PropertiesChanged"),
         Some(PATH),
         Some(INTERFACE),
         gio::DBusSignalFlags::NONE,
-        move |_, _, _, _, _, data| {
-            if affects_playback(data) {
+        move |signal| {
+            if affects_playback(signal.parameters) {
                 properties()
             }
         },
     ));
-    subscriptions.push(bus.signal_subscribe(
+    subscriptions.push(bus.subscribe_to_signal(
         Some(PLAYER),
         Some(INTERFACE),
         Some("Seeked"),
         Some(PATH),
         None,
         gio::DBusSignalFlags::NONE,
-        move |_, _, _, _, _, _| changed(),
+        move |_| changed(),
     ));
     Ok(Watch {
         bus,
