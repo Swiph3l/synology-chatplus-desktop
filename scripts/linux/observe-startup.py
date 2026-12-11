@@ -230,7 +230,11 @@ def verify_embedded_navigation():
     popup_redirect = Event()
     audio_ended = Event()
     video_painted = Event()
+    attachment_requests = []
+    expired_attachment = Event()
+    attachment_bytes = b"Chat+ WebKit test attachment\x00\x01\xff"
     guard = ""
+    download_popup = False
     sample = io.BytesIO()
     with wave.open(sample, "wb") as wav:
         wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
@@ -252,6 +256,7 @@ def verify_embedded_navigation():
                 body = f"""<title>Navigation fixture</title><body style="margin:0">
                     <a style="display:block;width:100%;height:100px" href="{other}/outside">Open link</a>
                     <a style="display:block;width:100%;height:100px" href="/auth" target="serviceAuth">Service window</a>
+                    <a style="display:block;width:100%;height:85px" href="/fixture-download?ticket=test">Save attachment</a>
                     <button style="position:absolute;right:0;top:0;width:180px;height:95px"
                         onclick="document.querySelector('audio').play(); document.querySelector('video').play()">Play sample</button>
                     <audio preload="none" src="/sample.wav" onended="if(this.currentTime >= 0.25) fetch('/audio-ended')"></audio>
@@ -272,6 +277,36 @@ def verify_embedded_navigation():
                     fetch('/attach').then(() => {{
                       document.querySelector('iframe').src='{other}/embed/player';
                     }})</script>""".encode()
+            elif self.server is provider and route == "/request-file":
+                self.send_response(302)
+                self.send_header("Location", "/fixture-download?ticket=test")
+                self.end_headers()
+                return
+            elif self.server is provider and route == "/expired-file":
+                # Expired signed URLs can return an error body under an attachment header.
+                self.send_response(403)
+                self.send_header("Content-Disposition", 'attachment; filename="chatplus-attachment-expired.bin"')
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", "7")
+                self.end_headers()
+                self.wfile.write(b"expired")
+                expired_attachment.set()
+                return
+            elif self.server is provider and route == "/fixture-download":
+                # Only the original account session and complete query can fetch this response.
+                if ("download_fixture=allowed" not in self.headers.get("Cookie", "").split("; ")
+                        or self.path != "/fixture-download?ticket=test"):
+                    self.send_error(403)
+                    return
+                attachment_requests.append(route)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", 'attachment; filename="chatplus-attachment.bin"')
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(attachment_bytes)))
+                self.end_headers()
+                self.wfile.write(attachment_bytes)
+                return
             elif self.server is provider and route == "/sample.wav":
                 body = sample.getvalue()
             elif self.server is provider and route == "/sample.webm":
@@ -284,6 +319,10 @@ def verify_embedded_navigation():
             elif self.server is provider and route == "/audio-ended":
                 audio_ended.set()
                 body = b""
+            elif self.server is provider and route == "/auth" and download_popup:
+                body = b"""<a style="position:fixed;inset:0" href="/request-file">Download file</a>
+                           <a style="position:fixed;left:0;top:160px;width:220px;height:80px"
+                              href="/expired-file?ticket=stale" download>Expired attachment</a>"""
             elif self.server is provider and route == "/auth":
                 body = f"""<a style="position:fixed;inset:0" href="{other}/outside">Help link</a>
                     <script>fetch('/popup-ready').then(() => location.assign('/popup-redirect'))</script>""".encode()
@@ -322,6 +361,8 @@ def verify_embedded_navigation():
             if self.server is media:
                 events.add(route)
             self.send_response(200)
+            if self.server is provider and route == "/":
+                self.send_header("Set-Cookie", "download_fixture=allowed; Path=/; HttpOnly; SameSite=Strict")
             self.send_header("Content-Type", {"/poster.gif": "image/gif", "/sample.wav": "audio/wav",
                                               "/sample.webm": "video/webm"}.get(route, "text/html"))
             self.send_header("Content-Length", str(len(body)))
@@ -339,6 +380,47 @@ def verify_embedded_navigation():
     def prompts():
         return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Open external link"],
                               capture_output=True, text=True).stdout.splitlines()
+
+    def pickers():
+        return subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Save attachment as$"],
+                              capture_output=True, text=True).stdout.splitlines()
+
+    def attachment_picker(process, window, x, y, save_to=None):
+        output("xdotool", "mousemove", "--window", window, str(x), str(y), "click", "1")
+
+        deadline = time.monotonic() + 12
+        while not pickers() and time.monotonic() < deadline:
+            check_alive(process)
+            time.sleep(.1)
+        shown = pickers()
+        assert len(shown) == 1, (
+            f"Expected one native Save As dialog, saw {len(shown)} "
+            f"after {len(attachment_requests)} authenticated attachment request(s). "
+            f"Files with the suggested name under the synthetic home: "
+            f"{len(list(Path.home().rglob('chatplus-attachment.bin')))}"
+        )
+        output("xdotool", "windowfocus", "--sync", shown[0])
+        if save_to:
+            output("xdotool", "key", "ctrl+l", "ctrl+a")
+            output("xdotool", "type", "--clearmodifiers", str(save_to))
+            output("xdotool", "key", "Return")
+        else:
+            output("xdotool", "key", "Escape")
+        deadline = time.monotonic() + 12
+        def pending():
+            return pickers() or (save_to and
+                                 (not save_to.exists() or save_to.stat().st_size != len(attachment_bytes)))
+
+        while pending() and time.monotonic() < deadline:
+            check_alive(process)
+            time.sleep(.1)
+        assert not pickers(), "The native attachment dialog remained open"
+
+    def unexpected_files(main):
+        pid = output("xdotool", "getwindowpid", main)
+        working_dir = Path(f"/proc/{pid}/cwd").resolve(strict=True)
+        return (list(Path.home().rglob("chatplus-attachment*.bin"))
+                + list(working_dir.glob("chatplus-attachment*.bin")))
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as provider, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as media:
         other = f"http://127.0.0.1:{media.server_port}"
@@ -396,6 +478,31 @@ def verify_embedded_navigation():
                     assert not prompts() and "/outside" not in events, "Related external redirect escaped"
                     time.sleep(.1)
                 print("Cross-origin embed, nested redirect and GIF rendered. Main and related external links each prompted once; Escape dismissed them.")
+            # Start a new browser session so the file navigation cannot cancel a pending
+            # fetch used by the independent authentication-redirect fixture.
+            download_popup = True
+            with launch("attachment") as process:
+                main = observe(process, "attachment-source", "Save attachment")
+                attachment_picker(process, main, 230, 245)
+                assert len(attachment_requests) == 1, "Expected one authenticated transfer before cancel"
+                assert not unexpected_files(main), "Cancel wrote the proposed file to HOME or the app working directory"
+                output("xdotool", "mousemove", "--window", main, "230", "160", "click", "1")
+                popup = observe(process, "attachment-related", "Download file", exclude=main)
+                saved_attachment = Path.home() / "native-download.bin"
+                attachment_picker(process, popup, 130, 100, saved_attachment)
+                assert len(attachment_requests) == 2, "Native save restarted the authenticated request"
+                assert saved_attachment.read_bytes() == attachment_bytes, "The related window saved unexpected bytes"
+                assert not unexpected_files(main), "Saving to a chosen path also created a file at an unchosen location"
+                output("xdotool", "mousemove", "--window", popup, "110", "200", "click", "1")
+                assert expired_attachment.wait(8), "The expired attachment fixture did not receive a request"
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline:
+                    check_alive(process)
+                    assert not pickers(), "An expired attachment offered the error body for saving"
+                    time.sleep(.1)
+                assert not unexpected_files(main), "An expired attachment wrote a file"
+                print("Main-view cancel, redirected related-window save, and expired attachment rejection passed.")
+            download_popup = False
             for guard in ("get", "post", "redirect"):
                 guard_started.clear()
                 attach.clear()
