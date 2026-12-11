@@ -101,6 +101,19 @@ export function checkDependencyAlignment({
       "The locked native Tauri version must match the JavaScript API minor version.",
     );
   }
+  const cliSpec = packageJson.devDependencies?.["@tauri-apps/cli"];
+  const cliVersion =
+    packageLock.packages?.["node_modules/@tauri-apps/cli"]?.version;
+  if (
+    packageLock.packages?.[""]?.devDependencies?.["@tauri-apps/cli"] !==
+      cliSpec ||
+    minor(cliSpec) !== minor(apiVersion) ||
+    minor(cliVersion) !== minor(apiVersion)
+  ) {
+    throw new Error(
+      "Keep the declared and locked Tauri CLI on the same minor version as the JavaScript API.",
+    );
+  }
   for (const name of ["windows", "webview2-com"]) {
     const specs = declared(cargoToml, name);
     if (specs.length !== 1)
