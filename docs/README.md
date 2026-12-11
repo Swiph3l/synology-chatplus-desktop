@@ -34,6 +34,9 @@ Start with [Development](DEVELOPMENT.md) to run Chat+ from source. Read [Archite
 
 ## Maintain and release
 
+The [alpha.4 acceptance report](maintainers/ALPHA_4_ACCEPTANCE.md) includes the
+local results, platform limits, branch review and account-based acceptance checklist.
+
 | Guide                                     | Contents                                                  |
 | ----------------------------------------- | --------------------------------------------------------- |
 | [Dependency policy](DEPENDENCY_POLICY.md) | Compatibility, audit gates and target-specific exceptions |

@@ -1,6 +1,6 @@
 # Platform support
 
-The `1.1.0-alpha.3` preview targets Windows, macOS and Linux.
+The `1.1.0-alpha.4` preview targets Windows, macOS and Linux.
 Windows x64 remains the established target. macOS and Linux support is candidate
 work pending native acceptance; successful compilation and fixture tests do not
 establish authenticated-provider or desktop behavior.
@@ -56,21 +56,21 @@ Provider status in [PROVIDERS.md](PROVIDERS.md) applies on every operating syste
 The following table describes implemented platform paths; macOS and Linux entries
 still require native verification.
 
-| Capability                                                           | Windows                        | macOS 14+                                     | Linux x64                                 |
-| -------------------------------------------------------------------- | ------------------------------ | --------------------------------------------- | ----------------------------------------- |
-| Provider sessions and separate accounts                              | WebView2 profiles              | Per-service WKWebView stores                  | Per-service WebKitGTK data directories    |
-| Provider unread observations                                         | Native WebView2 message bridge | Bounded native polling of provider outbox     | Bounded native polling of provider outbox |
-| Transport connection status                                          | Native navigation completion   | Unknown after page load                       | Unknown after page load                   |
-| Native notification delivery and preview settings                    | Windows toast integration      | Native notification plugin; candidate         | Native notification plugin; candidate     |
-| Notification activation routed to originating service                | Implemented                    | Unavailable                                   | Candidate, if the desktop reports a tap   |
-| Individual native notification withdrawal                            | Implemented                    | Unavailable                                   | Unavailable                               |
-| Unread rail and window title                                         | Implemented                    | Candidate                                     | Candidate                                 |
-| System tray                                                          | Implemented                    | Candidate                                     | Candidate; desktop support required       |
-| Windows taskbar unread presentation                                  | Implemented                    | Unavailable                                   | Unavailable                               |
-| Managed attachment downloads with native Save As and download status | Implemented through WebView2   | Unavailable                                   | Unavailable                               |
-| External-link confirmation                                           | Implemented                    | Candidate                                     | Candidate                                 |
-| Native menus, window restore and start at login                      | Implemented                    | Candidate; Edit menu and Dock reopen handling | Candidate; desktop session dependent      |
-| Signed update installation                                           | Windows installer              | Application archive; candidate                | AppImage; candidate                       |
+| Capability                                                           | Windows                        | macOS 14+                                        | Linux x64                                 |
+| -------------------------------------------------------------------- | ------------------------------ | ------------------------------------------------ | ----------------------------------------- |
+| Provider sessions and separate accounts                              | WebView2 profiles              | Per-service WKWebView stores                     | Per-service WebKitGTK data directories    |
+| Provider unread observations                                         | Native WebView2 message bridge | Bounded native polling of provider outbox        | Bounded native polling of provider outbox |
+| Transport connection status                                          | Native navigation completion   | Unknown after page load                          | Unknown after page load                   |
+| Native notification delivery and preview settings                    | Windows toast integration      | Native notification plugin; candidate            | Native notification plugin; candidate     |
+| Notification activation routed to originating service                | Implemented                    | Unavailable                                      | Candidate, if the desktop reports a tap   |
+| Individual native notification withdrawal                            | Implemented                    | Unavailable                                      | Unavailable                               |
+| Unread rail and window title                                         | Implemented                    | Candidate                                        | Candidate                                 |
+| System tray                                                          | Implemented                    | Candidate                                        | Candidate; desktop support required       |
+| Windows taskbar unread presentation                                  | Implemented                    | Unavailable                                      | Unavailable                               |
+| Managed attachment downloads with native Save As and download status | WebView2 DownloadStarting      | WKDownload with a save sheet; acceptance pending | WebKitGTK download and GTK file chooser   |
+| External-link confirmation                                           | Implemented                    | Candidate                                        | Candidate                                 |
+| Native menus, window restore and start at login                      | Implemented                    | Candidate; Edit menu and Dock reopen handling    | Candidate; desktop session dependent      |
+| Signed update installation                                           | Windows installer              | Application archive; candidate                   | AppImage; candidate                       |
 
 On Windows, the app checks the live WebView2 interface before offering
 background memory targets. Linux and macOS expose startup order, on-demand
@@ -86,10 +86,9 @@ artifact is the AppImage. A Linux installation launched outside AppImage disable
 inline update installation and directs the user to GitHub Releases for a manual
 package update.
 
-On macOS, the engine's navigation callback can also report subframe loads. The
-current strict provider-origin policy may block cross-origin embedded content;
-the candidate does not include a custom WKNavigationDelegate exception for those
-frames. Test embedded login and content flows explicitly before accepting a provider.
+On macOS, the WKNavigationDelegate distinguishes embedded frames from top-level
+navigation and related-window requests. Test embedded login and content flows
+on each supported architecture before accepting a provider.
 
 Added accounts use separate local stores. The legacy primary `chatplus` instance
 keeps its original default store. Renaming an account keeps its store identity;
@@ -187,9 +186,10 @@ passing test. Windows changes also need [WINDOWS_ACCEPTANCE.md](WINDOWS_ACCEPTAN
    Dock reopen after closing the window and background provider updates.
 9. Verify close-to-tray, restore, quit, second-instance activation and optional
    start at login. On Linux record the desktop and tray/notification services used.
-10. Check external-link destination confirmation and cancellation. On Windows,
-    test authenticated PDF/attachment Save As, duplicates and cancellation. On
-    macOS/Linux record the managed-download limitation and verify the browser path.
+10. Check external-link destination confirmation and cancellation. On each engine,
+    test authenticated PDF/attachment Save As in the original view and a related
+    window, duplicate names, redirects, expired links and cancellation. Verify
+    the saved bytes and the originating account's status.
 11. Test network loss/recovery, provider URL replacement and service removal with
     late callbacks. Confirm stale observations cannot restore a removed session
     or clear newer unread.
