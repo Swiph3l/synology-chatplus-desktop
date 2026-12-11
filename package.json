@@ -27,7 +27,7 @@
     "linkedom": "^0.18.15",
     "prettier": "^3.10.2",
     "typescript": "~7.0.2",
-    "vite": "8.4.1"
+    "vite": "8.4.2"
   },
   "description": "Unofficial cross-platform messaging client for Synology ChatPlus, Synology Chat and experimental integrations.",
   "author": "Swiph3l",
