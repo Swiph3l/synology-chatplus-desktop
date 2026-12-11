@@ -1,5 +1,11 @@
 # Provider compatibility
 
+## 1.1.0 Alpha 4
+
+The [local acceptance report](maintainers/ALPHA_4_ACCEPTANCE.md) distinguishes
+native fixture results, public Spotify and TikTok playback, and checks that
+require an authenticated account or a macOS device.
+
 ## 1.1.0 Alpha 3
 
 | Runtime                                                                | Spotify                                                                                                                                                                                                                                                                                                            | Slack                                                                                                                                                                         | Embedded navigation                                                                                                                                                                                |
