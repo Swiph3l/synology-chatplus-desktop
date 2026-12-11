@@ -16,6 +16,7 @@ All notable changes will be documented here. Versions follow Semantic Versioning
 - Keep keyboard focus in the Notification Center when new events arrive or the last filtered row is cleared or marked read.
 - Supported Spotify catalog links and URIs open in the selected Spotify profile. The Mini Player exposes volume when the embedded player reports a working volume control.
 - Supported TikTok Apple and Facebook sign-in windows stay in the originating account. The login page explains the provider's Google embedded-browser restriction.
+- Update the desktop runtime to Tauri 2.13. Linux uses the upstream GLib bindings that include the fix previously carried by Chat+. macOS keeps the same WebView data-store identifier for each account.
 
 ### Fixed
 
