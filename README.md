@@ -53,7 +53,7 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-The table describes the `1.1.0-alpha.3` source candidate. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
+The table describes the `1.1.0-alpha.4` source candidate. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
 
 | Service           | Status                                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -2,6 +2,43 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.1.0-alpha.4 - prerelease
+
+### Added
+
+- Filter the Notification Center by provider, account and local read state. Related Discord notices share a conversation group when the provider supplies matching evidence.
+- Clear the displayed notices or clear one account's local notification history from its service menu. New arrivals survive a clear made from an older snapshot.
+- See which Spotify account is playing on its sidebar icon, including when its Mini Player is collapsed.
+
+### Improved
+
+- Opening a local notice can invoke its original browser notification while the account and callback are still current. Older notices open the originating account when its session is available.
+- Keep keyboard focus in the Notification Center when new events arrive or the last filtered row is cleared or marked read.
+- Supported Spotify catalog links and URIs open in the selected Spotify profile. The Mini Player exposes volume when the embedded player reports a working volume control.
+- Supported TikTok Apple and Facebook sign-in windows stay in the originating account. The login page explains the provider's Google embedded-browser restriction.
+
+### Fixed
+
+- Let the owning browser session handle attachment buttons and related windows. Previously the opener plugin could silently consume a download click before the browser received it. A Windows fixture reproduced the failure and verified native Save As, cancellation and redirected file contents. [Issue #82](https://github.com/Swiph3l/synology-chatplus-desktop/issues/82)
+- Show a GTK Save dialog for managed attachments and prevent WRY from choosing the current directory when the Downloads directory is unavailable. Use a WKDownload save sheet on macOS, pending native acceptance.
+- Recover an offscreen provider sign-in window onto a visible monitor. Preserve usable positions on secondary displays.
+- Pause TikTok video by default when switching away. A saved explicit choice to keep playing is respected.
+- Update the settings store dependency to include its upstream fix for a lock-order deadlock during load and close.
+
+### Security
+
+- Keep provider notification click routing scoped to a current account and browser event. The local shell receives opaque notice IDs.
+- Update the native TLS and JSON dependencies, replace yanked Rust packages and update the CSS selector parser used by the DOM test suite.
+
+### Performance
+
+- Expire local notification history after 24 hours within the existing 128-entry limit. An open history view schedules a refresh at expiry.
+
+### Known limitations
+
+- Spotify protected full tracks require a compatible system WebView and account. A successful codec or key-system check only describes the runtime.
+- TikTok chat counters and native message notifications remain unavailable. Signed-in provider acceptance and macOS package acceptance are tracked separately.
+
 ## 1.1.0-alpha.3 - prerelease
 
 ### Spotify, Slack and embedded media
