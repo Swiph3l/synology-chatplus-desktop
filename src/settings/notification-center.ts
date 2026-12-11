@@ -310,7 +310,12 @@ export function mountNotificationCenter(
   async function run(action: () => Promise<void>) {
     if (updating) return;
     updating = true;
-    byId<HTMLFieldSetElement>("controls").disabled = true;
+    const controls = byId<HTMLFieldSetElement>("controls");
+    // Disabling a fieldset blurs its focused child in Chromium and WebKit.
+    const focused = controls.contains(document.activeElement)
+      ? (document.activeElement as HTMLElement)
+      : null;
+    controls.disabled = true;
     message();
     try {
       await action();
@@ -318,8 +323,22 @@ export function mountNotificationCenter(
       message("center.error");
     } finally {
       updating = false;
-      byId<HTMLFieldSetElement>("controls").disabled = false;
+      controls.disabled = false;
       showPolicy(false);
+      if (
+        focused &&
+        visible() &&
+        (document.activeElement === document.body ||
+          document.activeElement === focused)
+      ) {
+        const target =
+          controls.contains(focused) && !focused.matches(":disabled, [hidden]")
+            ? focused
+            : (byId("history").querySelector<HTMLElement>(
+                "button:not([hidden])",
+              ) ?? select("service"));
+        target.focus();
+      }
     }
   }
   function change(change: Record<string, unknown>) {

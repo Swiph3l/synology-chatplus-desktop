@@ -187,7 +187,11 @@ test("clearing a displayed conversation excludes other accounts, read rows and n
     byId("history").querySelectorAll(".center-conversation li").length,
     2,
   );
+  byId("clear").focus();
   byId("clear").click();
+  // Browsers move focus to the document when the pending operation disables
+  // the fieldset. LinkeDOM leaves the prior activeElement in place.
+  f.document.body.focus();
   await f.flush();
   assert.deepEqual(
     Array.from(
@@ -197,6 +201,7 @@ test("clearing a displayed conversation excludes other accounts, read rows and n
   );
   assert.equal(byId("history").textContent, "No matching notices.");
   assert.equal(byId("clear").disabled, true);
+  assert.equal(f.document.activeElement, byId("service"));
 });
 
 async function fixture(options = {}) {
