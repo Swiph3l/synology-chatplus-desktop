@@ -33,10 +33,10 @@ pub(crate) async fn available() -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn linux_desktop_entry() -> Option<gtk::gio::DesktopAppInfo> {
+fn linux_desktop_entry() -> Option<gio_unix::DesktopAppInfo> {
     // The spotify-client Debian package owns this entry and links /usr/bin/spotify
     // to the adjacent binary. Ignore user-overridden desktop IDs and PATH entries.
-    let entry = gtk::gio::DesktopAppInfo::from_filename("/usr/share/spotify/spotify.desktop")?;
+    let entry = gio_unix::DesktopAppInfo::from_filename("/usr/share/spotify/spotify.desktop")?;
     let resolved = gtk::glib::find_program_in_path("spotify")?
         .canonicalize()
         .ok()?;
