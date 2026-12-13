@@ -2,6 +2,28 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.1.0 - 2026-12-13
+
+### Accounts and notifications
+
+- Organize accounts into workspaces and groups, pin favorites and use Quick Switch to find a service or command.
+- Filter the Notification Center by account, provider or read state. Clear one account's history without marking messages as read in the service. Chat+ keeps up to 128 notices for 24 hours while it runs.
+- Set quiet hours, temporarily mute a service and choose how much of each message appears in a notification.
+- Search settings, choose which accounts load on demand and preview a configuration backup before restoring it. Sign-ins stay in each local profile.
+
+### Services and media
+
+- Choose which Discord activity lights up the sidebar. See WhatsApp's notification count and activity from Messenger threads and Mattermost channels.
+- Play available Spotify track previews and control playback from another chat with the Mini Player. Full tracks require a compatible WebView and Spotify account.
+- Open TikTok Messages or the full site. Videos pause by default when you switch away. TikTok message notifications and unread badges remain unavailable.
+- Insert GIFs from Mattermost's picker and watch embedded Slack videos inside Chat+. The [service guide](https://github.com/Swiph3l/synology-chatplus-desktop/blob/v1.1.0/docs/PROVIDER_INTEGRATION_UPGRADE.md) covers setup and the limits of experimental integrations.
+
+### Fixes
+
+- Fixed a problem that could leave attachment clicks with no response. The account that opened the attachment now handles the download.
+- Restored the service view on maximized Windows startup and corrected its size beside the sidebar on Linux.
+- Brought offscreen sign-in windows back onto a connected display.
+
 ## 1.1.0-alpha.4 - prerelease
 
 ### Added

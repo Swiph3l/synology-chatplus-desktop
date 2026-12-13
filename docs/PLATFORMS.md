@@ -1,6 +1,6 @@
 # Platform support
 
-The `1.1.0-alpha.4` preview targets Windows, macOS and Linux.
+Chat+ Desktop 1.1.0 targets Windows, macOS and Linux.
 Windows x64 remains the established target. macOS and Linux support is candidate
 work pending native acceptance; successful compilation and fixture tests do not
 establish authenticated-provider or desktop behavior.
@@ -9,12 +9,12 @@ Spotify opens the official Web Player in the configured service profile. Playbac
 
 ## Targets and installation
 
-| Target              | Baseline                              | Web engine    | Prepared packages                                | Status                                                               |
-| ------------------- | ------------------------------------- | ------------- | ------------------------------------------------ | -------------------------------------------------------------------- |
-| Windows x64         | Windows with Microsoft Edge WebView2  | WebView2      | NSIS setup `.exe`                                | Established target; run the Windows acceptance checklist for changes |
-| macOS Apple Silicon | macOS 14 or later, arm64              | WKWebView     | `.dmg`, `.app`; `.app.tar.gz` for signed updates | Candidate; native acceptance pending                                 |
-| macOS Intel         | macOS 14 or later, x86_64             | WKWebView     | `.dmg`, `.app`; `.app.tar.gz` for signed updates | Candidate; native acceptance pending                                 |
-| Linux x64           | Ubuntu 22.04 build baseline for 1.0.6 | WebKitGTK 4.1 | `.AppImage`, `.deb`                              | Candidate; see AppImage startup coverage below                       |
+| Target              | Baseline                             | Web engine    | Prepared packages                                | Status                                                               |
+| ------------------- | ------------------------------------ | ------------- | ------------------------------------------------ | -------------------------------------------------------------------- |
+| Windows x64         | Windows with Microsoft Edge WebView2 | WebView2      | NSIS setup `.exe`                                | Established target; run the Windows acceptance checklist for changes |
+| macOS Apple Silicon | macOS 14 or later, arm64             | WKWebView     | `.dmg`, `.app`; `.app.tar.gz` for signed updates | Candidate; native acceptance pending                                 |
+| macOS Intel         | macOS 14 or later, x86_64            | WKWebView     | `.dmg`, `.app`; `.app.tar.gz` for signed updates | Candidate; native acceptance pending                                 |
+| Linux x64           | Ubuntu 22.04 build baseline          | WebKitGTK 4.1 | `.AppImage`, `.deb`                              | Candidate; see AppImage startup coverage below                       |
 
 Use only packages actually published in [GitHub Releases](https://github.com/Swiph3l/synology-chatplus-desktop/releases).
 The prepared target list is not a list of available downloads. macOS packages are
@@ -134,11 +134,10 @@ tests; they do not substitute for the checklist below.
 
 ## Linux security gate
 
-The GTK3 dependency chain uses a checked local copy of `glib 0.18.5` with the
-upstream fix for
+GTK3 and WebKitGTK now share the upstream `glib 0.22` crate, which includes the fix for
 [RUSTSEC-2024-0429](https://rustsec.org/advisories/RUSTSEC-2024-0429.html).
-Its original archive, complete file inventory, narrow source change and resolved
-Cargo graph are verified separately from registry advisory scans. Linux CI runs
+The build checks the resolved Cargo graph and verifies the archived `glib 0.18.5`
+backport from earlier releases separately. Linux CI runs
 an integration regression in debug and optimized builds. See
 [dependency policy](DEPENDENCY_POLICY.md#linux-advisory-boundary) for the retained
 source provenance and original-registry advisory review.

@@ -1,6 +1,6 @@
 # Using services in Chat+ Desktop 1.1
 
-This guide covers the 1.1 preview, `1.1.0-alpha.3`. After a preview is published, to receive it from an existing installation, open **Settings → Updates**, enable **Include beta updates**, then choose **Save** and **Check for updates**. For a first installation, find the preview and stable installers on the [releases page](https://github.com/Swiph3l/synology-chatplus-desktop/releases).
+To upgrade from 1.0.x or a 1.1.0 alpha, open **Settings → Updates** and choose **Check for updates**. You can leave **Include beta updates** off to receive stable releases only. For a first installation, download the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
 
 ## Add or edit a service
 
@@ -37,4 +37,4 @@ To control a separate desktop player on Windows or Linux, enable **Control the S
 
 Add **TikTok** under **Media and social**, turn on **Enable experimental TikTok**, and choose **Messages** or **Full TikTok**. Save the service and select it in the sidebar. If you see the TikTok start screen after reopening Chat+, choose **Open** to load the site.
 
-Turn on **Pause videos when this service is hidden** if you want videos to pause when you switch away. Return to TikTok and use its playback controls to continue. Read messages in TikTok itself. Chat+ does not display a TikTok unread badge or send TikTok message notifications. Video playback depends on the system web engine and available codecs. [TikTok start screen](screenshots/desktop-110-tiktok-landing.png).
+Videos pause by default when you switch away. Return to TikTok and use its playback controls to continue, or turn off **Pause videos when this service is hidden** to allow background playback. Read messages in TikTok itself. Chat+ does not display a TikTok unread badge or send TikTok message notifications. Video playback depends on the system web engine and available codecs. [TikTok start screen](screenshots/desktop-110-tiktok-landing.png).

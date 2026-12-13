@@ -53,7 +53,7 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-The table describes the `1.1.0-alpha.4` source candidate. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
+The table describes Chat+ Desktop 1.1.0. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.1](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
 
 | Service           | Status                                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -64,7 +64,7 @@ The table describes the `1.1.0-alpha.4` source candidate. See the [provider comp
 | Messenger         | Experimental. Shows a binary indicator for eligible unread thread markers and notification arrivals.                                       |
 | Mattermost        | Experimental. Recognizes channel, thread and team activity and supports marking the selected unread channel as read.                       |
 | Spotify           | Experimental. Opens the official Web Player inside Chat+. The optional Mini Player follows the embedded player or a bound desktop session. |
-| TikTok            | Experimental, opt-in. Opens Messages or the full site on selection. Hidden-video pause is optional.                                        |
+| TikTok            | Experimental, opt-in. Opens Messages or the full site. Videos pause by default when you switch away.                                       |
 | Slack             | Experimental web client with sidebar activity, client notifications and a browser fallback                                                 |
 
 Discord has a dedicated notification adapter and remains experimental. Provider login/SSO, calls
@@ -102,16 +102,6 @@ client with no Meta affiliation.
 - Light, Dark, Retro and System themes; English, Polish, Spanish, German, French,
   Japanese, Traditional Chinese, Brazilian Portuguese and Italian interface.
 - Native menus, zoom/fullscreen, saved window geometry and optional start at login.
-
-Windows x64 remains the established target. Native build and release preparation
-covers macOS 14+ on Apple Silicon
-and Intel, and Linux x64. The 1.0.6 Linux candidate is built on Ubuntu 22.04.
-The published 1.0.5 AppImage requires a newer glibc and exits on Ubuntu 22.04.
-These platforms require
-native acceptance before their support is promoted. Linux uses a verified source
-backport of the upstream glib iterator fix; its native debug/optimized regression
-and every target's security gate must pass before distribution. See
-[platform status and limitations](docs/PLATFORMS.md).
 
 ## Download
 
