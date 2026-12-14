@@ -32,10 +32,10 @@ jobs:
       - run: npm run check:dependencies
       - run: npm run build
       # Swiph3l: Init/analyze exchange saved configuration; keep both on the same commit.
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5 (Node 24)
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.5 (Node 24)
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5 (Node 24)
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.5 (Node 24)
         with:
           category: /language:${{ matrix.language }}
