@@ -1,6 +1,10 @@
-# Using services in Chat+ Desktop 1.1
+# Using services in Chat+ Desktop 1.2
 
-To upgrade from 1.0.x or a 1.1.0 alpha, open **Settings → Updates** and choose **Check for updates**. You can leave **Include beta updates** off to receive stable releases only. For a first installation, download the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
+To upgrade from an earlier release, open **Settings → Updates** and choose **Check for updates**. You can leave **Include beta updates** off to receive stable releases only. For a first installation, download the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
+
+## Find an account or action
+
+In Settings, type a display name to find the account's **Edit** button. You can also search for actions such as **Add service**, **Export saved settings** and **Report a problem**. Use **↓** and **↑** to browse the results. **Enter** moves focus to the control so you can review it before acting. **Escape** clears the results.
 
 ## Add or edit a service
 

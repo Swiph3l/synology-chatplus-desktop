@@ -2,6 +2,23 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.2.0 - 2026-12-15
+
+### Find accounts and actions in Settings
+
+- Search by account name to jump to its Edit button. You can also find Add service, notification tools, configuration backups and Report a problem.
+- Use the arrow keys to move through results. Enter takes you to the matching control without running the action. Escape returns to the search box.
+
+### Fixes
+
+- Resetting a service now restores the shared background policy when you apply and save your changes.
+- Starting a new configuration export removes the previous download link. Failed or delayed exports can no longer offer an outdated backup.
+- Updated the window restoration component to handle a disconnected monitor when reopening the main window.
+
+### Desktop runtime
+
+- Updated Tauri to 2.13.1. Windows builds now skip an unused notification plugin and keep the existing native notification path.
+
 ## 1.1.0 - 2026-12-13
 
 ### Accounts and notifications
