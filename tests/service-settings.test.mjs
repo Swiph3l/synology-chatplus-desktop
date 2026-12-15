@@ -257,6 +257,28 @@ test("service zoom and launch preferences validate, merge external edits and res
   assert.equal(f.services[0].name, "first service");
 });
 
+test("Reset restores inherited background policy without reverting unrelated edits", () => {
+  const f = fixture([
+    { ...service("first"), backgroundPolicy: "always-active" },
+    { ...service("second"), backgroundPolicy: "optimized" },
+  ]);
+  f.manager.edit("first");
+  f.document.getElementById("service-dialog-reset").click();
+  f.cancel();
+  assert.equal(f.services[0].backgroundPolicy, "always-active");
+  f.manager.edit("first");
+  f.document.getElementById("service-dialog-reset").click();
+  applyServiceDialog(f);
+  assert.equal(f.services[0].backgroundPolicy, "inherit");
+  assert.equal(f.services[1].backgroundPolicy, "optimized");
+  f.manager.edit("first");
+  f.services[0].backgroundPolicy = "optimized";
+  setServiceField(f, "zoom", "120");
+  applyServiceDialog(f);
+  assert.equal(f.services[0].backgroundPolicy, "optimized");
+  assert.equal(f.services[0].zoomPercent, 120);
+});
+
 test("audio and system spell checking follow platform and isolated profile capabilities", () => {
   for (const [platform, id, audio, spell] of [
     ["Linux", "first", true, true],

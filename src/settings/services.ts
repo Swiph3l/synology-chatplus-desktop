@@ -1177,6 +1177,10 @@ export function serviceEditor(
             draft.loadOnDemand === opening.loadOnDemand
               ? current.loadOnDemand
               : draft.loadOnDemand,
+          backgroundPolicy:
+            draft.backgroundPolicy === opening.backgroundPolicy
+              ? current.backgroundPolicy
+              : draft.backgroundPolicy,
           showMiniPlayer:
             draft.showMiniPlayer === opening.showMiniPlayer
               ? current.showMiniPlayer
