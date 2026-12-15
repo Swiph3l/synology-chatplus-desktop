@@ -40,7 +40,6 @@ url = "2"
 getrandom = "0.4"
 # Swiph3l: Published updates are signed raw installers; legacy ZIP extraction is unnecessary.
 tauri-plugin-updater = { version = "~2.14.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
-tauri-plugin-notification = "2"
 tokio = { version = "1.53.1", features = ["sync", "time", "macros", "rt"] }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
@@ -57,6 +56,10 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Windows uses native WinRT toasts and the WebView2 notification bridge.
+[target.'cfg(not(windows))'.dependencies]
+tauri-plugin-notification = "2"
 
 [target.'cfg(windows)'.dependencies]
 tauri-runtime = "~2.13"
