@@ -28,26 +28,34 @@ export function mountBackup(
   const apply = host.querySelector<HTMLButtonElement>("[data-apply]")!;
   let selected: { text: string; expected: unknown } | undefined;
   let revision = 0;
+  let exportRevision = 0;
   let download: string | undefined;
   const revoke = () => {
+    link.hidden = true;
+    link.removeAttribute("href");
     if (download) URL.revokeObjectURL(download);
     download = undefined;
   };
-  window.addEventListener("pagehide", revoke, { once: true });
+  window.addEventListener("pagehide", () => {
+    ++exportRevision;
+    revoke();
+  });
 
   host.querySelector("[data-export]")!.addEventListener("click", async () => {
+    const request = ++exportRevision;
+    revoke();
+    status.textContent = "";
     try {
       const file = await invoke("export_configuration");
-      revoke();
+      if (request !== exportRevision) return;
       const blob = new Blob([JSON.stringify(file, null, 2)], {
         type: "application/json",
       });
       link.href = download = URL.createObjectURL(blob);
       link.hidden = false;
       link.focus();
-      status.textContent = "";
     } catch (error) {
-      status.textContent = localizeError(error);
+      if (request === exportRevision) status.textContent = localizeError(error);
     }
   });
 

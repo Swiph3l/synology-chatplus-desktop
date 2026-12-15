@@ -26,6 +26,85 @@ const bundle = await build({
   ],
 });
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+function exportFixture() {
+  const { window, document } = parseHTML("<body><fieldset></fieldset></body>");
+  const host = document.querySelector("fieldset");
+  const pending = [];
+  const revoked = [];
+  let created = 0;
+  const ctx = {
+    window,
+    document,
+    Blob,
+    URL: {
+      createObjectURL: () => "blob:export-" + ++created,
+      revokeObjectURL: (url) => revoked.push(url),
+    },
+    invoke(command) {
+      assert.equal(command, "export_configuration");
+      const request = Promise.withResolvers();
+      pending.push(request);
+      return request.promise;
+    },
+  };
+  runInNewContext(bundle.outputFiles[0].text, ctx);
+  ctx.backup.mountBackup(
+    host,
+    () => true,
+    () => {},
+    () => {},
+  );
+  return {
+    window,
+    revoked,
+    link: host.querySelector("[data-download]"),
+    status: host.querySelector('[role="status"]'),
+    start() {
+      host.querySelector("[data-export]").click();
+      return pending.at(-1);
+    },
+  };
+}
+
+test("a failed new export cannot offer the previous configuration", async () => {
+  const f = exportFixture();
+  f.start().resolve({ version: 2 });
+  await settle();
+  assert.equal(f.link.hidden, false);
+  const previous = f.link.href;
+  const retry = f.start();
+  assert.equal(f.link.hidden, true);
+  assert.equal(f.link.hasAttribute("href"), false);
+  assert.deepEqual(f.revoked, [previous]);
+  retry.reject(new Error("Export failed"));
+  await settle();
+  assert.ok(f.status.textContent);
+  assert.equal(f.link.hidden, true);
+});
+
+test("only the latest export may create a download or update status before pagehide", async () => {
+  const f = exportFixture();
+  const older = f.start();
+  const unsuccessful = f.start();
+  f.start().resolve({ version: 2 });
+  await settle();
+  const current = f.link.href;
+  assert.ok(current);
+  older.resolve({ version: 1 });
+  unsuccessful.reject(new Error("Old error"));
+  await settle();
+  assert.equal(f.link.href, current);
+  assert.equal(f.status.textContent, "");
+  const pending = f.start();
+  f.window.dispatchEvent(new f.window.Event("pagehide"));
+  pending.resolve({ version: 2 });
+  await settle();
+  assert.deepEqual(f.revoked, [current]);
+  assert.equal(f.link.hidden, true);
+  assert.equal(f.link.hasAttribute("href"), false);
+});
+
 test("backup preview is inert, escapes labels and requires a separate import on a clean draft", async () => {
   const { window, document } = parseHTML("<body><fieldset></fieldset></body>");
   const host = document.querySelector("fieldset");
