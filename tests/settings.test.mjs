@@ -1391,6 +1391,101 @@ test("desktop Settings sections support keyboard navigation outside the scrollin
   assert.equal(f.document.querySelector(".server-section").hidden, true);
 });
 
+function searchSettings(f, text) {
+  const search = f.document.getElementById("prefs-search");
+  search.focus();
+  search.value = text;
+  dispatch(f.window, search, "input");
+  return [...f.document.querySelectorAll("#prefs-results button")];
+}
+
+test("settings search navigates account names with the keyboard without opening an editor", async () => {
+  const f = await fixture();
+  const search = f.document.getElementById("prefs-search");
+  const key = (key) =>
+    dispatch(f.window, f.document.activeElement, "keydown", { key });
+  const changed = structuredClone(f.settings);
+  changed.services[0].name = "Studio <a>";
+  changed.services.push({
+    ...changed.services[0],
+    id: "other",
+    name: "Studio B",
+  });
+  f.listeners.get("settings-changed")({ payload: changed });
+  assert.equal(searchSettings(f, "example.com").length, 0);
+  const results = searchSettings(f, "STUDIO");
+  assert.deepEqual(
+    results.map((result) => result.textContent),
+    ["Edit Studio <a>", "Edit Studio B"],
+  );
+  assert.equal(results[0].childElementCount, 0);
+  key("ArrowDown");
+  assert.equal(f.document.activeElement, results[0]);
+  key("ArrowDown");
+  assert.equal(f.document.activeElement, results[1]);
+  key("ArrowUp");
+  assert.equal(f.document.activeElement, results[0]);
+  key("Escape");
+  assert.equal(f.document.activeElement, search);
+  assert.equal(search.value, "");
+  searchSettings(f, "Studio B");
+  key("Enter");
+  assert.equal(
+    f.document.activeElement,
+    f.document.getElementById("service-other-edit"),
+  );
+  assert.equal(f.document.querySelector(".prefs-picker").value, "services");
+  assert.equal(f.document.querySelector("dialog[open]"), null);
+});
+
+test("settings search focuses localized actions without executing them", async () => {
+  const f = await fixture({ settings: { language: "pl" } });
+  const clicked = [];
+  for (const [label, selector] of [
+    ["services.add", "#add-service"],
+    ["report.title", "#settings-support [data-report]"],
+    ["backup.export", "#configuration-backup [data-export]"],
+    ["backup.import", "#configuration-backup [data-file]"],
+    ["center.title", "#notification-center-title"],
+  ]) {
+    const target = f.document.querySelector(selector);
+    target.addEventListener("click", () => clicked.push(label));
+    const text = f.resources.pl[label];
+    const result = searchSettings(f, text).find(
+      (button) => button.textContent === text,
+    );
+    assert.ok(result, label);
+    result.click();
+    assert.equal(target.closest("[data-panel]").hidden, false);
+    assert.equal(f.document.activeElement, target);
+  }
+  assert.deepEqual(clicked, []);
+  assert.equal(f.document.querySelector("dialog[open]"), null);
+  assert.ok(!f.calls.some(({ command }) => command === "export_configuration"));
+});
+
+test("settings search skips unavailable actions and handles stale results", async () => {
+  const f = await fixture();
+  const target = f.document.getElementById("add-service");
+  const panel = f.document.getElementById("panel-services");
+  for (const attribute of ["disabled", "hidden"]) {
+    const [result] = searchSettings(f, "Add service");
+    target.setAttribute(attribute, "");
+    result.click();
+    assert.equal(f.document.activeElement, panel);
+    assert.equal(searchSettings(f, "Add service").length, 0);
+    target.removeAttribute(attribute);
+  }
+  const [account] = searchSettings(f, "Edit ChatPlus");
+  const changed = structuredClone(f.settings);
+  changed.services[0].name = "Office";
+  f.listeners.get("settings-changed")({ payload: changed });
+  account.click();
+  assert.equal(f.document.activeElement, panel);
+  assert.equal(searchSettings(f, "Edit ChatPlus").length, 0);
+  assert.equal(searchSettings(f, "Edit Office").length, 1);
+});
+
 test("settings search reveals nested notification controls and keeps the current draft", async () => {
   const f = await fixture();
   f.listeners.get("settings-section-requested")({

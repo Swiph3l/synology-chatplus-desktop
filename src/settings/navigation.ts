@@ -58,6 +58,27 @@ const sections = [
   ],
 ] as const satisfies readonly (readonly [string, TranslationKey, string])[];
 
+// Only index explicit destinations. Other buttons may contain notice text or
+// destructive actions, and a service card's full text includes its server URL.
+const searchActions = [
+  "#add-service",
+  ".service-edit-button",
+  "#notification-center-title",
+  "#test-notification",
+  "#configuration-backup [data-export]",
+  "#configuration-backup [data-file]",
+  "#settings-support [data-report]",
+].join(",");
+
+function searchableAction(target: HTMLElement) {
+  return (
+    !target.matches(":disabled") &&
+    !target.closest(
+      'dialog, [hidden]:not([data-panel]), [inert], [aria-disabled="true"]',
+    )
+  );
+}
+
 export function navigationMarkup() {
   const search = t("prefs.search");
   return `<aside class="prefs-navigation"><header class="page-header"><img class="brand" src="/chatplus.png" alt="" width="26" height="26"><h1>${t("common.settings")}</h1></header>
@@ -98,10 +119,29 @@ export function bindSettingsSearch(app: HTMLElement) {
     };
     for (const [key, label] of sections) {
       const panel = app.querySelector<HTMLElement>(`[data-panel="${key}"]`)!;
-      add(t(label), key, () => {
+      const focusPanel = () => {
         panel.tabIndex = -1;
         panel.focus();
-      });
+      };
+      add(t(label), key, focusPanel);
+      for (const action of panel.querySelectorAll<HTMLElement>(searchActions)) {
+        if (!searchableAction(action)) continue;
+        const name =
+          action.id === "add-service"
+            ? t("services.add")
+            : (action.getAttribute("aria-label") ??
+              (action.closest("label") ?? action).textContent?.trim());
+        if (!name) continue;
+        add(name, key, () => {
+          // Settings can change while a result is highlighted.
+          if (!panel.contains(action) || !searchableAction(action)) {
+            focusPanel();
+            return;
+          }
+          action.focus();
+          action.scrollIntoView({ block: "nearest" });
+        });
+      }
       for (const row of panel.querySelectorAll<HTMLLabelElement>("label")) {
         const targetId = row.getAttribute("for");
         const ctl = targetId
@@ -145,8 +185,17 @@ export function bindSettingsSearch(app: HTMLElement) {
   });
   results.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      event.preventDefault();
       clear();
       input.focus();
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const buttons = [...results.querySelectorAll("button")];
+      const index = buttons.findIndex(
+        (button) => button === document.activeElement,
+      );
+      if (event.key === "ArrowDown") buttons[index + 1]?.focus();
+      else (buttons[index - 1] ?? input).focus();
     }
   });
   return {

@@ -103,6 +103,9 @@
   border-bottom: 1px solid var(--border);
   font-size: 12px;
 }
+#prefs-results button {
+  overflow-wrap: anywhere;
+}
 #prefs-results:not([hidden]) ~ .settings-tabs {
   display: none;
 }
