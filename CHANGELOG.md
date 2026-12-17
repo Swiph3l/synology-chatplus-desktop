@@ -2,6 +2,12 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.2.1 - 2026-12-17
+
+### Fixes
+
+- Selected answers in Synology ChatPlus polls now have a dark blue background so you can read the answer and vote count in Dark mode. This also applies when System follows a dark appearance.
+
 ## 1.2.0 - 2026-12-15
 
 ### Find accounts and actions in Settings

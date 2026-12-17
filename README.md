@@ -53,7 +53,7 @@ leaves the choice of what to share with you.
 
 ## Supported services
 
-The table describes Chat+ Desktop 1.2.0. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.2](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
+The table describes Chat+ Desktop 1.2.1. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.2](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
 
 | Service           | Status                                                                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
