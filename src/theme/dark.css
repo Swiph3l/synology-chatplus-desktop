@@ -19,6 +19,15 @@
   --eos-bg-fill-theme-light-hover: #243b57;
   --eos-bg-fill-theme-light-active: #294260;
   --eos-fg-on-fill-theme-light: #a8cdff;
+  /* Selected poll options use the EOS info palette. Keep the label, vote
+     count and selection border visible without replacing the native controls. */
+  --eos-bg-fill-info-light: var(--eos-bg-fill-theme-light);
+  --eos-bg-fill-info-light-hover: var(--eos-bg-fill-theme-light-hover);
+  --eos-bg-fill-info-light-active: var(--eos-bg-fill-theme-light-active);
+  --eos-fg-on-fill-info-light: var(--eos-fg-on-fill-theme-light);
+  --eos-fg-on-fill-info-light-hover: var(--eos-fg-primary);
+  --eos-fg-info: var(--eos-fg-on-fill-theme-light);
+  --eos-border-info: var(--eos-fg-theme);
   --eos-fg-primary: #edf1f7;
   --eos-fg-secondary: #aab2bd;
   --eos-fg-tertiary: #7f8997;
