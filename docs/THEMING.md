@@ -119,6 +119,11 @@ tokens lets new and recreated rows use the corrected contrast immediately.
 Controlled surfaces exclude background-color transitions while retaining supported
 movement, opacity and foreground transitions.
 
+Selected poll options use the EOS info palette. In Dark and System with a dark
+OS preference, the light info fills reuse the blue values above. This also keeps
+vote counts and other EOS info text legible. Leave the provider's check marks,
+radio buttons, progress bars and voting behavior intact.
+
 Theme code must not acknowledge unread, dispatch notifications, intercept clicks,
 rewrite link targets or navigate provider pages. Those operations belong to their
 native/provider controllers. See [links and downloads](LINKS_AND_DOWNLOADS.md).
@@ -131,6 +136,8 @@ native/provider controllers. See [links and downloads](LINKS_AND_DOWNLOADS.md).
   bootstrap evaluation. Limit observers to the surfaces that need repair.
 - Exercise incoming messages, conversation switches, threads, history loading,
   composer focus, editing and reactions/menus in Dark, Light, System and Retro modes.
+- Check single and multiple choice polls before and after selection. Verify the
+  answer text, vote count, selection border and keyboard focus at narrow widths.
 - Keep structural coverage for style continuity, selector matching, animation
   contrast, root repair, mode restoration and unmodified link events. Structural
   tests cannot establish that no native Windows frame flashes; visual checks belong

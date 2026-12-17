@@ -627,45 +627,89 @@ test("transient loading, composer, edit and menu surfaces have immediate scoped 
   );
 });
 
+function providerTokens(document) {
+  const result = {};
+  for (const node of [document.documentElement, document.body]) {
+    for (const [, selector, body] of cssRules) {
+      if (
+        /::|:(?:focus|hover)/.test(selector) ||
+        !node.matches(selector.trim())
+      )
+        continue;
+      for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g))
+        result[name] = value.trim();
+    }
+  }
+  // Resolve direct aliases shared by the theme and info palettes.
+  for (const [name, value] of Object.entries(result)) {
+    const alias = /^var\((--[\w-]+)\)$/.exec(value);
+    if (alias) result[name] = result[alias[1]];
+  }
+  return result;
+}
+
+function luminance(hex) {
+  assert.match(hex, /^#[a-f\d]{6}$/i);
+  const channels = hex.match(/[a-f\d]{2}/gi).map((value) => {
+    const channel = parseInt(value, 16) / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+function contrast(a, b) {
+  const first = luminance(a);
+  const second = luminance(b);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
+test("selected poll answers, vote counts and borders stay legible in Dark and dark System", () => {
+  const { window, document, media } = fixture("dark", false);
+  const checkSelection = () => {
+    const palette = providerTokens(document);
+    for (const fill of [
+      "--eos-bg-fill-info-light",
+      "--eos-bg-fill-info-light-hover",
+      "--eos-bg-fill-info-light-active",
+    ]) {
+      const background = palette[fill];
+      assert.ok(luminance(background) < 0.1, fill);
+      for (const text of [
+        "--eos-fg-primary",
+        "--eos-fg-info",
+        "--eos-fg-on-fill-info-light",
+        "--eos-fg-on-fill-info-light-hover",
+      ]) {
+        assert.ok(
+          contrast(background, palette[text]) >= 4.5,
+          text + " on " + fill,
+        );
+      }
+      assert.ok(contrast(background, palette["--eos-border-info"]) >= 3, fill);
+    }
+  };
+  checkSelection();
+  for (const mode of ["light", "retro", "system"]) {
+    window.__chatplusSetTheme(mode);
+    assert.equal(
+      providerTokens(document)["--eos-bg-fill-info-light"],
+      undefined,
+    );
+  }
+  media.matches = true;
+  media.change();
+  checkSelection();
+});
+
 test("provider new-message highlight tokens stay dark blue with readable sender, body and timestamp and preserve the native fade", () => {
   const { window, document, media } = fixture("system", true);
   document.body.innerHTML = `<main class="message-viewer-scrollbar">
     <article class="jump-highlight" id="new-message"><span>Sender</span><time>12:00</time><p>New message</p></article>
     <article id="ordinary-message">Earlier message</article>
   </main>`;
-  const tokens = () => {
-    const result = {};
-    // Read the inherited tokens from selectors that actually match the provider
-    // root/body; the public provider animation consumes theme-light and then
-    // fades to transparent. No message-row color inversion or hard-coded row
-    // background should replace that animation.
-    for (const node of [document.documentElement, document.body]) {
-      for (const [, selector, body] of cssRules) {
-        if (
-          /::|:(?:focus|hover)/.test(selector) ||
-          !node.matches(selector.trim())
-        )
-          continue;
-        for (const [, name, value] of body.matchAll(/(--[\w-]+):\s*([^;]+);/g))
-          result[name] = value.trim();
-      }
-    }
-    return result;
-  };
-  const luminance = (hex) => {
-    const channels = hex.match(/[a-f\d]{2}/gi).map((value) => {
-      const channel = parseInt(value, 16) / 255;
-      return channel <= 0.04045
-        ? channel / 12.92
-        : ((channel + 0.055) / 1.055) ** 2.4;
-    });
-    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-  };
-  const contrast = (a, b) => {
-    const first = luminance(a);
-    const second = luminance(b);
-    return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-  };
+  const tokens = () => providerTokens(document);
   const dark = tokens();
   for (const name of [
     "--eos-bg-fill-theme-light",
