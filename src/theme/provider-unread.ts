@@ -144,7 +144,13 @@ export function installUnreadAdapter(
         ? state.count
         : null,
     conversations: state.conversations,
-    currentConversation: state.currentConversation ?? adapter.readContext(),
+    // Synology ChatPlus shows aggregate badges in the background. Resolving
+    // its scroll container walks the whole thread. Recheck it on foreground.
+    currentConversation:
+      state.currentConversation ??
+      (adapter.source === "chatplus-dom" && !foreground
+        ? null
+        : adapter.readContext()),
     // Republish the unknown state when a login screen replaces a loading SPA.
     // Native verifies the actual top-level login URL before dropping old observations.
     signInScreen: state.signInScreen,
