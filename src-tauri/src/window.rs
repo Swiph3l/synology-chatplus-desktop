@@ -241,22 +241,27 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
                 handle.exit(0);
             }
         }
-        WindowEvent::Resized(_)
-            if state::current(&handle).minimize_to_tray
-                && event_window.is_minimized().unwrap_or(false) =>
-        {
-            let _ = event_window.hide();
-            crate::unread::sync_presentation(&handle);
-            crate::performance::request(&handle);
-        }
         WindowEvent::Resized(_) => {
+            // Avoid cloning settings just to inspect the tray preference on
+            // every resize of a visible window.
+            let minimized = event_window.is_minimized();
+            if matches!(minimized, Ok(true)) && state::current(&handle).minimize_to_tray {
+                was_minimized.store(true, std::sync::atomic::Ordering::Relaxed);
+                let _ = event_window.hide();
+                crate::unread::sync_presentation(&handle);
+                crate::performance::request(&handle);
+                return;
+            }
             crate::service_layout::request(&handle, "resize");
-            crate::unread::sync_presentation(&handle);
-            if let Ok(minimized) = event_window.is_minimized() {
-                if was_minimized.swap(minimized, std::sync::atomic::Ordering::Relaxed) != minimized
-                {
-                    crate::performance::request(&handle);
-                }
+            let Ok(minimized) = minimized else {
+                crate::unread::sync_presentation(&handle);
+                return;
+            };
+            if was_minimized.swap(minimized, std::sync::atomic::Ordering::Relaxed) != minimized {
+                crate::unread::sync_presentation(&handle);
+                crate::performance::request(&handle);
+            } else {
+                crate::unread::sync_resize(&handle);
             }
         }
         WindowEvent::ScaleFactorChanged { .. } => crate::service_layout::request(&handle, "dpi"),
