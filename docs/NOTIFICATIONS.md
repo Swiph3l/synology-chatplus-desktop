@@ -41,6 +41,11 @@ precedence. Center preference controls apply immediately. A quiet-hours range
 can cross midnight and ends at the selected end time. These checks run on
 incoming events, without a background schedule or periodic wakeup.
 
+While the center is open, a one-shot timer updates the selected account's mute
+button at its deadline. The button checks the clock again on click in case
+the system slept. Multiple history changes in one event turn share a single
+snapshot request. An event arriving during that request triggers a fresh read.
+
 The OS delivery budget allows five interruptions per instance in a rolling
 ten-second window, or ten for an instance marked as a priority. The center
 keeps validated arrivals that exceed the OS budget. Priority also influences

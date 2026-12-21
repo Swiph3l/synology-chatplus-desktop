@@ -128,6 +128,86 @@ test("Notification Center groups by account, filters locally and routes only opa
   );
 });
 
+test("Notification Center expires the selected mute without focus and rechecks the deadline on click", async () => {
+  let now = 1_800_000_000_000;
+  const pending = new Map();
+  const f = await fixture({
+    settings: {
+      notificationPolicy: {
+        doNotDisturb: false,
+        quietHours: null,
+        services: {
+          chatplus: { muteUntil: now + 5000, sound: true, preview: null },
+        },
+      },
+    },
+    clock: {
+      Date: class extends Date {
+        static now() {
+          return now;
+        }
+      },
+      setTimeout(fn, delay) {
+        pending.set(fn, delay);
+        return fn;
+      },
+      clearTimeout(fn) {
+        pending.delete(fn);
+      },
+    },
+  });
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const field = (name) => f.document.getElementById("center-" + name);
+  const select = (value) => {
+    field("service").value = value;
+    dispatch(f.window, field("service"), "change");
+  };
+  const expiry = () => [...pending].find(([, delay]) => delay === 5000)?.[0];
+  select("chatplus");
+  assert.equal(field("mute").dataset.muted, "true");
+  assert.ok(field("until").textContent);
+  assert.ok(expiry());
+  select("");
+  assert.equal(expiry(), undefined);
+  select("chatplus");
+  now += 5000;
+  expiry()();
+  assert.equal(field("mute").dataset.muted, "false");
+  assert.equal(field("until").textContent, "");
+  assert.equal(expiry(), undefined);
+  // A sleeping WebView can deliver the click before the timer callback.
+  now -= 5000;
+  select("chatplus");
+  assert.ok(expiry());
+  now += 5000;
+  field("mute").click();
+  await f.flush();
+  const request = f.calls.find(
+    (c) => c.command === "change_notification_policy",
+  );
+  assert.equal(request.args.change.muted, true);
+  assert.equal(request.args.change.id, "chatplus");
+  assert.equal(expiry(), undefined);
+});
+
+test("a burst of notifications needs one snapshot for the open center", async () => {
+  const f = await fixture();
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const reads = () =>
+    f.calls.filter((c) => c.command === "get_notification_center").length;
+  const before = reads();
+  for (let i = 0; i < 100; ++i)
+    f.listeners.get("notification-center-changed")();
+  await f.flush();
+  assert.equal(reads() - before, 1);
+});
+
 test("clearing a displayed conversation excludes other accounts, read rows and new events", async () => {
   const service = {
     provider: "discord",
@@ -322,6 +402,7 @@ async function fixture(options = {}) {
     ...dom,
     setTimeout: () => 1,
     clearTimeout() {},
+    ...options.clock,
     nativeListen: async (event, callback) => {
       listeners.set(event, callback);
       return () => {
@@ -351,6 +432,8 @@ async function fixture(options = {}) {
       }
       if (command === "get_notification_center")
         return structuredClone(centerNotices);
+      if (command === "change_notification_policy")
+        return structuredClone(settings.notificationPolicy);
       if (command === "dismiss_local_notices") {
         centerNotices = centerNotices.filter((n) => !args.ids.includes(n.id));
         return;
