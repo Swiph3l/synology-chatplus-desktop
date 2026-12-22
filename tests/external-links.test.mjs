@@ -55,12 +55,17 @@ function fixture({
       provider,
       origin,
       authenticationDocuments:
-        provider === "spotify"
-          ? [
-              "https://www.facebook.com/v23.0/dialog/oauth",
-              "https://www.facebook.com/login.php",
-            ]
-          : [],
+        {
+          spotify: [
+            "https://www.facebook.com/v23.0/dialog/oauth",
+            "https://www.facebook.com/login.php",
+          ],
+          tiktok: [
+            "https://appleid.apple.com/auth/authorize",
+            "https://www.facebook.com/v18.0/dialog/oauth",
+            "https://www.facebook.com/login.php",
+          ],
+        }[provider] ?? [],
       authenticationOrigins:
         {
           messenger: ["https://accounts.google.com"],
@@ -268,6 +273,78 @@ test("issue 82 routes a Discord download control into its account window while p
   assert.equal(f.anchor.getAttribute("target"), null);
 });
 
+test("Discord attachments targeting the current named window use a related request and restore explicit or inherited targets", async () => {
+  for (const inherited of [false, true]) {
+    const f = fixture({ provider: "discord", origin: "https://discord.com" });
+    const name = "discord-profile";
+    f.document.defaultView.name = name;
+    const href =
+      "https://media.discordapp.net/attachments/11/22/file.png?hm=a%2Fb";
+    f.anchor.setAttribute("href", href);
+    if (inherited) {
+      const base = f.document.createElement("base");
+      base.setAttribute("target", name);
+      f.document.head.append(base);
+      f.anchor.removeAttribute("target");
+    } else {
+      f.anchor.setAttribute("target", name);
+    }
+    assert.equal(f.click().allowed, true);
+    assert.equal(f.anchor.getAttribute("target"), "_blank");
+    assert.equal(f.providerCalls(), 1);
+    assert.deepEqual(f.messages, []);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(f.anchor.getAttribute("target"), inherited ? null : name);
+    assert.equal(f.anchor.getAttribute("href"), href);
+    f.anchor.setAttribute("target", "other-window");
+    assert.equal(f.click().allowed, true);
+    assert.equal(f.anchor.getAttribute("target"), "other-window");
+  }
+});
+
+test("the current window name never promotes ordinary links or untrusted clicks to Discord attachments", () => {
+  const origin = "https://discord.com";
+  const f = fixture({ provider: "discord", origin });
+  const name = "discord-profile";
+  f.document.defaultView.name = name;
+  f.anchor.setAttribute("target", name);
+  f.anchor.href = "https://cdn.discordapp.com/attachments/11/22/file.png";
+  assert.equal(f.click({ isTrusted: false }).allowed, true);
+  assert.equal(f.anchor.getAttribute("target"), name);
+  assert.deepEqual(f.messages, []);
+  for (const href of [
+    "https://cdn.discordapp.com/assets/file.png",
+    "https://cdn.discordapp.com/attachments/11//file.png",
+    "https://cdn.discordapp.com:444/attachments/11/22/file.png",
+    "https://media.discordapp.net.example/attachments/11/22/file.png",
+  ]) {
+    f.anchor.href = href;
+    assert.equal(f.click().allowed, false);
+    assert.equal(f.anchor.getAttribute("target"), name);
+    assert.deepEqual(f.messages.pop(), { chatplusExternalLink: 1, href });
+  }
+});
+
+test("TikTok forwards Google sign-in once for native guidance while Apple and Facebook stay with the provider", () => {
+  for (const target of ["_blank", "_self"]) {
+    const f = fixture({ provider: "tiktok", origin: "https://www.tiktok.com" });
+    f.anchor.target = target;
+    for (const href of [
+      "https://appleid.apple.com/auth/authorize?state=sample",
+      "https://www.facebook.com/v18.0/dialog/oauth?state=sample",
+      "https://www.facebook.com/login.php?next=sample",
+    ]) {
+      f.anchor.href = href;
+      assert.equal(f.click().allowed, true);
+    }
+    const href = "https://accounts.google.com/o/oauth2/v2/auth?state=sample";
+    f.anchor.href = href;
+    assert.equal(f.click().allowed, false);
+    assert.equal(f.providerCalls(), 3);
+    assert.deepEqual(f.messages, [{ chatplusExternalLink: 1, href }]);
+  }
+});
+
 test("Spotify Facebook sign-in anchors stay in the profile and unrelated Facebook links require confirmation", () => {
   const f = fixture({
     provider: "spotify",
@@ -277,6 +354,8 @@ test("Spotify Facebook sign-in anchors stay in the profile and unrelated Faceboo
   f.anchor.href = "https://www.facebook.com/v23.0/dialog/oauth?state=sample";
   assert.equal(f.click().allowed, true);
   f.anchor.href = "https://www.facebook.com/login.php?next=sample";
+  assert.equal(f.click().allowed, true);
+  f.anchor.href = "https://accounts.spotify.com/pl/login/google?state=sample";
   assert.equal(f.click().allowed, true);
   assert.deepEqual(f.messages, []);
   f.anchor.href = "https://www.facebook.com/music/";

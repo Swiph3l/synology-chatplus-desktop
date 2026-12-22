@@ -59,6 +59,8 @@ function externalTarget(
     // The provider retains its click handlers, including file safety prompts.
     if (
       !frameName ||
+      (!frameName.startsWith("_") &&
+        frameName === document.defaultView?.name) ||
       ["_self", "_top", "_parent"].includes(frameName.toLowerCase())
     ) {
       const previous = anchor.getAttribute("target");

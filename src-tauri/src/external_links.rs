@@ -339,12 +339,18 @@ pub(crate) fn external_link_document(service: &ServiceConfig, source: &url::Url)
         || navigation::authentication_document(service, source)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AnchorAction {
+    Confirm(url::Url),
+    TikTokSignInNotice,
+}
+
 fn anchor_message_target(
     service: &ServiceConfig,
     source: &url::Url,
     current: &url::Url,
     json: &str,
-) -> Option<url::Url> {
+) -> Option<AnchorAction> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Intent {
@@ -359,8 +365,31 @@ fn anchor_message_target(
         return None;
     }
     let target = url::Url::parse(&intent.href).ok()?;
+    // The capture listener already consumed this click. Match the native
+    // popup path's guidance without retaining the OAuth URL for confirmation.
+    if crate::tiktok::google_sign_in(service.provider, &target) {
+        return Some(AnchorAction::TikTokSignInNotice);
+    }
     navigation::external_anchor_target(service, &target)?;
-    Some(target)
+    Some(AnchorAction::Confirm(target))
+}
+
+fn handle_anchor_message(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    source: &url::Url,
+    current: &url::Url,
+    json: &str,
+) -> Option<url::Url> {
+    match anchor_message_target(service, source, current, json)? {
+        AnchorAction::Confirm(target) => Some(target),
+        AnchorAction::TikTokSignInNotice => {
+            if crate::services::configured(app, service) {
+                crate::tiktok::sign_in_notice(app, service);
+            }
+            None
+        }
+    }
 }
 
 #[cfg(any(not(windows), test))]
@@ -379,7 +408,7 @@ pub(crate) fn receive_packet(
     let Ok(current) = view.url() else {
         return;
     };
-    if let Some(target) = anchor_message_target(service, source, &current, packet) {
+    if let Some(target) = handle_anchor_message(app, service, source, &current, packet) {
         request(app, service, &target, "main");
     }
 }
@@ -442,7 +471,8 @@ pub fn attach(
                     return Ok(());
                 }
                 let json = CoTaskMemPWSTR::from(json).to_string();
-                let Some(target) = anchor_message_target(&service, &source, &current, &json) else {
+                let Some(target) = handle_anchor_message(&app, &service, &source, &current, &json)
+                else {
                     return Ok(());
                 };
                 let Some(display) = navigation::external_anchor_target(&service, &target) else {
@@ -567,7 +597,7 @@ fn wait_for_popup_anchor(
                     gtk.uri().and_then(|uri| url::Url::parse(&uri).ok()),
                 ) {
                     if let Some(target) = url::Url::parse(&source).ok().and_then(|source| {
-                        anchor_message_target(&service, &source, &current, &message)
+                        handle_anchor_message(&app, &service, &source, &current, &message)
                     }) {
                         request(&app, &service, &target, &label);
                     }
@@ -1133,7 +1163,7 @@ mod tests {
         let json = serde_json::json!({"chatplusExternalLink":1,"href":target.as_str()}).to_string();
         assert_eq!(
             anchor_message_target(&service, &source, &source, &json),
-            Some(target)
+            Some(AnchorAction::Confirm(target))
         );
         let changed: url::Url = "https://web.whatsapp.com/app/#other".parse().unwrap();
         assert!(anchor_message_target(&service, &source, &changed, &json).is_none());
@@ -1146,6 +1176,41 @@ mod tests {
             assert!(anchor_message_target(&service, &source, &current, &json).is_none());
             assert!(anchor_message_target(&service, &current, &current, &json).is_none());
         }
+    }
+
+    #[test]
+    fn tiktok_google_anchor_uses_local_guidance_only_for_a_live_validated_click() {
+        let (mut settings, mut service, _) = fixture();
+        service.provider = crate::providers::ProviderId::Tiktok;
+        service.url = "https://www.tiktok.com/messages".into();
+        service.web.tiktok_experimental = true;
+        settings.services = vec![service.clone()];
+        let source = "https://www.tiktok.com/login".parse().unwrap();
+        let changed = "https://www.tiktok.com/messages".parse().unwrap();
+        let foreign = "https://www.tiktok.com.example/login".parse().unwrap();
+        let packet =
+            |href: &str| serde_json::json!({"chatplusExternalLink":1,"href":href}).to_string();
+        let href = "https://accounts.google.com/o/oauth2/v2/auth?state=sample";
+        let json = packet(href);
+        assert_eq!(
+            anchor_message_target(&service, &source, &source, &json),
+            Some(AnchorAction::TikTokSignInNotice)
+        );
+        assert!(!permitted(&settings, &service, &href.parse().unwrap()));
+        assert!(anchor_message_target(&service, &source, &changed, &json).is_none());
+        assert!(anchor_message_target(&service, &foreign, &foreign, &json).is_none());
+        for href in [
+            "https://user@accounts.google.com/o/oauth2/v2/auth",
+            "https://www.facebook.com/v18.0/dialog/oauth?state=sample",
+            "https://appleid.apple.com/auth/authorize?state=sample",
+        ] {
+            assert!(anchor_message_target(&service, &source, &source, &packet(href)).is_none());
+        }
+        let help = "https://accounts.google.com/help";
+        assert_eq!(
+            anchor_message_target(&service, &source, &source, &packet(help)),
+            Some(AnchorAction::Confirm(help.parse().unwrap()))
+        );
     }
 
     #[test]
@@ -1162,7 +1227,7 @@ mod tests {
         let json = serde_json::json!({"chatplusExternalLink":1,"href":help.as_str()}).to_string();
         assert_eq!(
             anchor_message_target(&service, &source, &source, &json),
-            Some(help)
+            Some(AnchorAction::Confirm(help))
         );
         assert!(source_matches(&service, true, &source, &source));
         assert!(!navigation::provider_document(&service, &source));

@@ -24,6 +24,11 @@ and ordinary navigation retain the native navigation/popup fallback. The bridge
 is separate from provider theming and checks the exact live document, configured
 service and WebView registration before requesting a prompt.
 
+When a TikTok anchor points to the exact Google OAuth endpoint, the bridge
+shows the same local sign-in guidance as a popup request. It discards the
+destination without creating a confirmation or opening a browser. The existing
+Apple and Facebook sign-in routes stay in the account's WebView.
+
 The bundled `external-link` window uses the saved shell theme and language. It displays
 the complete serialized ASCII URI as selectable, read-only text, the destination
 origin and an additional warning for HTTP. The hostname and explicit port appear
@@ -91,8 +96,10 @@ Discord attachment exceptions are limited to credential-free HTTPS on port 443 a
 `cdn.discordapp.com` or `media.discordapp.net`, under a populated
 `/attachments/<channel>/<attachment>/<filename>` path. Do not classify arbitrary CDN
 URLs by extension. A trusted click in Discord on a CDN attachment targeting the
-current document temporarily targets a related window. This also covers a
-cross-origin `<a download>`, which the browser can treat as navigation. The
+current document temporarily targets a related window. This includes an explicit
+or inherited target matching the current window's name and a cross-origin
+`<a download>`, which the browser can treat as navigation. Other named windows
+and embedded frames keep their normal routing. The
 original URL, including its signature, stays on the anchor and Discord can
 still cancel the click or show its file warning. The server response controls
 whether the engine offers a download or displays an inline preview.
