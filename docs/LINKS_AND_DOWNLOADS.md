@@ -38,6 +38,10 @@ and percent escapes remain intact. Do not decode or reconstruct signed query
 strings. Full destinations may contain sensitive values and must not be logged or
 placed in the local page's query string.
 
+**Copy link** copies the retained address, including its query and fragment,
+without approving the request. If the WebView denies clipboard access, the
+prompt selects the address for manual copying. Cancel still closes the prompt.
+
 Rust retains the exact URL, originating service/view and a fresh one-time request
 ID. The frontend receives only the display payload and returns the request ID plus
 an approval or cancellation; it cannot choose a replacement URL. The prompt's IPC
