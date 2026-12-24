@@ -237,6 +237,17 @@ export function mountSpotifyPlayer(
   close.className = "spotify-preview-close";
   const trackStatus = document.createElement("small");
   trackStatus.setAttribute("role", "status");
+  track.addEventListener("input", (event) => {
+    trackStatus.textContent = "";
+    if (!("inputType" in event) || event.inputType !== "insertFromPaste")
+      return;
+    // Chat clients can wrap one URL in angle brackets to suppress previews.
+    // Keep the destination visible and let Rust validate the catalog route.
+    const raw = track.value.trim();
+    const link = /^<([^<>\s]+)>$/.exec(raw)?.[1] ?? raw;
+    if (/^(?:https:\/\/)?open\.spotify\.com(?::443)?\/[^<>\s\\]+$/i.test(link))
+      track.value = /^https:/i.test(link) ? link : "https://" + link;
+  });
   form.append(label, track, submit, full, close, trackStatus);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -255,17 +266,19 @@ export function mountSpotifyPlayer(
     const id = selected?.id;
     if (!id || submit.disabled || !form.reportValidity()) return;
     const request = ++trackRequest;
+    const submitted = track.value;
     full.disabled = submit.disabled = true;
     trackStatus.textContent = "";
     try {
       await invoke("open_spotify_track", {
         id,
-        trackUrl: track.value.trim() || null,
+        trackUrl: submitted.trim() || null,
         destination,
       });
-      if (request === trackRequest) track.value = "";
+      if (request === trackRequest && track.value === submitted)
+        track.value = "";
     } catch (error) {
-      if (request === trackRequest)
+      if (request === trackRequest && track.value === submitted)
         trackStatus.textContent = t(
           error === "invalidTrack" ? "media.invalidTrack" : "rail.openError",
         );
