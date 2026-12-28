@@ -302,6 +302,33 @@ test("Discord attachments targeting the current named window use a related reque
   }
 });
 
+for (const [name, frame] of [
+  ["chat", "chat"],
+  ["_chat", "other"],
+]) {
+  test(`Discord protects the current window ${name} with a frame named ${frame}`, async () => {
+    const f = fixture({ provider: "discord", origin: "https://discord.com" });
+    f.document.defaultView.name = name;
+    const child = f.document.createElement("iframe");
+    child.setAttribute("name", frame);
+    f.document.body.append(child);
+    f.anchor.removeAttribute("rel");
+    f.anchor.href = "https://media.discordapp.net/attachments/11/22/file.png";
+    f.anchor.target = name;
+    assert.equal(f.click().allowed, true);
+    assert.equal(f.anchor.target, "_blank");
+    assert.equal(f.providerCalls(), 1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(f.anchor.target, name);
+
+    f.document.defaultView.name = "different";
+    f.anchor.target = frame;
+    assert.equal(f.click().allowed, true);
+    assert.equal(f.anchor.target, frame);
+    assert.deepEqual(f.messages, []);
+  });
+}
+
 test("the current window name never promotes ordinary links or untrusted clicks to Discord attachments", () => {
   const origin = "https://discord.com";
   const f = fixture({ provider: "discord", origin });

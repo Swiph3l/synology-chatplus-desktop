@@ -102,9 +102,10 @@ Discord attachment exceptions are limited to credential-free HTTPS on port 443 a
 URLs by extension. A trusted click in Discord on a CDN attachment targeting the
 current document temporarily targets a related window. This includes an explicit
 or inherited target matching the current window's name and a cross-origin
-`<a download>`, which the browser can treat as navigation. Other named windows
-and embedded frames keep their normal routing. The
-original URL, including its signature, stays on the anchor and Discord can
+`<a download>`, which the browser can treat as navigation. Match the current
+window before checking child frames, even if a frame uses the same name.
+Names such as `_chat` are literal. Other windows and embedded frames keep
+their normal routing. The original signed URL stays on the anchor and Discord can
 still cancel the click or show its file warning. The server response controls
 whether the engine offers a download or displays an inline preview.
 
