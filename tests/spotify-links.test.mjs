@@ -17,9 +17,16 @@ function fixture() {
     "<html><body><main></main><footer></footer></body></html>",
   );
   const requests = [];
+  const opened = [];
   window.__TAURI_INTERNALS__ = {
     transformCallback: () => 1,
     invoke(command, args) {
+      if (command === "spotify_app_available") return true;
+      if (
+        command === "open_spotify_app" ||
+        command === "open_spotify_web_player"
+      )
+        opened.push([command, args.id]);
       if (command === "open_spotify_track")
         return new Promise((resolve, reject) =>
           requests.push({ ...args, resolve, reject }),
@@ -33,12 +40,15 @@ function fixture() {
     document.querySelector("footer"),
     assert.fail,
     () => {},
-    assert.fail,
+    async ({ id }) => {
+      opened.push(["activate_service", id]);
+    },
   );
   const account = {
     id: "music",
     name: "Music",
     provider: "spotify",
+    url: "https://open.spotify.com/",
     enabled: true,
   };
   view.update([account], account.id, false);
@@ -49,6 +59,16 @@ function fixture() {
   return {
     input,
     requests,
+    opened,
+    account,
+    landing(service) {
+      view.update([service], service.id, true);
+      return [...document.querySelectorAll(".spotify-landing button")];
+    },
+    dispatch(button, type, props = {}) {
+      const event = new window.Event(type, { bubbles: true, cancelable: true });
+      button.dispatchEvent(Object.assign(event, props));
+    },
     open: form.querySelector(".spotify-open-track"),
     status: form.querySelector('[role="status"]'),
     paste(text) {
@@ -126,4 +146,51 @@ test("pasting the original Spotify URL again protects the new edit from both lat
     assert.equal(f.status.textContent, "");
     assert.equal(f.open.disabled, false);
   }
+});
+
+test("Spotify landing buttons keep the pressed session across renames and reject a replacement", async () => {
+  const commands = [
+    "activate_service",
+    "open_spotify_web_player",
+    "open_spotify_app",
+  ];
+  const space = { key: " ", code: "Space" };
+  for (const [index, command] of commands.entries()) {
+    const f = fixture();
+    const button = f.landing(f.account)[index];
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(!button.hidden);
+    f.dispatch(button, "keydown", space);
+    const renamed = { ...f.account, name: "Renamed" };
+    f.landing(renamed);
+    f.dispatch(button, "keyup", space);
+    f.dispatch(button, "click", { detail: 0 });
+    assert.deepEqual(f.opened, [[command, "music"]]);
+
+    f.dispatch(button, "keydown", space);
+    f.landing({ ...renamed, url: "https://open.spotify.com/other" });
+    f.dispatch(button, "keydown", { ...space, repeat: true });
+    f.dispatch(button, "keyup", space);
+    f.dispatch(button, "click", { detail: 0 });
+    assert.equal(f.opened.length, 1);
+    button.click();
+    assert.equal(f.opened.length, 2);
+  }
+});
+
+test("cancelling Space or a pointer press leaves a fresh Spotify landing click usable", () => {
+  const f = fixture();
+  const [button] = f.landing(f.account);
+  f.dispatch(button, "keydown", { key: " " });
+  f.dispatch(button, "blur");
+  f.landing({ ...f.account, id: "studio" });
+  f.dispatch(button, "click", { detail: 0 });
+  f.dispatch(button, "pointerdown", { pointerId: 7 });
+  f.dispatch(button, "pointercancel", { pointerId: 7 });
+  f.landing(f.account);
+  f.dispatch(button, "click", { detail: 1 });
+  assert.deepEqual(f.opened, [
+    ["activate_service", "studio"],
+    ["activate_service", "music"],
+  ]);
 });

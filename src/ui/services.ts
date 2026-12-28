@@ -20,6 +20,7 @@ import {
   type AttachmentDownload,
 } from "../app/downloads";
 import { bindRailReorder } from "./rail-reorder";
+import { sameSession } from "./service-press";
 import { observeServiceViewport } from "./service-viewport";
 import { observeNetworkRecovery } from "./service-recovery";
 import {
@@ -43,9 +44,6 @@ const connectionLabels = {
   error: "common.error",
 } as const satisfies Record<string, TranslationKey>;
 type Connection = keyof typeof connectionLabels;
-
-const sameSession = (a: ServiceConfig, b: ServiceConfig) =>
-  a.id === b.id && a.provider === b.provider && a.url === b.url;
 
 const railContent = (value: Settings) =>
   JSON.stringify([

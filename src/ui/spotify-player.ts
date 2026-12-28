@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ServiceConfig } from "../app/providers";
 import { currentLanguage, t } from "../i18n";
 import { providerIcon } from "./rail-icons";
+import { sameSession, trackServicePress } from "./service-press";
 
 const actions = ["previous", "play", "pause", "next"] as const;
 type Action = (typeof actions)[number];
@@ -80,28 +81,25 @@ export function mountSpotifyPlayer(
   let signInRevision = 0;
   let disposed = false;
 
-  const open = (
-    id: string | undefined,
-    command: "open_spotify_app" | "open_spotify_web_player",
+  const playerButton = (
+    source: () => ServiceConfig | undefined,
+    command?: "open_spotify_app" | "open_spotify_web_player",
   ) => {
-    if (id)
-      void invoke(command, { id }).catch(() => report(t("rail.openError")));
-  };
-  // These buttons are reused when the displayed account changes. A press
-  // must not follow a new account between pointerdown and click.
-  const playerButton = (source: () => ServiceConfig | undefined) => {
-    let pressed: ServiceConfig | undefined;
     const element = document.createElement("button");
     element.type = "button";
-    element.addEventListener("pointerdown", () => {
-      pressed = source();
-    });
+    const press = trackServicePress(element, { source });
     element.addEventListener("click", (event) => {
       const current = source();
-      const target = event.detail && pressed ? pressed : current;
-      pressed = undefined;
-      if (target && target.id === current?.id && element.isConnected)
-        void activate(target);
+      if (!current || !element.isConnected) return;
+      // Assistive technology can click directly, without any preceding press.
+      const held = press.consume(event);
+      if (held && (!held.service || !sameSession(held.service, current)))
+        return;
+      if (command)
+        void invoke(command, { id: current.id }).catch(() =>
+          report(t("rail.openError")),
+        );
+      else void activate(current);
     });
     return element;
   };
@@ -110,10 +108,8 @@ export function mountSpotifyPlayer(
   const name = document.createElement("h1");
   const help = document.createElement("p");
   const openEmbedded = playerButton(() => landingService);
-  const openWeb = button(() =>
-    open(landingService?.id, "open_spotify_web_player"),
-  );
-  const openApp = button(() => open(landingService?.id, "open_spotify_app"));
+  const openWeb = playerButton(() => landingService, "open_spotify_web_player");
+  const openApp = playerButton(() => landingService, "open_spotify_app");
   landing.append(brand(), name, help, openEmbedded, openWeb, openApp);
 
   const compact = button(() => {
@@ -226,10 +222,11 @@ export function mountSpotifyPlayer(
     }
   }
   const panelOpen = playerButton(() => selected);
-  const browserFallback = button(() =>
-    open(selected?.id, "open_spotify_web_player"),
+  const browserFallback = playerButton(
+    () => selected,
+    "open_spotify_web_player",
   );
-  const appFallback = button(() => open(selected?.id, "open_spotify_app"));
+  const appFallback = playerButton(() => selected, "open_spotify_app");
   const preview = document.createElement("details");
   preview.className = "spotify-preview";
   const summary = document.createElement("summary");
@@ -547,6 +544,7 @@ export function mountSpotifyPlayer(
       showLanding,
       configured.map((s) => [
         s.id,
+        s.url,
         s.name,
         s.showMiniPlayer,
         s.controlSpotifyApp,

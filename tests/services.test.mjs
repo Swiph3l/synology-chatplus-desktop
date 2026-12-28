@@ -2186,7 +2186,7 @@ for (const provider of ["tiktok", "spotify"]) {
   );
 }
 
-test("Mini Player ignores a press across account changes and queues a fresh click after the rail", async () => {
+async function miniPlayerSwitchingFixture() {
   const f = await switchingFixture();
   const accounts = ["music", "studio"].map((id) => ({
     id,
@@ -2210,6 +2210,11 @@ test("Mini Player ignores a press across account changes and queues a fresh clic
     (button) => button.textContent === "Open Spotify Web Player",
   );
   assert.ok(open);
+  return { f, open, accounts, select };
+}
+
+test("Mini Player ignores a press across account changes and queues a fresh click after the rail", async () => {
+  const { f, open, accounts, select } = await miniPlayerSwitchingFixture();
   f.dispatch(open, "pointerdown");
   select("studio");
   await f.flush();
@@ -2342,4 +2347,88 @@ test("cancelling a Quick Switch press restores the latest results without activa
   f.dispatch(result, "pointercancel", { pointerId: 1 });
   assert.equal(first().dataset.choice, "service:second");
   assert.ok(!f.calls.some((c) => c.command === "activate_service"));
+});
+
+// Linkedom does not synthesize the native keyboard click on keyup.
+function holdSpace(f, button) {
+  button.focus();
+  const key = { key: " ", code: "Space" };
+  const down = f.dispatch(button, "keydown", key);
+  return () => {
+    if (!button.isConnected || f.document.activeElement !== button) return;
+    const up = f.dispatch(button, "keyup", key);
+    if (!down.defaultPrevented && !up.defaultPrevented)
+      f.dispatch(button, "click", { detail: 0 });
+  };
+}
+
+test("Quick Switch does not follow a replacement while Space is held", async () => {
+  const f = await contextFixture();
+  f.events.get("quick-switch")({});
+  const result = f.document.querySelector('[data-choice="service:first"]');
+  const release = holdSpace(f, result);
+  const changed = structuredClone(f.settings);
+  changed.services[0].url = "https://replacement.example/chat/";
+  f.events.get("services-changed")({ payload: changed });
+
+  release();
+  assert.deepEqual(
+    f.calls.filter((c) => c.command === "activate_service"),
+    [],
+  );
+});
+
+test("Mini Player does not follow a different account while Space is held", async () => {
+  const { f, open, select } = await miniPlayerSwitchingFixture();
+  const release = holdSpace(f, open);
+  select("studio");
+  await f.flush();
+  f.dispatch(open, "keydown", { key: " ", code: "Space", repeat: true });
+  release();
+  assert.deepEqual(f.activations(), []);
+  // A new keyboard click without a keydown can come from assistive software.
+  f.dispatch(open, "click", { detail: 0 });
+  assert.deepEqual(f.activations(), ["studio"]);
+  f.pending[0].resolve();
+  await f.flush();
+});
+
+test("holding Space in Quick Switch accepts a rename of the same session", async () => {
+  const f = await switchingFixture();
+  f.events.get("quick-switch")({});
+  const result = f.document.querySelector('[data-choice="service:first"]');
+  const release = holdSpace(f, result);
+  const changed = structuredClone(f.settings);
+  changed.services[0].name = "Renamed account";
+  f.events.get("services-changed")({ payload: changed });
+  release();
+  assert.deepEqual(f.activations(), ["first"]);
+  f.pending[0].resolve();
+  await f.flush();
+});
+
+test("losing focus cancels a held Quick Switch key and restores the latest order", async () => {
+  const f = await switchingFixture();
+  f.events.get("quick-switch")({});
+  const first = () => f.document.querySelector('[data-choice^="service:"]');
+  const result = first();
+  assert.equal(result.dataset.choice, "service:first");
+  holdSpace(f, result);
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  assert.equal(first(), result);
+  f.dispatch(result, "blur");
+  assert.equal(first().dataset.choice, "service:second");
+  assert.deepEqual(f.activations(), []);
+});
+
+test("Mini Player accepts a fresh Space press on the same account exactly once", async () => {
+  const { f, open } = await miniPlayerSwitchingFixture();
+  const release = holdSpace(f, open);
+  release();
+  assert.deepEqual(f.activations(), ["music"]);
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["music"]);
 });

@@ -56,7 +56,9 @@ The shell sends the clicked ID, provider and URL to a blocking worker. The
 worker checks all three against the enabled service under the lifecycle lock
 before saving. A rename keeps the session valid. The action buttons remain
 mounted across workspace changes, and Quick Switch defers reordering results
-until the current press finishes.
+until the current press finishes. A pointer press or held Space key keeps
+its original session in Quick Switch and the Mini Player. A direct click from
+assistive technology without a preceding press uses the current selection.
 
 A switch updates the selected service, its legacy URL and the visible workspace
 through the atomic store. It skips autostart and native menu updates. A Settings

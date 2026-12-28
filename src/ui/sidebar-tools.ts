@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import { providerIcon, railIcon } from "./rail-icons";
+import { trackServicePress } from "./service-press";
 import {
   providers,
   type ProviderId,
@@ -225,33 +226,15 @@ export function quickSwitch(
   };
   let rendered = "";
   let actions = new Map<string, Choice>();
-  // A selection acknowledgement can reorder Recent between pointerdown and
-  // click. Keep the current choices and their captured profiles until release.
-  let pressed: PointerEvent | undefined;
-  const release = (event: Event) => {
-    const held = pressed;
-    if (!held || ("pointerId" in event && event.pointerId !== held.pointerId))
-      return;
-    window.removeEventListener("pointerup", release, true);
-    window.removeEventListener("pointercancel", release, true);
-    window.removeEventListener("blur", release);
-    const finish = () => {
-      if (pressed !== held) return;
-      pressed = undefined;
+  // A selection acknowledgement may reorder Recent or replace a profile.
+  // Keep the focused result and its action together until the native click.
+  const press = trackServicePress(list, {
+    released() {
       if (element.isConnected) refresh();
-    };
-    if (event.type === "pointerup") window.setTimeout(finish, 0);
-    else finish();
-  };
-  list.addEventListener("pointerdown", (event) => {
-    if (event.button > 0 || event.isPrimary === false) return;
-    pressed = event;
-    window.addEventListener("pointerup", release, true);
-    window.addEventListener("pointercancel", release, true);
-    window.addEventListener("blur", release);
+    },
   });
   const refresh = () => {
-    if (pressed) return;
+    if (press.active()) return;
     const { settings, unread, recent } = snapshot();
     const sidebar = settings.sidebar ?? defaultSidebar;
     const enabled = settings.services.filter((s) => s.enabled);
@@ -369,6 +352,7 @@ export function quickSwitch(
         groups.set(key, group);
       }
       const button = textButton("", () => {
+        if (!button.isConnected) return;
         const action = actions.get(choice.id);
         if (!action) return;
         close();
