@@ -97,6 +97,24 @@ Dependency presence establishes graph reachability, not an exploitable call path
 Do not force incompatible child versions or add a second fixed crate and assume
 the original vulnerable chain is repaired. Prefer compatible parent upgrades.
 
+### Linux D-Bus dependencies
+
+The Tauri notification, opener and single-instance plugins still require
+`zbus` 5 on Linux. Version 5.19.1 includes the
+[backported fix for RUSTSEC-2026-0724](https://github.com/RustSec/advisory-db/pull/3841).
+RustSec separately reports that the standalone
+[`zvariant`](https://rustsec.org/advisories/RUSTSEC-2026-0370.html),
+[`zbus_names`](https://rustsec.org/advisories/RUSTSEC-2026-0371.html) and
+[`zvariant_derive`](https://rustsec.org/advisories/RUSTSEC-2026-0372.html)
+crates are unmaintained. Their functionality moved into `zbus` 6.
+
+After the [Tauri plugin migration](https://github.com/tauri-apps/plugins-workspace/issues/3716),
+review the three plugins together. Updating only `notify-rust` leaves the
+plugins' direct dependencies on `zbus` 5 in place. Check the Linux graph
+for both major versions and rerun the whole-lockfile audit. Exercise
+notification clicks and dismissal, opening an external link and launching
+a second instance on a Linux desktop.
+
 ## Reviewing an update
 
 Record the reason for the change, affected dependency paths, migration details
