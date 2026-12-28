@@ -109,3 +109,21 @@ test("an earlier Spotify navigation cannot clear a newer paste or label it inval
     assert.equal(f.open.disabled, false);
   }
 });
+
+test("pasting the original Spotify URL again protects the new edit from both late outcomes", async () => {
+  const f = fixture();
+  for (const success of [true, false]) {
+    f.paste(link);
+    f.open.click();
+    const request = f.requests.at(-1);
+    f.paste("https://" + link.replace("/track/", "/playlist/"));
+    f.paste("<https://" + link + ">");
+    assert.equal(f.input.value, request.trackUrl);
+    if (success) request.resolve();
+    else request.reject("invalidTrack");
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(f.input.value, request.trackUrl);
+    assert.equal(f.status.textContent, "");
+    assert.equal(f.open.disabled, false);
+  }
+});

@@ -256,7 +256,9 @@ export function mountSpotifyPlayer(
   close.className = "spotify-preview-close";
   const trackStatus = document.createElement("small");
   trackStatus.setAttribute("role", "status");
+  let trackEdit = 0;
   track.addEventListener("input", (event) => {
+    trackEdit++;
     trackStatus.textContent = "";
     if (!("inputType" in event) || event.inputType !== "insertFromPaste")
       return;
@@ -285,7 +287,13 @@ export function mountSpotifyPlayer(
     const id = selected?.id;
     if (!id || submit.disabled || !form.reportValidity()) return;
     const request = ++trackRequest;
+    const edit = trackEdit;
     const submitted = track.value;
+    // Pasting a different link, then the original one, is still a new edit.
+    const unchanged = () =>
+      request === trackRequest &&
+      edit === trackEdit &&
+      track.value === submitted;
     full.disabled = submit.disabled = true;
     trackStatus.textContent = "";
     try {
@@ -294,10 +302,9 @@ export function mountSpotifyPlayer(
         trackUrl: submitted.trim() || null,
         destination,
       });
-      if (request === trackRequest && track.value === submitted)
-        track.value = "";
+      if (unchanged()) track.value = "";
     } catch (error) {
-      if (request === trackRequest && track.value === submitted)
+      if (unchanged())
         trackStatus.textContent = t(
           error === "invalidTrack" ? "media.invalidTrack" : "rail.openError",
         );

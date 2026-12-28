@@ -24,7 +24,7 @@ On Windows, a release-mode Chat+ fixture on a separate private desktop opened th
 
 ### Track previews inside Chat+
 
-You can paste a single `open.spotify.com/…` link without the HTTPS prefix or a link enclosed in angle brackets by a chat app. The Mini Player shows the resulting HTTPS address and waits for you to choose an action. If you paste another link while the first one opens, the new link stays in the field.
+You can paste a single `open.spotify.com/…` link without the HTTPS prefix or a link enclosed in angle brackets by a chat app. The Mini Player shows the resulting HTTPS address and waits for you to choose an action. If you edit the field while a link opens, the earlier result cannot clear the new text or mark it invalid, even if you paste the same address again.
 
 The Mini Player accepts HTTPS links and Spotify URIs for tracks, playlists and albums. **Open in Web Player** rebuilds the catalog URL and opens it in the chosen account. **Track preview** accepts tracks. Clicking a `spotify:track:`, `spotify:album:` or `spotify:playlist:` anchor in the official player also opens the corresponding HTTPS page in its current account. Sharing parameters are discarded. Unknown URI forms stay outside this mapping. [Spotify URIs and IDs](https://developer.spotify.com/documentation/web-api/concepts/spotify-uris-ids)
 
