@@ -2186,6 +2186,50 @@ for (const provider of ["tiktok", "spotify"]) {
   );
 }
 
+test("Mini Player ignores a press across account changes and queues a fresh click after the rail", async () => {
+  const f = await switchingFixture();
+  const accounts = ["music", "studio"].map((id) => ({
+    id,
+    name: id,
+    enabled: true,
+    provider: "spotify",
+    url: "https://open.spotify.com/",
+  }));
+  const select = (activeService) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [...f.settings.services, ...accounts],
+        activeService,
+      },
+    });
+  select("music");
+  f.document.querySelector(".spotify-compact").click();
+  await f.flush();
+  const open = [...f.document.querySelectorAll(".spotify-panel button")].find(
+    (button) => button.textContent === "Open Spotify Web Player",
+  );
+  assert.ok(open);
+  f.dispatch(open, "pointerdown");
+  select("studio");
+  await f.flush();
+  assert.ok(open.isConnected);
+  f.dispatch(open, "click", { detail: 1 });
+  assert.deepEqual(f.activations(), []);
+
+  f.button("second").click();
+  f.button("first").click();
+  open.click();
+  assert.deepEqual(f.activations(), ["second"]);
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "studio"]);
+  const { id, provider, url } = accounts[1];
+  assert.deepEqual({ ...f.calls.at(-1).args }, { id, provider, url });
+  f.pending[1].resolve();
+  await f.flush();
+});
+
 test("an explicit native creation error after a selection update retries the repeated click", async () => {
   const f = await switchingFixture();
   f.button("second").click();
