@@ -2479,10 +2479,15 @@ test("custom RGB colors persist through Settings Save and reopen independently f
   );
 });
 
-test("switching workspaces keeps a Settings drag, focus and unsaved edits alive", async () => {
+async function assertSettingsDragSurvivesRailChange(updateRail) {
   const services = twoServices("synology-chatplus");
   const f = await fixture({
-    settings: { services, activeService: "first", serverUrl: services[0].url },
+    settings: {
+      services,
+      activeService: "first",
+      serverUrl: services[0].url,
+      sidebar: { width: 240, workspace: "Work" },
+    },
   });
   openEdit(f, "first");
   setServiceField(f, "name", "Work draft");
@@ -2495,14 +2500,12 @@ test("switching workspaces keeps a Settings drag, focus and unsaved edits alive"
   dispatch(f.window, f.document, "pointermove", { ...pointer, clientY: 240 });
   assert.ok(card.classList.contains("is-dragging"));
   const selection = structuredClone(f.settings);
-  selection.activeService = "second";
-  selection.serverUrl = services[1].url;
-  selection.sidebar = { ...selection.sidebar, workspace: "Home" };
+  updateRail(selection);
   f.listeners.get("settings-changed")({ payload: selection });
   await f.flush();
   assert.ok(handle.isConnected && handle.hasPointerCapture(7));
   assert.equal(f.document.activeElement, handle);
-  assert.equal(f.document.getElementById("server").value, services[1].url);
+  assert.equal(f.document.getElementById("server").value, selection.serverUrl);
   assert.ok(card.classList.contains("is-dragging"));
   dispatch(f.window, f.document, "pointerup", pointer);
   submitSettings(f);
@@ -2514,8 +2517,22 @@ test("switching workspaces keeps a Settings drag, focus and unsaved edits alive"
     ["second", "first"],
   );
   assert.equal(saved.services[1].name, "Work draft");
-  assert.equal(saved.activeService, "second");
-  assert.equal(saved.sidebar.workspace, "Home");
+  assert.equal(saved.activeService, selection.activeService);
+  assert.deepEqual(saved.sidebar, selection.sidebar);
+}
+
+test("switching workspaces keeps a Settings drag, focus and unsaved edits alive", async () => {
+  await assertSettingsDragSurvivesRailChange((selection) => {
+    selection.activeService = "second";
+    selection.serverUrl = selection.services[1].url;
+    selection.sidebar.workspace = "Home";
+  });
+});
+
+test("resizing the sidebar preserves the Settings drag, focus and unsaved edits", async () => {
+  await assertSettingsDragSurvivesRailChange((selection) => {
+    selection.sidebar.width = 320;
+  });
 });
 
 test("a service change accompanying a selection still updates the Settings cards", async () => {

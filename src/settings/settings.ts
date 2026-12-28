@@ -610,11 +610,11 @@ export async function renderSettings() {
       new URLSearchParams(location.search).get("section") ?? "general",
     );
   const acceptExternalSettings = (payload: Settings) => {
-    // The rail owns selection and sidebar state. A switch must not rebuild
-    // cards under a captured pointer or reset an open editor's draft.
+    // The rail owns selection and sidebar state. Neither switching nor
+    // resizing the rail should rebuild cards under a captured pointer.
     if (
       (original.activeService !== payload.activeService ||
-        original.sidebar?.workspace !== payload.sidebar?.workspace) &&
+        JSON.stringify(original.sidebar) !== JSON.stringify(payload.sidebar)) &&
       JSON.stringify({
         ...original,
         activeService: payload.activeService,
