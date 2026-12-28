@@ -2479,6 +2479,89 @@ test("custom RGB colors persist through Settings Save and reopen independently f
   );
 });
 
+test("switching workspaces keeps a Settings drag, focus and unsaved edits alive", async () => {
+  const services = twoServices("synology-chatplus");
+  const f = await fixture({
+    settings: { services, activeService: "first", serverUrl: services[0].url },
+  });
+  openEdit(f, "first");
+  setServiceField(f, "name", "Work draft");
+  applyServiceDialog(f);
+  const card = f.document.getElementById("service-first-settings");
+  const handle = card.querySelector('[data-action="drag"]');
+  const pointer = { button: 0, pointerId: 7, clientX: 30, clientY: 20 };
+  handle.focus();
+  dispatch(f.window, handle, "pointerdown", pointer);
+  dispatch(f.window, f.document, "pointermove", { ...pointer, clientY: 240 });
+  assert.ok(card.classList.contains("is-dragging"));
+  const selection = structuredClone(f.settings);
+  selection.activeService = "second";
+  selection.serverUrl = services[1].url;
+  selection.sidebar = { ...selection.sidebar, workspace: "Home" };
+  f.listeners.get("settings-changed")({ payload: selection });
+  await f.flush();
+  assert.ok(handle.isConnected && handle.hasPointerCapture(7));
+  assert.equal(f.document.activeElement, handle);
+  assert.equal(f.document.getElementById("server").value, services[1].url);
+  assert.ok(card.classList.contains("is-dragging"));
+  dispatch(f.window, f.document, "pointerup", pointer);
+  submitSettings(f);
+  await f.flush();
+  const saved = f.calls.find((c) => c.command === "save_settings").args
+    .settings;
+  assert.deepEqual(
+    saved.services.map((s) => s.id),
+    ["second", "first"],
+  );
+  assert.equal(saved.services[1].name, "Work draft");
+  assert.equal(saved.activeService, "second");
+  assert.equal(saved.sidebar.workspace, "Home");
+});
+
+test("a service change accompanying a selection still updates the Settings cards", async () => {
+  const f = await fixture({
+    settings: { services: twoServices(), activeService: "first" },
+  });
+  const changed = structuredClone(f.settings);
+  changed.activeService = "second";
+  changed.services[1].name = "Updated account";
+  f.listeners.get("settings-changed")({ payload: changed });
+  assert.equal(
+    f.document.querySelector("#service-second-settings .service-card-name")
+      .textContent,
+    "Updated account",
+  );
+});
+
+test("a switch with a concurrent Spotify preference change preserves an unrelated draft", async () => {
+  const services = twoServices();
+  Object.assign(services[1], {
+    provider: "spotify",
+    url: "https://open.spotify.com/",
+    showMiniPlayer: true,
+    controlSpotifyApp: false,
+    notifications: false,
+  });
+  const f = await fixture({ settings: { services, activeService: "first" } });
+  openEdit(f, "first");
+  setServiceField(f, "name", "Pending edit");
+  applyServiceDialog(f);
+  const updated = structuredClone(f.settings);
+  updated.activeService = "second";
+  updated.serverUrl = services[1].url;
+  updated.services[1].showMiniPlayer = false;
+  updated.services[1].controlSpotifyApp = true;
+  f.listeners.get("settings-changed")({ payload: updated });
+  submitSettings(f);
+  await f.flush();
+  const saved = f.calls.find((c) => c.command === "save_settings").args
+    .settings;
+  assert.equal(saved.activeService, "second");
+  assert.equal(saved.services[0].name, "Pending edit");
+  assert.equal(saved.services[1].showMiniPlayer, false);
+  assert.equal(saved.services[1].controlSpotifyApp, true);
+});
+
 test("external rail ordering merges into dirty name and RGB fields when Settings order is untouched", async () => {
   const f = await fixture({
     settings: { services: twoServices(), activeService: "first" },

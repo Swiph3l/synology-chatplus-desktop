@@ -123,6 +123,11 @@ saves lock controls until native persistence is acknowledged. Notification
 Center delivery controls use immediate native commands and report their updated
 policy to the form.
 
+A change confined to the selection and sidebar updates the saved baseline,
+legacy server field and permission probe. Service cards retain pointer capture,
+focus and local edits. Concurrent profile or preference edits still go through
+the normal merge, including Spotify Mini Player and desktop control preferences.
+
 The local configuration backup exports an allowlist of service addresses,
 display preferences, organization, shortcuts, performance and notification
 policy. Share it only with people who should know the server addresses. Saved
