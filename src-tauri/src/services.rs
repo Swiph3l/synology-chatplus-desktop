@@ -863,42 +863,73 @@ fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> R
     Ok(())
 }
 
-/// Activate only the existing session that produced a retained notification.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Activation {
+    Busy,
+    Stale,
+    Activated,
+}
+
+impl Lifecycle {
+    fn try_activation(
+        &self,
+        restore: impl FnOnce() -> Result<Activation, String>,
+    ) -> Result<Activation, String> {
+        let _transition = match self.0.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(Activation::Busy),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("Service unavailable.".into()),
+        };
+        restore()
+    }
+}
+
 pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(), String> {
+    match try_activate_configured(app, service, |_| true)? {
+        Activation::Activated => Ok(()),
+        Activation::Busy => Err("Service is changing. Try again.".into()),
+        Activation::Stale => Err("Notification service is no longer configured.".into()),
+    }
+}
+
+/// Never wait for a worker which may itself be waiting for this UI thread.
+/// Only contention is retryable. Once focus or persistence begins, never replay it.
+pub(crate) fn try_activate_configured(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    current: impl FnOnce(&state::Settings) -> bool,
+) -> Result<Activation, String> {
     let lifecycle = app.state::<Lifecycle>();
-    // Swiph3l: Toast COM callbacks belong to the UI apartment. Fail a concurrent
-    // settings transition instead of blocking that UI behind native worker calls.
-    let _transition = lifecycle
-        .0
-        .try_lock()
-        .map_err(|_| "Service is changing. Try again.")?;
-    let settings = state::current(app);
-    if !configured_identity(&settings, service) {
-        return Err("Notification service is no longer configured.".into());
-    }
-    let startup = lifecycle
-        .1
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if startup.stopping
-        || startup
-            .creating
-            .as_ref()
-            .is_some_and(|ticket| ticket.identity.id == service.id)
-    {
-        return Err("Notification service is not ready.".into());
-    }
-    drop(startup);
-    if app.get_webview(&label(&service.id)).is_none() {
-        return Err("Notification session is no longer available.".into());
-    }
-    let window = app
-        .get_window("main")
-        .ok_or("Desktop window unavailable.")?;
-    crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
-    // The authoritative identity and existing view stay protected by the
-    // transition lock. This path cannot create a WebView on the COM/UI thread.
-    show_selection(app, settings, &service.id)
+    lifecycle.try_activation(|| {
+        let settings = state::current(app);
+        if !configured_identity(&settings, service) || !current(&settings) {
+            return Ok(Activation::Stale);
+        }
+        let startup = lifecycle
+            .1
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if startup.stopping
+            || startup
+                .creating
+                .as_ref()
+                .is_some_and(|ticket| ticket.identity.id == service.id)
+        {
+            return Err("Notification service is not ready.".into());
+        }
+        drop(startup);
+        if app.get_webview(&label(&service.id)).is_none() {
+            return Err("Notification session is no longer available.".into());
+        }
+        let window = app
+            .get_window("main")
+            .ok_or("Desktop window unavailable.")?;
+        crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
+        // The authoritative identity and existing view stay protected by the
+        // transition lock. This path cannot create a WebView on the COM/UI thread.
+        show_selection(app, settings, &service.id)?;
+        Ok(Activation::Activated)
+    })
 }
 
 fn reorder_configuration(settings: &mut state::Settings, ids: &[String]) -> Result<bool, String> {
@@ -1152,6 +1183,35 @@ mod removal_tests {
         for locale in ["C", "POSIX", "pl_PL.UTF-8", "en_US", "zh_TW.Big5"] {
             assert!(!webkit_exposes_posix_tag(locale));
         }
+    }
+
+    #[test]
+    fn notification_contention_can_retry_only_before_the_first_side_effect() {
+        let lifecycle = Lifecycle::default();
+        let mut calls = 0;
+        let mut restore = || {
+            assert!(
+                lifecycle.0.try_lock().is_err(),
+                "identity check and focus share one lock"
+            );
+            calls += 1;
+            Ok(Activation::Activated)
+        };
+        let busy = lifecycle.0.lock().unwrap();
+        assert_eq!(lifecycle.try_activation(&mut restore), Ok(Activation::Busy));
+        drop(busy);
+        assert_eq!(
+            lifecycle.try_activation(&mut restore),
+            Ok(Activation::Activated)
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(
+            lifecycle.try_activation(|| Ok(Activation::Stale)),
+            Ok(Activation::Stale)
+        );
+        assert!(lifecycle
+            .try_activation(|| Err("focus failed".into()))
+            .is_err());
     }
 
     #[test]

@@ -135,11 +135,38 @@ pub fn activate_notification(app: &AppHandle, service_id: Option<&str>) -> Resul
     Ok(())
 }
 
-pub fn activate_notification_for(
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn activate_notification_for(
     app: &AppHandle,
     service: &crate::providers::ServiceConfig,
-) -> Result<(), String> {
-    crate::services::activate_configured(app, service)
+    bridge_id: u64,
+    selected_at_click: Option<&str>,
+    started: std::time::Instant,
+) -> Result<crate::services::Activation, String> {
+    // A delayed timer after sleep must not bring a stale account to the front.
+    if started.elapsed() >= std::time::Duration::from_millis(750) {
+        return Err("Notification activation timed out.".into());
+    }
+    crate::services::try_activate_configured(app, service, |settings| {
+        crate::notification_bridge::activation_selection_current(
+            selected_at_click,
+            settings.active_service.as_deref(),
+            &service.id,
+        ) && crate::notification_bridge::current_bridge(app, &service.id, bridge_id)
+    })
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn retry_notification_focus(
+    app: &AppHandle,
+    retry: impl FnOnce(&AppHandle) + Send + 'static,
+) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let dispatcher = handle.clone();
+        let _ = dispatcher.run_on_main_thread(move || retry(&handle));
+    });
 }
 
 fn notification_destination<'a>(

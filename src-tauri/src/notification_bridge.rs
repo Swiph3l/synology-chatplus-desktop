@@ -1219,8 +1219,8 @@ fn queue_activation_fence(app: &tauri::AppHandle, token: u64) {
     }
 }
 
-#[cfg(any(windows, test))]
-fn activation_selection_current(
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn activation_selection_current(
     at_click: Option<&str>,
     current: Option<&str>,
     target: &str,
@@ -1238,6 +1238,12 @@ fn activation_read_intent(
 
 #[cfg(windows)]
 fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
+    attempt_activation_focus(app, token, std::time::Instant::now());
+}
+
+#[cfg(windows)]
+fn attempt_activation_focus(app: &tauri::AppHandle, token: u64, started: std::time::Instant) {
+    use crate::services::Activation;
     let context = ACTIVATION_FOCUS.with(|values| values.borrow_mut().take(token));
     let Some(context) = context else {
         return;
@@ -1245,28 +1251,35 @@ fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
     use crate::diagnostics::{
         notification, NotificationEvent as Event, NotificationReason as Reason,
     };
-    let selected = crate::state::current(app).active_service;
-    let selection_valid = activation_selection_current(
+    // Retry just the restore, never ReportClicked. A fresh token invalidates
+    // the original renderer fence and timeout. COM objects stay on this thread.
+    let succeeded = match crate::window::activate_notification_for(
+        app,
+        &context.service,
+        context.bridge_id,
         context.selected_at_click.as_deref(),
-        selected.as_deref(),
-        &context.service.id,
-    );
-    if !selection_valid
-        || !crate::services::configured(app, &context.service)
-        || !current_bridge(app, &context.service.id, context.bridge_id)
-    {
-        notification(
-            app,
-            &context.service.id,
-            Event::ToastSuppressed,
-            Reason::ActivationUnavailable,
-            context.generation,
-        );
-        return;
-    }
-    // A provider-owned close during its onclick is expected. It must not cancel
-    // restoring the originating account after that public callback was accepted.
-    let succeeded = crate::window::activate_notification_for(app, &context.service).is_ok();
+        started,
+    ) {
+        Ok(Activation::Busy) => {
+            let next = ACTIVATION_FOCUS.with(|values| values.borrow_mut().replace(context));
+            crate::window::retry_notification_focus(app, move |app| {
+                attempt_activation_focus(app, next, started)
+            });
+            return;
+        }
+        Ok(Activation::Stale) => {
+            notification(
+                app,
+                &context.service.id,
+                Event::ToastSuppressed,
+                Reason::ActivationUnavailable,
+                context.generation,
+            );
+            return;
+        }
+        Ok(Activation::Activated) => true,
+        Err(_) => false,
+    };
     if !succeeded {
         let _ = app.emit_to("main", "notification-issue", ());
     }
@@ -2815,6 +2828,19 @@ mod tests {
             "onclick commonly closes its own notification"
         );
         assert!(!lifecycle.can_show());
+    }
+
+    #[test]
+    fn busy_focus_retry_supersedes_the_renderer_timeout_but_not_a_later_click() {
+        let mut pending = PendingQueries::default();
+        let fence = pending.replace("work");
+        let route = pending.take(fence).unwrap();
+        let retry = pending.replace(route);
+        assert_eq!(pending.take(fence), None);
+        let later = pending.replace("personal");
+        assert_eq!(pending.take(retry), None);
+        assert_eq!(pending.take(later), Some("personal"));
+        assert_eq!(pending.take(later), None);
     }
 
     #[test]

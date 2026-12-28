@@ -24,7 +24,7 @@ pub struct Tracking {
     pub last_status: String,
     pub last_send_succeeded: Option<bool>,
     last_permission: Option<NativeState>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", test))]
     activations: WebkitActivations,
 }
 
@@ -47,6 +47,7 @@ impl Tracking {
 #[derive(Default)]
 struct WebkitActivations {
     next: i32,
+    latest_tap: Option<i32>,
     routes: std::collections::VecDeque<(i32, WebkitActivation)>,
 }
 
@@ -93,6 +94,12 @@ impl WebkitActivations {
         Some(self.next)
     }
 
+    fn tap(&mut self, id: i32) -> Option<WebkitActivation> {
+        let route = self.take(id)?;
+        self.latest_tap = Some(id);
+        Some(route)
+    }
+
     fn take(&mut self, id: i32) -> Option<WebkitActivation> {
         let position = self.routes.iter().position(|(key, _)| *key == id)?;
         self.routes.remove(position).map(|(_, route)| route)
@@ -101,9 +108,6 @@ impl WebkitActivations {
 
 #[cfg(target_os = "linux")]
 pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result<()> {
-    use crate::diagnostics::{
-        notification, NotificationEvent as Event, NotificationReason as Reason,
-    };
     let handle = app.clone();
     app.notification().on_action(move |action| {
         let Some(id) = action.notification().map(|value| value.id()) else {
@@ -118,58 +122,96 @@ pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .activations
-            .take(id);
+            .tap(id);
         let Some(route) = route else {
             return;
         };
         let app = handle.clone();
-        let _ = handle.run_on_main_thread(move || {
-            let service_id = &route.service.id;
-            if !crate::services::configured(&app, &route.service)
-                || !crate::notification_bridge::current_bridge(&app, service_id, route.bridge_id)
+        let selection = crate::state::current(&app).active_service;
+        let started = Instant::now();
+        let _ = handle
+            .run_on_main_thread(move || activate_webkit_route(&app, id, route, selection, started));
+    })
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn activate_webkit_route(
+    app: &AppHandle,
+    tap: i32,
+    route: WebkitActivation,
+    selection: Option<String>,
+    started: Instant,
+) {
+    use crate::diagnostics::{
+        notification, NotificationEvent as Event, NotificationReason as Reason,
+    };
+    use crate::services::Activation;
+    if app
+        .state::<Service>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .activations
+        .latest_tap
+        != Some(tap)
+    {
+        return;
+    }
+    let service_id = &route.service.id;
+    let succeeded = match crate::window::activate_notification_for(
+        app,
+        &route.service,
+        route.bridge_id,
+        selection.as_deref(),
+        started,
+    ) {
+        Ok(Activation::Busy) => {
+            crate::window::retry_notification_focus(app, move |app| {
+                activate_webkit_route(app, tap, route, selection, started)
+            });
+            return;
+        }
+        Ok(Activation::Stale) => return,
+        Ok(Activation::Activated) => true,
+        Err(_) => false,
+    };
+    if succeeded && crate::notification_bridge::current_bridge(app, service_id, route.bridge_id) {
+        if let (Some(view), Some(script)) = (
+            app.get_webview(&crate::services::label(service_id)),
+            route.target.script(&route.service, "click"),
+        ) {
+            let callback_app = app.clone();
+            let id = service_id.clone();
+            let generation = route.arrival_generation;
+            if view
+                .eval_with_callback(script, move |result| {
+                    notification(
+                        &callback_app,
+                        &id,
+                        Event::ProviderActivated,
+                        if result == "true" {
+                            Reason::ProviderActivation
+                        } else {
+                            Reason::ProviderActivationFallback
+                        },
+                        generation,
+                    );
+                })
+                .is_ok()
             {
                 return;
             }
-            let succeeded = crate::window::activate_notification_for(&app, &route.service).is_ok();
-            if succeeded {
-                if let (Some(view), Some(script)) = (
-                    app.get_webview(&crate::services::label(service_id)),
-                    route.target.script(&route.service, "click"),
-                ) {
-                    let callback_app = app.clone();
-                    let id = service_id.clone();
-                    let generation = route.arrival_generation;
-                    if view
-                        .eval_with_callback(script, move |result| {
-                            notification(
-                                &callback_app,
-                                &id,
-                                Event::ProviderActivated,
-                                if result == "true" {
-                                    Reason::ProviderActivation
-                                } else {
-                                    Reason::ProviderActivationFallback
-                                },
-                                generation,
-                            );
-                        })
-                        .is_ok()
-                    {
-                        return;
-                    }
-                }
-            }
-            if !succeeded {
-                let _ = app.emit_to("main", "notification-issue", ());
-            }
-            let (event, reason) = if succeeded {
-                (Event::ProviderActivated, Reason::ProviderActivationFallback)
-            } else {
-                (Event::ToastSuppressed, Reason::ActivationFailed)
-            };
-            notification(&app, service_id, event, reason, route.arrival_generation);
-        });
-    })
+        }
+    }
+    if !succeeded {
+        let _ = app.emit_to("main", "notification-issue", ());
+    }
+    let (event, reason) = if succeeded {
+        (Event::ProviderActivated, Reason::ProviderActivationFallback)
+    } else {
+        (Event::ToastSuppressed, Reason::ActivationFailed)
+    };
+    notification(app, service_id, event, reason, route.arrival_generation);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1092,16 +1134,24 @@ mod tests {
         let personal = activations.retain(route("personal", 6)).unwrap();
         let work = activations.retain(route("work", 7)).unwrap();
         assert!(activations.take(0).is_none());
-        let clicked = activations.take(work).unwrap();
+        let clicked = activations.tap(work).unwrap();
         assert_eq!(clicked.service.id, "work");
         assert_eq!(clicked.bridge_id, 7);
         assert_eq!(clicked.arrival_generation, 19);
-        assert!(activations.take(work).is_none());
+        assert!(activations.tap(work).is_none());
+        assert_eq!(activations.latest_tap, Some(work));
+        let next = activations.retain(route("personal", 8)).unwrap();
+        assert!(activations.tap(next).is_some());
+        // A second click supersedes a busy restoration. Closing a different
+        // notification does not supersede it.
+        assert!(activations.take(personal).is_some());
+        assert_eq!(activations.latest_tap, Some(next));
+        let oldest = activations.retain(route("personal", 9)).unwrap();
         for _ in 0..DELIVERY_HISTORY_LIMIT {
             activations.retain(route("work", 7)).unwrap();
         }
         assert_eq!(activations.routes.len(), DELIVERY_HISTORY_LIMIT);
-        assert!(activations.take(personal).is_none());
+        assert!(activations.take(oldest).is_none());
     }
 
     #[test]

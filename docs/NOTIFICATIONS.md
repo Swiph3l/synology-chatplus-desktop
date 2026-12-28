@@ -393,6 +393,13 @@ the originating enabled service. It does not create another desktop instance or
 acknowledge any unread arrival. Dismissal, timeout and window restore also leave
 unread unchanged.
 
+On Windows and Linux, a tap can arrive while a cold service is opening.
+If the lifecycle lock is busy, the UI retries the restore every 50 ms for up
+to 750 ms. Each attempt checks the selected account, the original session
+and its browser bridge under the lock. A newer tap supersedes the pending
+restore. A different manual selection or replacement session cancels it.
+Retries never replay the provider click, focus change or settings write.
+
 On the owning COM apartment, the retained native browser notification receives
 `ReportClicked` before native focus, allowing the provider's own handler to route
 its conversation before focus can close that browser notification.
