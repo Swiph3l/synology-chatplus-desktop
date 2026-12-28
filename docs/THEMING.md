@@ -22,6 +22,9 @@ controls. `--canvas` and `--sidebar` distinguish the navigation and content
 areas. `--selection` marks the active choice. Keep unread dots or counts distinct
 from the focus outline and expose their meaning through accessible names.
 Use the existing provider icons in the rail, catalog and service policy list.
+Use `--field-border` for field boundaries and `--muted` for placeholders.
+Check both Light and Dark against the adjacent surface. Retro keeps its
+inset controls and dedicated placeholder color.
 
 A confirmed update or a verified download ready to install highlights the
 footer’s version button. Light and Retro use green (`#087443`) with white

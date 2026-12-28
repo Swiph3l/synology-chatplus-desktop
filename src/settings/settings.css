@@ -38,7 +38,7 @@
 .prefs-navigation .prefs-search {
   width: 100%;
   height: var(--control-height);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius);
   background: var(--canvas);
   color: inherit;
@@ -467,7 +467,7 @@
   padding: 4px 8px;
   color: inherit;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: var(--control-radius, 5px);
 }
 .provider-disclosure summary {
@@ -1248,7 +1248,7 @@
   font: inherit;
   color: inherit;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--field-border);
   border-radius: 4px;
   padding: 7px 9px;
 }
