@@ -51,6 +51,8 @@ one in-flight selection. The shell keeps only the most recent waiting choice.
 The pending marker follows that choice. A failed view creation rejects an
 explicit selection so a second click can retry. At startup the shell stays
 available for recovery. A successful retry clears only the activation error.
+A later footer notice supersedes that error. Removing, disabling or replacing
+the failed session also clears it.
 
 If a native selection moves away from the requested service before its command
 returns, the late reply cannot confirm another click. Discard a repeat from

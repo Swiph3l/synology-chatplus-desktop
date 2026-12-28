@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import type { ServiceConfig } from "../app/providers";
 import {
   updateHasError,
   isPrereleaseVersion,
@@ -40,10 +41,9 @@ export function createFooter(version: string) {
   reload.dataset.railKey = "footer:reload";
   reload.hidden = true;
   reload.addEventListener("click", () => {
-    void invoke("reload_active_service").catch(() => {
-      issue = t("errors.reload");
-      refreshStatus();
-    });
+    void invoke("reload_active_service").catch(() =>
+      report(t("errors.reload")),
+    );
   });
   const status = document.createElement("button");
   status.type = "button";
@@ -63,7 +63,7 @@ export function createFooter(version: string) {
   let includeBetaUpdates: boolean | undefined;
   let connection: string | undefined;
   let issue = "";
-  let activationFailed = false;
+  let activationFailure: ServiceConfig | undefined;
 
   const refreshStatus = () => {
     // Availability comes from the updater's resolved target, including one
@@ -102,7 +102,7 @@ export function createFooter(version: string) {
         })
       : "";
     const text =
-      (activationFailed ? t("rail.openError") : "") ||
+      (activationFailure ? t("rail.openError") : "") ||
       issue ||
       (connection === "offline" ? t("footer.status.offline") : "") ||
       (connection === "error" ? t("common.error") : "") ||
@@ -122,7 +122,7 @@ export function createFooter(version: string) {
     status.title = text;
     status.disabled =
       !text ||
-      activationFailed ||
+      Boolean(activationFailure) ||
       Boolean(issue) ||
       connection === "offline" ||
       connection === "error" ||
@@ -130,11 +130,17 @@ export function createFooter(version: string) {
     reload.hidden = connection !== "offline" && connection !== "error";
     status.classList.toggle("actionable", !status.disabled);
   };
+  const report = (message: string) => {
+    // A retry can uncover an older notice, but a newer report supersedes
+    // both the notice and the transient error.
+    activationFailure = undefined;
+    issue = message;
+    refreshStatus();
+  };
   const openSection = (section: string) => {
-    void invoke("open_settings", { section }).catch(() => {
-      issue = t("rail.settingsError");
-      refreshStatus();
-    });
+    void invoke("open_settings", { section }).catch(() =>
+      report(t("rail.settingsError")),
+    );
   };
   updateButton.addEventListener("click", () => openSection("updates"));
   status.addEventListener("click", () => openSection("updates"));
@@ -199,13 +205,13 @@ export function createFooter(version: string) {
   return {
     element,
     refresh,
-    report(message: string) {
-      issue = message;
-      refreshStatus();
+    report,
+    get activationFailure() {
+      return activationFailure;
     },
-    setActivationFailed(failed: boolean) {
-      if (activationFailed === failed) return;
-      activationFailed = failed;
+    setActivationFailure(target?: ServiceConfig) {
+      if (activationFailure === target) return;
+      activationFailure = target;
       refreshStatus();
     },
     setUpdate(snapshot: UpdateSnapshot) {

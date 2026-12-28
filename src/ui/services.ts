@@ -166,6 +166,11 @@ export async function renderServices() {
         waiting = undefined;
       switching.stale = true;
     }
+    if (
+      footer.activationFailure &&
+      (selectionChanged || !available(snapshot, footer.activationFailure))
+    )
+      footer.setActivationFailure();
     settings = snapshot;
   };
   const showPending = () => {
@@ -194,11 +199,11 @@ export async function renderServices() {
       const { id, provider, url } = target;
       await invoke("activate_service", { id, provider, url });
       if (switching.stale) return;
-      footer.setActivationFailed(false);
+      footer.setActivationFailure();
       if (waiting && sameSession(waiting, target)) waiting = undefined;
     } catch {
       if (!switching.stale && !waiting && available(settings, target))
-        footer.setActivationFailed(true);
+        footer.setActivationFailure(target);
     } finally {
       switching = undefined;
       const next = waiting;

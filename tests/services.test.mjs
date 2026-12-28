@@ -2349,6 +2349,69 @@ test("cancelling a Quick Switch press restores the latest results without activa
   assert.ok(!f.calls.some((c) => c.command === "activate_service"));
 });
 
+test("attachment completion supersedes a rejected activation in the footer", async () => {
+  const f = await switchingFixture();
+  const status = () => f.document.querySelector(".footer-status").textContent;
+  f.button("second").click();
+  f.pending[0].reject(new Error("fixture"));
+  await f.flush();
+  assert.match(status(), /Could not open service/);
+  f.events.get("attachment-download")({
+    payload: {
+      serviceId: "first",
+      state: "completed",
+      path: "C:\\Downloads\\example.txt",
+    },
+  });
+  assert.match(status(), /example\.txt/);
+  f.button("second").click();
+  f.pending[1].resolve();
+  await f.flush();
+  assert.match(status(), /example\.txt/);
+});
+
+test("removing a failed service clears its activation error", async () => {
+  const f = await switchingFixture();
+  const status = () => f.document.querySelector(".footer-status").textContent;
+  f.button("second").click();
+  f.pending[0].reject(new Error("fixture"));
+  await f.flush();
+  assert.match(status(), /Could not open service/);
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      activeService: "first",
+      services: [f.settings.services[0]],
+    },
+  });
+  f.events.get("connection-changed")({ payload: "connected" });
+  assert.doesNotMatch(status(), /Could not open service/);
+});
+
+test("the activation error follows a rename but never transfers to a replacement session", async () => {
+  const f = await switchingFixture();
+  const status = () => f.document.querySelector(".footer-status").textContent;
+  f.button("second").click();
+  f.pending[0].reject(new Error("fixture"));
+  await f.flush();
+  const update = (patch) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [
+          f.settings.services[0],
+          { ...f.settings.services[1], ...patch },
+        ],
+      },
+    });
+  update({ name: "Renamed" });
+  assert.match(status(), /Could not open service/);
+  update({ url: "https://replacement.example/" });
+  assert.doesNotMatch(status(), /Could not open service/);
+  update({});
+  assert.doesNotMatch(status(), /Could not open service/);
+});
+
 test("a repeated request survives a native switch back before the first reply", async () => {
   const f = await switchingFixture();
   f.button("second").click();
