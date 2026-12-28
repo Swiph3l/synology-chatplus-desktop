@@ -2349,6 +2349,75 @@ test("cancelling a Quick Switch press restores the latest results without activa
   assert.ok(!f.calls.some((c) => c.command === "activate_service"));
 });
 
+test("a repeated request survives a native switch back before the first reply", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "first" },
+  });
+  f.button("second").click();
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "second"]);
+  f.pending[1].resolve();
+  await f.flush();
+});
+
+test("an older repeated click cannot undo a later native switch back", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  f.button("second").click();
+  for (const activeService of ["second", "first"]) {
+    f.events.get("services-changed")({
+      payload: { ...f.settings, activeService },
+    });
+  }
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second"]);
+});
+
+test("an unrelated sidebar update does not replay a successful selection", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      sidebar: {
+        expanded: false,
+        width: 320,
+        unreadOnly: false,
+        workspace: "",
+        collapsed: [],
+        entries: {},
+        shortcut: "primary-k",
+      },
+    },
+  });
+  f.button("second").click();
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second"]);
+});
+
+test("a new activation after re-enabling a service is not folded into the older request", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  const disabled = structuredClone(f.settings);
+  disabled.services[1].enabled = false;
+  f.events.get("services-changed")({ payload: disabled });
+  f.events.get("services-changed")({ payload: f.settings });
+  f.button("second").click();
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "second"]);
+  f.pending[1].resolve();
+  await f.flush();
+});
+
 // Linkedom does not synthesize the native keyboard click on keyup.
 function holdSpace(f, button) {
   button.focus();

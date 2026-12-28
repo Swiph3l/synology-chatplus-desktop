@@ -52,6 +52,10 @@ The pending marker follows that choice. A failed view creation rejects an
 explicit selection so a second click can retry. At startup the shell stays
 available for recovery. A successful retry clears only the activation error.
 
+If a native selection moves away from the requested service before its command
+returns, the late reply cannot confirm another click. Discard a repeat from
+before the change and preserve a fresh request made after it.
+
 The shell sends the clicked ID, provider and URL to a blocking worker. The
 worker checks all three against the enabled service under the lifecycle lock
 before saving. A rename keeps the session valid. The action buttons remain

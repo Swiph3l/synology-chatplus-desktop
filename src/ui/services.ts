@@ -148,12 +148,29 @@ export async function renderServices() {
   let settingsObserved = false;
   // Native selection serializes persistence, WebView visibility and focus.
   // Keep the most recent request instead of queueing a worker for every click.
-  let switching: ServiceConfig | undefined;
+  let switching: { target: ServiceConfig; stale: boolean } | undefined;
   let waiting: ServiceConfig | undefined;
   const available = (snapshot: Settings, target: ServiceConfig) =>
     snapshot.services.some((s) => s.enabled && sameSession(s, target));
+  const acceptSettings = (snapshot: Settings) => {
+    const selectionChanged = settings.activeService !== snapshot.activeService;
+    if (waiting && !available(snapshot, waiting)) waiting = undefined;
+    if (
+      switching &&
+      (!available(snapshot, switching.target) ||
+        (selectionChanged && settings.activeService === switching.target.id))
+    ) {
+      // Discard repeats made before the native selection moved on. A new
+      // click after that change must survive the old command's late reply.
+      if (waiting && sameSession(waiting, switching.target))
+        waiting = undefined;
+      switching.stale = true;
+    }
+    settings = snapshot;
+  };
   const showPending = () => {
-    const target = waiting ?? switching;
+    const target =
+      waiting ?? (switching?.stale ? undefined : switching?.target);
     const id = target && available(settings, target) ? target.id : undefined;
     for (const button of app.querySelectorAll<HTMLButtonElement>(
       ".rail-services button[data-service]",
@@ -170,16 +187,17 @@ export async function renderServices() {
       showPending();
       return;
     }
-    switching = target;
+    switching = { target, stale: false };
     showPending();
     try {
       // Use the profile the user pressed, even if Settings reused its ID.
       const { id, provider, url } = target;
       await invoke("activate_service", { id, provider, url });
+      if (switching.stale) return;
       footer.setActivationFailed(false);
       if (waiting && sameSession(waiting, target)) waiting = undefined;
     } catch {
-      if (!waiting && available(settings, target))
+      if (!switching.stale && !waiting && available(settings, target))
         footer.setActivationFailed(true);
     } finally {
       switching = undefined;
@@ -238,7 +256,7 @@ export async function renderServices() {
         expected,
       });
       if (revision === settingsRevision) {
-        settings = saved;
+        acceptSettings(saved);
         settingsObserved = true;
         render();
       }
@@ -284,7 +302,7 @@ export async function renderServices() {
       const saved = await invoke<Settings>("reorder_services", { ids });
       // Swiph3l: Settings broadcasts can contain newer mute/active/preferences changes.
       if (settingsRevision === revision) {
-        settings = saved;
+        acceptSettings(saved);
         settingsObserved = true;
         footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
       }
@@ -734,7 +752,6 @@ export async function renderServices() {
   await listen<Settings>("services-changed", ({ payload }) => {
     settingsObserved = true;
     settingsRevision++;
-    if (waiting && !available(payload, waiting)) waiting = undefined;
     const previousServices = settings.services.filter((s) => s.enabled);
     const nextServices = payload.services.filter((s) => s.enabled);
     if (
@@ -753,7 +770,7 @@ export async function renderServices() {
         connections.delete(id);
       }
     }
-    settings = payload;
+    acceptSettings(payload);
     remember(settings.activeService);
     setLanguage(settings.language ?? "en");
     pane?.refresh();
@@ -762,6 +779,7 @@ export async function renderServices() {
     // Replacing a button between pointerdown and pointerup loses the click.
     // A selection alone changes no labels, colors, buckets or button positions.
     if (railContent(payload) === renderedContent) {
+      if (switching?.stale) showPending();
       for (const button of app.querySelectorAll<HTMLButtonElement>(
         ".rail-services button[data-service]",
       )) {
@@ -850,7 +868,7 @@ export async function renderServices() {
   )
     footer.setConnection(connection.value);
   if (!settingsObserved && initialSettings.status === "fulfilled") {
-    settings = initialSettings.value;
+    acceptSettings(initialSettings.value);
     setLanguage(settings.language ?? "en");
     footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
     footer.refresh();
