@@ -70,7 +70,9 @@ Quick Switch and the footer bind **Reload service** to the session at the
 start of the press. The shell checks that the same ID, provider and URL
 are still active. The native worker repeats the check under the lifecycle
 lock before it reloads a view or recreates a missing one. A stale request
-leaves the new selection untouched.
+leaves the new selection untouched. The footer shows a reload failure only
+for the latest attempt on the current session. A retry, a newer report or
+a restored connection retires that error.
 
 A switch updates the selected service, its legacy URL and the visible workspace
 through the atomic store. It skips autostart and native menu updates. A Settings

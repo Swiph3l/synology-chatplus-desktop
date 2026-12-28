@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import type { ServiceConfig } from "../app/providers";
-import { trackServicePress } from "./service-press";
+import { sameSession, trackServicePress } from "./service-press";
 import {
   updateHasError,
   isPrereleaseVersion,
@@ -20,7 +20,6 @@ function icon(path: string) {
 export function createFooter(
   version: string,
   activeService: () => ServiceConfig | undefined,
-  reloadService: (service: ServiceConfig) => Promise<void>,
 ) {
   const element = document.createElement("footer");
   element.className = "app-footer";
@@ -71,8 +70,15 @@ export function createFooter(
   let connection: string | undefined;
   let issue = "";
   let activationFailure: ServiceConfig | undefined;
+  let reloadAttempt: { target: ServiceConfig; failed: boolean } | undefined;
 
   const refreshStatus = () => {
+    const active = activeService();
+    if (
+      reloadAttempt &&
+      (!active || !sameSession(active, reloadAttempt.target))
+    )
+      reloadAttempt = undefined;
     // Availability comes from the updater's resolved target, including one
     // retained after a temporary recheck/download failure. History alone is
     // insufficient: startup and preference changes have no resolved target.
@@ -109,6 +115,7 @@ export function createFooter(
         })
       : "";
     const text =
+      (reloadAttempt?.failed ? t("errors.reload") : "") ||
       (activationFailure ? t("rail.openError") : "") ||
       issue ||
       (connection === "offline" ? t("footer.status.offline") : "") ||
@@ -129,19 +136,42 @@ export function createFooter(
     status.title = text;
     status.disabled =
       !text ||
+      !!reloadAttempt?.failed ||
       Boolean(activationFailure) ||
       Boolean(issue) ||
       connection === "offline" ||
       connection === "error" ||
       !update?.latestVersion;
     reload.hidden =
-      (connection !== "offline" && connection !== "error") || !activeService();
+      (connection !== "offline" && connection !== "error") || !active;
     status.classList.toggle("actionable", !status.disabled);
+  };
+  // Both entry points share one status. A retry or a newer notice retires
+  // the old request even if the same account is selected again later.
+  const reloadService = async (target: ServiceConfig) => {
+    const active = activeService();
+    if (!active || !sameSession(active, target)) return;
+    // Reload also retries creation when the original view failed to open.
+    if (activationFailure && sameSession(activationFailure, target))
+      activationFailure = undefined;
+    const attempt = { target, failed: false };
+    reloadAttempt = attempt;
+    refreshStatus();
+    const { id, provider, url } = target;
+    try {
+      await invoke("reload_active_service", { id, provider, url });
+      if (reloadAttempt === attempt) reloadAttempt = undefined;
+    } catch {
+      if (reloadAttempt !== attempt) return;
+      attempt.failed = true;
+      refreshStatus();
+    }
   };
   const report = (message: string) => {
     // A retry can uncover an older notice, but a newer report supersedes
     // both the notice and the transient error.
     activationFailure = undefined;
+    reloadAttempt = undefined;
     issue = message;
     refreshStatus();
   };
@@ -214,16 +244,19 @@ export function createFooter(
     element,
     refresh,
     report,
+    reloadService,
     get activationFailure() {
       return activationFailure;
     },
     setActivationFailure(target?: ServiceConfig) {
-      if (activationFailure === target) return;
+      if (!target && !activationFailure) return;
+      if (target) reloadAttempt = undefined;
       activationFailure = target;
       refreshStatus();
     },
     setUpdate(snapshot: UpdateSnapshot) {
       update = snapshot;
+      reloadAttempt = undefined;
       issue = "";
       refreshStatus();
     },
@@ -235,6 +268,7 @@ export function createFooter(
     },
     setConnection(value: string) {
       connection = value;
+      if (value === "connected") reloadAttempt = undefined;
       refreshStatus();
     },
   };

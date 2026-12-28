@@ -2566,7 +2566,14 @@ test("Mini Player accepts a fresh Space press on the same account exactly once",
 });
 
 async function reloadFixture(surface) {
-  const f = await contextFixture();
+  const pending = [];
+  const f = await contextFixture((command) => {
+    if (command === "reload_active_service")
+      return new Promise((resolve, reject) =>
+        pending.push({ resolve, reject }),
+      );
+    if (command === "activate_service") throw new Error("failed to open");
+  });
   const first = {
     ...f.settings.services[0],
     url: "https://nas.example/chat/",
@@ -2594,7 +2601,8 @@ async function reloadFixture(surface) {
     f.calls
       .filter(({ command }) => command === "reload_active_service")
       .map(({ args }) => args && { ...args });
-  return { ...f, first, second, update, reload, requests };
+  const status = () => f.document.querySelector(".footer-status").textContent;
+  return { ...f, first, second, update, reload, requests, pending, status };
 }
 
 function holdReloadPointer(f, button) {
@@ -2688,4 +2696,93 @@ test("the footer ignores a reload after the connection recovers", async () => {
   button.click();
   await f.flush();
   assert.deepEqual(f.requests(), []);
+});
+
+test("returning to the same account cannot revive a previous reload error", async () => {
+  const f = await reloadFixture("Quick Switch");
+  f.reload().click();
+  f.update({}, f.second.id);
+  f.update();
+  f.pending[0].reject(new Error("late rejection"));
+  await f.flush();
+  assert.doesNotMatch(f.status(), /Could not reload/);
+});
+
+test("a successful footer retry supersedes an older pending Quick Switch reload", async () => {
+  const f = await reloadFixture("Quick Switch");
+  f.reload().click();
+  f.document.querySelector(".footer-reload").click();
+  f.pending[1].resolve();
+  await f.flush();
+  f.pending[0].reject(new Error("late rejection"));
+  await f.flush();
+  assert.doesNotMatch(f.status(), /Could not reload/);
+});
+
+test("a reload failure follows a rename but clears on retry or session replacement", async () => {
+  const f = await reloadFixture("footer");
+  f.reload().click();
+  f.update({ name: "Renamed" });
+  f.pending[0].reject(new Error("failed"));
+  await f.flush();
+  assert.match(f.status(), /Could not reload/);
+  f.reload().click();
+  f.pending[1].resolve();
+  await f.flush();
+  assert.doesNotMatch(f.status(), /Could not reload/);
+  f.reload().click();
+  f.pending[2].reject(new Error("failed"));
+  await f.flush();
+  assert.match(f.status(), /Could not reload/);
+  f.update({ url: "https://new.example/" });
+  assert.doesNotMatch(f.status(), /Could not reload/);
+});
+
+test("a newer download notice takes precedence over a delayed reload error", async () => {
+  const f = await reloadFixture("footer");
+  f.reload().click();
+  f.events.get("attachment-download")({
+    payload: { serviceId: f.first.id, state: "completed", path: "example.txt" },
+  });
+  assert.match(f.status(), /example\.txt/);
+  f.pending[0].reject(new Error("late rejection"));
+  await f.flush();
+  assert.match(f.status(), /example\.txt/);
+});
+
+test("connection recovery invalidates a delayed reload failure", async () => {
+  const f = await reloadFixture("footer");
+  f.reload().click();
+  f.events.get("connection-changed")({ payload: "connected" });
+  f.pending[0].reject(new Error("late rejection"));
+  await f.flush();
+  assert.doesNotMatch(f.status(), /Could not reload/);
+});
+
+test("recreating a missing view from the footer clears its activation error", async () => {
+  const f = await reloadFixture("footer");
+  f.button(f.second.id).click();
+  f.update({}, f.second.id);
+  f.events.get("connection-changed")({ payload: "error" });
+  await f.flush();
+  assert.match(f.status(), /Could not open service/);
+  f.reload().click();
+  f.events.get("connection-changed")({ payload: "connected" });
+  f.pending[0].resolve();
+  await f.flush();
+  assert.equal(f.status(), "");
+});
+
+test("a fresh failure opening another account supersedes a reload failure", async () => {
+  const f = await reloadFixture("footer");
+  f.button(f.second.id).click();
+  await f.flush();
+  assert.match(f.status(), /Could not open service/);
+  f.reload().click();
+  f.pending[0].reject(new Error("failed"));
+  await f.flush();
+  assert.match(f.status(), /Could not reload/);
+  f.button(f.second.id).click();
+  await f.flush();
+  assert.match(f.status(), /Could not open service/);
 });
