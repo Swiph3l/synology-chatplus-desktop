@@ -756,19 +756,47 @@ fn opens_selected_view(service: &ServiceConfig, explicit: bool) -> bool {
     }
 }
 pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
+    // Native menu commands take their target from the current selection.
     let settings = state::current(app);
     let service = settings
         .active()
         .ok_or_else(|| crate::i18n::t(app, "errors.openService"))?;
-    if let Some(view) = app.get_webview(&label(&service.id)) {
-        if reserved(app, &service.id) {
-            return Ok(());
-        }
-        return view
-            .reload()
-            .map_err(|_| crate::i18n::t(app, "errors.reload"));
+    reload_session(app, &service.id, service.provider, &service.url)
+}
+
+fn active_reload_target(
+    settings: &state::Settings,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> bool {
+    settings.active_service.as_deref() == Some(id)
+        && requested_session(settings, id, provider, url).is_ok()
+}
+
+pub(crate) fn reload_session(
+    app: &AppHandle,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    if !active_reload_target(&settings, id, provider, url) {
+        return Ok(());
     }
-    activate(app, &service.id)
+    let Some(view) = app.get_webview(&label(id)) else {
+        // Keep the validated selection through recovery. Calling activate
+        // here would acquire the same non-reentrant transition lock again.
+        supersede_notifications(app);
+        return show_selection(app, settings, id);
+    };
+    if reserved(app, id) {
+        return Ok(());
+    }
+    view.reload()
+        .map_err(|_| crate::i18n::t(app, "errors.reload"))
 }
 pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), String> {
     present(app, focus, false)
@@ -1569,6 +1597,42 @@ mod removal_tests {
         assert_eq!(live.active_service.as_deref(), Some("second"));
         live.services.remove(0);
         assert!(requested(&live).is_err());
+    }
+
+    #[test]
+    fn a_delayed_reload_cannot_reopen_a_service_after_switching_away() {
+        let mut live = settings();
+        let captured = live.active().unwrap().clone();
+        assert!(select_service(&mut live, "second").unwrap());
+        assert!(configured_identity(&live, &captured));
+        assert!(!active_reload_target(
+            &live,
+            &captured.id,
+            captured.provider,
+            &captured.url
+        ));
+    }
+
+    #[test]
+    fn reload_accepts_renames_and_reordering_but_rejects_replaced_or_disabled_accounts() {
+        let mut live = settings();
+        let captured = live.active().unwrap().clone();
+        let allowed = |live: &state::Settings| {
+            active_reload_target(live, &captured.id, captured.provider, &captured.url)
+        };
+        live.services[0].name = "Renamed account".into();
+        live.services.swap(0, 1);
+        assert!(allowed(&live));
+        live.services[1].url = "https://replacement.example/chat/".into();
+        assert!(!allowed(&live));
+        live.services[1].url.clone_from(&captured.url);
+        live.services[1].provider = ProviderId::SynologyChat;
+        assert!(!allowed(&live));
+        live.services[1].provider = captured.provider;
+        live.services[1].enabled = false;
+        assert!(!allowed(&live));
+        live.services.remove(1);
+        assert!(!allowed(&live));
     }
 
     fn settings() -> state::Settings {

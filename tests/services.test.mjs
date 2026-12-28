@@ -2564,3 +2564,128 @@ test("Mini Player accepts a fresh Space press on the same account exactly once",
   await f.flush();
   assert.deepEqual(f.activations(), ["music"]);
 });
+
+async function reloadFixture(surface) {
+  const f = await contextFixture();
+  const first = {
+    ...f.settings.services[0],
+    url: "https://nas.example/chat/",
+  };
+  // Only the ID distinguishes these sessions on the same server.
+  const second = { ...first, id: "second", name: "Second service" };
+  const update = (changes = {}, activeService = first.id) => {
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        services: [{ ...first, ...changes }, second],
+        activeService,
+      },
+    });
+    f.events.get("connection-changed")({ payload: "offline" });
+  };
+  update();
+  if (surface === "Quick Switch") f.events.get("quick-switch")({});
+  const reload = () =>
+    f.document.querySelector(
+      surface === "Quick Switch" ? '[data-choice="reload"]' : ".footer-reload",
+    );
+  assert.ok(reload() && !reload().hidden && !reload().disabled);
+  const requests = () =>
+    f.calls
+      .filter(({ command }) => command === "reload_active_service")
+      .map(({ args }) => args && { ...args });
+  return { ...f, first, second, update, reload, requests };
+}
+
+function holdReloadPointer(f, button) {
+  const pointer = { pointerId: 7, button: 0 };
+  f.dispatch(button, "pointerdown", pointer);
+  return () => {
+    f.dispatch(button, "pointerup", pointer);
+    f.dispatch(button, "click", { ...pointer, detail: 1 });
+  };
+}
+
+for (const surface of ["Quick Switch", "footer"]) {
+  for (const [change, hold, changes, active] of [
+    ["another active account", holdSpace, {}, "second"],
+    ["a different server", holdReloadPointer, { url: "https://new.example/" }],
+    ["a different provider", holdSpace, { provider: "synology-chat" }],
+    ["a disabled account", holdReloadPointer, { enabled: false }],
+    ["no active account", holdSpace, {}, null],
+  ]) {
+    test(`${surface} ignores a held reload after switching to ${change}`, async () => {
+      const f = await reloadFixture(surface);
+      const release = hold(f, f.reload());
+      f.update(changes, active);
+      release();
+      await f.flush();
+      assert.deepEqual(f.requests(), []);
+    });
+  }
+
+  test(`${surface} reload keeps the same session through a rename`, async () => {
+    const f = await reloadFixture(surface);
+    const release = holdSpace(f, f.reload());
+    f.update({ name: "Renamed" });
+    release();
+    await f.flush();
+    const { id, provider, url } = f.first;
+    assert.deepEqual(f.requests(), [{ id, provider, url }]);
+  });
+
+  test(`${surface} reload uses the new server for a fresh pointer click without a label change`, async () => {
+    const f = await reloadFixture(surface);
+    const { id, provider } = f.first;
+    const url = "https://new.example/chat/";
+    f.update({ url });
+    const release = holdReloadPointer(f, f.reload());
+    release();
+    await f.flush();
+    assert.deepEqual(f.requests(), [{ id, provider, url }]);
+  });
+
+  test(`${surface} reload uses the current session on a fresh direct click after cancellation`, async () => {
+    const f = await reloadFixture(surface);
+    const button = f.reload();
+    f.dispatch(button, "pointerdown", { pointerId: 7 });
+    f.update({}, f.second.id);
+    f.dispatch(button, "pointercancel", { pointerId: 7 });
+    assert.deepEqual(f.requests(), []);
+    f.reload().click();
+    await f.flush();
+    const { id, provider, url } = f.second;
+    assert.deepEqual(f.requests(), [{ id, provider, url }]);
+  });
+
+  test(`${surface} ignores a held reload when Spotify takes over the same ID`, async () => {
+    const f = await reloadFixture(surface);
+    const release = holdReloadPointer(f, f.reload());
+    const spotify = { provider: "spotify", url: "https://open.spotify.com/" };
+    f.update(spotify);
+    release();
+    await f.flush();
+    assert.deepEqual(f.requests(), []);
+    if (surface === "Quick Switch") {
+      f.events.get("quick-switch")({});
+      assert.equal(f.reload(), null);
+    } else {
+      assert.equal(f.reload().hidden, false);
+      f.reload().click();
+      await f.flush();
+      assert.deepEqual(f.requests(), [{ id: f.first.id, ...spotify }]);
+    }
+  });
+}
+
+test("the footer ignores a reload after the connection recovers", async () => {
+  const f = await reloadFixture("footer");
+  const button = f.reload();
+  const release = holdReloadPointer(f, button);
+  f.events.get("connection-changed")({ payload: "connected" });
+  assert.equal(button.hidden, true);
+  release();
+  button.click();
+  await f.flush();
+  assert.deepEqual(f.requests(), []);
+});

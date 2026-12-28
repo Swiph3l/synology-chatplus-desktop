@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import type { ServiceConfig } from "../app/providers";
+import { trackServicePress } from "./service-press";
 import {
   updateHasError,
   isPrereleaseVersion,
@@ -16,7 +17,11 @@ function icon(path: string) {
   return span;
 }
 
-export function createFooter(version: string) {
+export function createFooter(
+  version: string,
+  activeService: () => ServiceConfig | undefined,
+  reloadService: (service: ServiceConfig) => Promise<void>,
+) {
   const element = document.createElement("footer");
   element.className = "app-footer";
   const identity = document.createElement("span");
@@ -40,10 +45,12 @@ export function createFooter(version: string) {
   reload.className = "footer-reload";
   reload.dataset.railKey = "footer:reload";
   reload.hidden = true;
-  reload.addEventListener("click", () => {
-    void invoke("reload_active_service").catch(() =>
-      report(t("errors.reload")),
-    );
+  const press = trackServicePress(reload, { source: activeService });
+  reload.addEventListener("click", (event) => {
+    const held = press.consume(event);
+    if (reload.hidden || !reload.isConnected) return;
+    const target = held ? held.service : activeService();
+    if (target) void reloadService(target);
   });
   const status = document.createElement("button");
   status.type = "button";
@@ -127,7 +134,8 @@ export function createFooter(version: string) {
       connection === "offline" ||
       connection === "error" ||
       !update?.latestVersion;
-    reload.hidden = connection !== "offline" && connection !== "error";
+    reload.hidden =
+      (connection !== "offline" && connection !== "error") || !activeService();
     status.classList.toggle("actionable", !status.disabled);
   };
   const report = (message: string) => {

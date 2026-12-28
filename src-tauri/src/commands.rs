@@ -693,9 +693,16 @@ pub fn network_restored(window: tauri::Webview) -> Result<(), String> {
 pub async fn reload_active_service(
     window: tauri::Webview,
     app: tauri::AppHandle,
+    id: String,
+    provider: crate::providers::ProviderId,
+    url: String,
 ) -> Result<(), String> {
     local_view(&window, &["main"])?;
-    crate::services::reload_active(&app)
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::services::reload_session(&app, &id, provider, &url)
+    })
+    .await
+    .map_err(|_| "Could not reload service.".to_string())?
 }
 
 #[tauri::command]

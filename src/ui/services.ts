@@ -136,7 +136,22 @@ export async function renderServices() {
   observeServiceViewport(app, viewport);
   setLanguage(settings.language ?? "en");
   const version = await invoke<string>("get_current_version").catch(() => "");
-  const footer = createFooter(version ?? "");
+  const activeService = () =>
+    settings.services.find((s) => s.enabled && s.id === settings.activeService);
+  const reload = async (target: ServiceConfig) => {
+    const stillActive = () => {
+      const current = activeService();
+      return current && sameSession(current, target);
+    };
+    if (!stillActive()) return;
+    const { id, provider, url } = target;
+    try {
+      await invoke("reload_active_service", { id, provider, url });
+    } catch {
+      if (stillActive()) footer.report(t("errors.reload"));
+    }
+  };
+  const footer = createFooter(version ?? "", activeService, reload);
   footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
   app.append(footer.element);
   let spotify: ReturnType<typeof mountSpotifyPlayer> | undefined;
@@ -291,7 +306,14 @@ export async function renderServices() {
     const snapshot = () => ({ settings, unread, recent });
     pane =
       key === "quick"
-        ? quickSwitch(snapshot, saveSidebar, closePane, footer.report, activate)
+        ? quickSwitch(
+            snapshot,
+            saveSidebar,
+            closePane,
+            footer.report,
+            activate,
+            reload,
+          )
         : organizer(snapshot, saveSidebar, closePane, (width) =>
             setSidebarWidth(width, true),
           );

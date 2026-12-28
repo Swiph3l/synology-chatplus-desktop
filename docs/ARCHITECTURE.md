@@ -66,6 +66,12 @@ until the current press finishes. A pointer press or held Space key keeps
 its original session in Quick Switch and the Mini Player. A direct click from
 assistive technology without a preceding press uses the current selection.
 
+Quick Switch and the footer bind **Reload service** to the session at the
+start of the press. The shell checks that the same ID, provider and URL
+are still active. The native worker repeats the check under the lifecycle
+lock before it reloads a view or recreates a missing one. A stale request
+leaves the new selection untouched.
+
 A switch updates the selected service, its legacy URL and the visible workspace
 through the atomic store. It skips autostart and native menu updates. A Settings
 draft keeps the latest live selection while that service remains enabled.

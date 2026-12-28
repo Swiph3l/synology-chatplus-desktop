@@ -197,6 +197,7 @@ export function quickSwitch(
   close: () => void,
   report: (message: string) => void,
   activate: (service: ServiceConfig) => Promise<void>,
+  reload: (service: ServiceConfig) => Promise<void>,
 ) {
   const element = panel(t("sidebar.quick"), close);
   const search = document.createElement("input");
@@ -289,15 +290,12 @@ export function quickSwitch(
       label: t("common.settings"),
       run: () => invoke("open_settings", { section: "general" }),
     });
-    if (
-      enabled.some(
-        (s) => s.id === settings.activeService && s.provider !== "spotify",
-      )
-    )
+    const activeService = enabled.find((s) => s.id === settings.activeService);
+    if (activeService && activeService.provider !== "spotify")
       choices.push({
         id: "reload",
         label: t("rail.reloadService"),
-        run: () => invoke("reload_active_service"),
+        run: () => reload(activeService),
       });
     choices.push(
       {
