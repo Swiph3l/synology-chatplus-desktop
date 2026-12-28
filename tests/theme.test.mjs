@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { parseHTML } from "linkedom";
+import { contrast, luminance } from "./helpers/contrast.mjs";
 import "../scripts/build-theme.mjs";
 const script = await readFile("src-tauri/theme-bootstrap.js", "utf8");
 const css = await readFile("src/theme/dark.css", "utf8");
@@ -627,9 +628,12 @@ test("transient loading, composer, edit and menu surfaces have immediate scoped 
   );
 });
 
-function providerTokens(document) {
+function providerTokens(document, element = document.body) {
   const result = {};
-  for (const node of [document.documentElement, document.body]) {
+  const ancestors = [];
+  for (let node = element; node; node = node.parentElement)
+    ancestors.unshift(node);
+  for (const node of ancestors) {
     for (const [, selector, body] of cssRules) {
       if (
         /::|:(?:focus|hover)/.test(selector) ||
@@ -642,28 +646,144 @@ function providerTokens(document) {
   }
   // Resolve direct aliases shared by the theme and info palettes.
   for (const [name, value] of Object.entries(result)) {
-    const alias = /^var\((--[\w-]+)\)$/.exec(value);
+    const alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value);
     if (alias) result[name] = result[alias[1]];
   }
   return result;
 }
 
-function luminance(hex) {
-  assert.match(hex, /^#[a-f\d]{6}$/i);
-  const channels = hex.match(/[a-f\d]{2}/gi).map((value) => {
-    const channel = parseInt(value, 16) / 255;
-    return channel <= 0.04045
-      ? channel / 12.92
-      : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
-}
+test("dark fields, status labels and inline code keep readable foregrounds", () => {
+  const { document } = fixture("dark");
+  const palette = providerTokens(document);
+  const check = (background, ...foregrounds) => {
+    const fill = palette["--eos-bg-" + background];
+    assert.ok(luminance(fill) < 0.1, background);
+    for (const foreground of ["primary", "secondary", ...foregrounds]) {
+      assert.ok(
+        contrast(fill, palette["--eos-fg-" + foreground]) >= 4.5,
+        foreground + " on " + background,
+      );
+    }
+  };
+  for (const field of [
+    "normal",
+    "disable",
+    "spe-normal",
+    "spe-hover",
+    "spe-active",
+    "error",
+  ])
+    check("field-" + field);
+  for (const status of ["success", "warning", "error"]) {
+    const fill = "fill-" + status + "-light";
+    check(fill, status, "on-" + fill);
+    for (const state of ["hover", "active"])
+      check(fill + "-" + state, status, "on-" + fill, "on-" + fill + "-hover");
+  }
+  for (const depth of [0, 1, 2, 3])
+    check(
+      "surface-z" + depth,
+      "tertiary",
+      "theme",
+      "success",
+      "warning",
+      "error",
+    );
+});
 
-function contrast(a, b) {
-  const first = luminance(a);
-  const second = luminance(b);
-  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
-}
+test("component-local menu, picker and notification colors follow the resolved provider theme", () => {
+  const { document, window, media } = fixture("system", true);
+  const cases = [
+    ["v-menu", "menu-bkg-color"],
+    ["v-search-input-advanced", "search-input-bkg-color__dropdown"],
+    ["v-notification-v2", "notification-v2-bkg-color"],
+    [
+      "v-notification-v2 v-notification-v2--blur",
+      "notification-v2-bkg-color--blur",
+    ],
+    [
+      "v-tooltip-directive info",
+      "tooltip-bkg-color--info",
+      "tooltip-color--info",
+    ],
+    [
+      "v-color-picker-dropdown",
+      "color-picker-dropdown-bkg-color",
+      "color-picker-dropdown-color__button",
+    ],
+    [
+      "v-timeline",
+      "timeline-bkg-color__group-header",
+      "timeline-color__group-header-text",
+    ],
+    ["v-ghost", "ghost-bkg-color", "ghost-color"],
+    ["adv-grid", "adv-grid-bkg-color__cell", "adv-grid-color__cell"],
+    ["v-typo-table", "table-bkg-color__cell", "table-color__cell"],
+  ];
+  const panel = document.createElement("section");
+  document.body.append(panel);
+  for (const [classes, background, foreground] of cases) {
+    panel.className = classes;
+    const tokens = providerTokens(document, panel);
+    const fill = tokens["--v-" + background];
+    const text = tokens[foreground ? "--v-" + foreground : "--eos-fg-primary"];
+    assert.ok(contrast(fill, text) >= 4.5, classes);
+    assert.equal(providerTokens(document)["--v-" + background], undefined);
+  }
+  for (const classes of ["v-dt-dropdown", "v-dt-inner-panel v-menu"]) {
+    panel.className = classes;
+    const palette = providerTokens(document, panel);
+    assert.equal(
+      palette["--v-date-picker-dropdown-opacity__date-cell--other-month"],
+      "1",
+    );
+    const other =
+      palette["--v-date-picker-dropdown-color__date-cell--other-month"];
+    for (const fill of [
+      palette["--eos-bg-surface-z3"],
+      palette[
+        "--v-date-picker-dropdown-bkg-color__date-cell--hover-other-month"
+      ],
+    ])
+      assert.ok(contrast(other, fill) >= 4.5, classes);
+  }
+  panel.className = "v-menu";
+  media.matches = false;
+  media.change();
+  for (const mode of ["system", "light", "retro"]) {
+    window.__chatplusSetTheme(mode);
+    assert.equal(
+      providerTokens(document, panel)["--v-menu-bkg-color"],
+      undefined,
+    );
+  }
+});
+
+test("unchecked radio styling leaves checked provider artwork and input targets intact", () => {
+  const { document } = fixture("dark");
+  document.body.innerHTML =
+    '<label class="v-radio-wrapper"><input type="radio"><span class="v-icon radio"></span></label>';
+  const icon = document.querySelector(".v-icon.radio");
+  const reset = cssRules.find(
+    ([, selector, body]) =>
+      selector.includes(".v-radio-wrapper") &&
+      body.includes("background-image: none"),
+  );
+  assert.ok(icon.matches(reset[1].trim()));
+  assert.ok(!document.querySelector("input").matches(reset[1].trim()));
+  const disabled = cssRules.find(
+    ([, selector, body]) =>
+      selector.includes(".v-radio-wrapper.disabled") &&
+      /opacity:\s*0\.4;/.test(body),
+  );
+  assert.ok(disabled);
+  assert.ok(!icon.matches(disabled[1].trim()));
+  icon.parentElement.classList.add("disabled");
+  assert.ok(icon.matches(disabled[1].trim()));
+  icon.parentElement.classList.add("checked");
+  assert.ok(!icon.matches(reset[1].trim()));
+  assert.ok(!icon.matches(disabled[1].trim()));
+});
 
 test("selected poll answers, vote counts and borders stay legible in Dark and dark System", () => {
   const { window, document, media } = fixture("dark", false);

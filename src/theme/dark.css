@@ -12,6 +12,19 @@
   --eos-bg-fill-secondary: #191d23;
   --eos-bg-fill-tertiary: #15181d;
   --eos-bg-fill-quaternary: #0f1115;
+  /* The stock black overlays disappear on dark surfaces. Keep the tint
+     translucent so selected rows retain their underlying color. */
+  --eos-bg-surface-transparent-hover: rgb(164 195 229 / 10%);
+  --eos-bg-fill-transparent-hover: rgb(164 195 229 / 10%);
+  --eos-bg-fill-transparent-active: rgb(164 195 229 / 16%);
+  --eos-bg-fill-secondary-hover: #29323e;
+  --eos-bg-fill-tertiary-hover: #242d38;
+  --eos-bg-fill-tertiary-active: #2b3643;
+  --eos-bg-field-normal: #1b2027;
+  --eos-bg-field-disable: #20252c;
+  --eos-bg-field-spe-normal: #20252c;
+  --eos-bg-field-spe-hover: #29323e;
+  --eos-bg-field-spe-active: #20344f;
   /* Provider jumphighlight holds theme-light for 75% of its animation. Override
      the actual EOS tokens so incoming/jump highlights stay blue in Dark and
      keep their native fade, including recreated rows and hover/active states. */
@@ -28,9 +41,32 @@
   --eos-fg-on-fill-info-light-hover: var(--eos-fg-primary);
   --eos-fg-info: var(--eos-fg-on-fill-theme-light);
   --eos-border-info: var(--eos-fg-theme);
+  /* Inline code, status labels and invalid fields share these light fills.
+     Solid buttons keep their own foreground and background pairs. */
+  --eos-bg-fill-warning-light: #42321c;
+  --eos-bg-fill-warning-light-hover: #4c391e;
+  --eos-bg-fill-warning-light-active: #553d23;
+  --eos-bg-fill-success-light: #19392f;
+  --eos-bg-fill-success-light-hover: #1b4035;
+  --eos-bg-fill-success-light-active: #1e4539;
+  --eos-bg-fill-error-light: #45252d;
+  --eos-bg-fill-error-light-hover: #502932;
+  --eos-bg-fill-error-light-active: #5b303a;
+  --eos-bg-field-error: var(--eos-bg-fill-error-light);
+  --eos-fg-warning: #ffbf78;
+  --eos-fg-error: #ff999f;
+  --eos-fg-success: #71d5a5;
+  --eos-fg-on-fill-warning-light: var(--eos-fg-warning);
+  --eos-fg-on-fill-warning-light-hover: #ffdaaa;
+  --eos-fg-on-fill-success-light: var(--eos-fg-success);
+  --eos-fg-on-fill-success-light-hover: #a1ecca;
+  --eos-fg-on-fill-error-light: var(--eos-fg-error);
+  --eos-fg-on-fill-error-light-hover: #ffc2c6;
+  --eos-border-error: var(--eos-fg-error);
+  --eos-border-thick: #8496ac;
   --eos-fg-primary: #edf1f7;
   --eos-fg-secondary: #aab2bd;
-  --eos-fg-tertiary: #7f8997;
+  --eos-fg-tertiary: #99a6b6;
   --eos-fg-theme: #69a6ff;
   --eos-border-secondary: #282f39;
   --eos-border-tertiary: #282f39;
@@ -62,9 +98,11 @@
   color: #edf1f7;
   border-color: #282f39 !important;
 }
+/* An ID inside :is() would also give every select ID specificity, masking
+   the focus and validation borders below. */
+:root[data-chatplus-theme="dark"] #chat-search-input,
 :root[data-chatplus-theme="dark"]
   :is(
-    #chat-search-input,
     [data-testid="message-create-box-paste-zone"],
     [data-testid="message-create-box-text-area"],
     .v-select2-wrapper,
@@ -151,8 +189,8 @@
 /* EOS form controls: keep the surface on the wrapper, including native inputs
    without a Vue class. Limit native textarea fallback to forms and dialogs. */
 :root[data-chatplus-theme="dark"] body.eos-scope {
-  --chatplus-form-surface: #1b2027;
-  --chatplus-form-border: #343c48;
+  --chatplus-form-surface: var(--eos-bg-field-normal);
+  --chatplus-form-border: #687784;
   --chatplus-form-focus: #4d8ce8;
   --chatplus-form-caret: #72aaff;
 }
@@ -252,52 +290,247 @@
   color: var(--eos-fg-tertiary) !important;
   opacity: 0.65;
 }
-/* Confirmed EOS checkbox sprite: retain checked/indeterminate artwork and input
-   semantics; replace only the light unchecked surface. */
+/* Keep native checked and indeterminate sprites and replace the bright
+   unchecked backgrounds without intercepting input. */
 :root[data-chatplus-theme="dark"]
   body.eos-scope
   .v-checkbox-wrapper:not(.checked):not(.indeterminate)
-  .v-checkbox-icon {
+  .v-checkbox-icon,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper:not(.checked)
+  .v-icon.radio {
   background-image: none !important;
 }
 :root[data-chatplus-theme="dark"]
   body.eos-scope
-  .v-checkbox-wrapper:not(.checked):not(.indeterminate)
-  .v-checkbox-icon::before {
+  .v-checkbox-wrapper:not(.checked, .indeterminate)
+  .v-checkbox-icon::before,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper:not(.checked)
+  .v-icon.radio::before {
   content: "";
   position: absolute;
   inset: 2px;
   border: 1px solid #8b96a5;
   border-radius: 4px;
-  background: #1b2027;
+  background: var(--chatplus-form-surface);
   pointer-events: none;
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-radio-wrapper .v-icon.radio,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper:not(.checked)
+  .v-icon.radio::before {
+  border-radius: 50%;
 }
 :root[data-chatplus-theme="dark"]
   body.eos-scope
-  .v-checkbox-wrapper:not(.disabled):hover
-  .v-checkbox-icon::before {
-  background: #20252c;
+  .v-checkbox-wrapper:not(.disabled, .checked, .indeterminate):hover
+  .v-checkbox-icon::before,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper:not(.disabled, .checked):hover
+  .v-icon.radio::before {
+  background: var(--eos-bg-fill-secondary-hover);
 }
 :root[data-chatplus-theme="dark"]
   body.eos-scope
   .v-checkbox-wrapper:is(.focused, :focus-within)
-  .v-checkbox-icon {
-  outline: 1px solid #4d8ce8;
+  .v-checkbox-icon,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper:is(.focused, :focus-within)
+  .v-icon.radio {
+  outline: 2px solid var(--eos-fg-theme);
   outline-offset: 1px;
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-checkbox-wrapper
+  .v-checkbox-icon {
   border-radius: 4px;
 }
 :root[data-chatplus-theme="dark"]
   body.eos-scope
   .v-checkbox-wrapper.disabled:not(.checked):not(.indeterminate)
-  .v-checkbox-icon {
+  .v-checkbox-icon,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-radio-wrapper.disabled:not(.checked)
+  .v-icon.radio {
   opacity: 0.4;
 }
 :root[data-chatplus-theme="dark"]
   body.eos-scope
   .has-error
   .v-checkbox-wrapper
-  .v-checkbox-icon::before {
+  .v-checkbox-icon::before,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .has-error
+  .v-radio-wrapper
+  .v-icon.radio::before {
   border-color: var(--eos-fg-error, #de3535);
+}
+/* These Vue controls set light defaults on the component itself, including
+   menus with no role attribute and popups mounted outside the conversation. */
+:root[data-chatplus-theme="dark"] body.eos-scope .v-menu {
+  --v-menu-bkg-color: var(--eos-bg-surface-z3);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-search-input-advanced {
+  --v-search-input-bkg-color__dropdown: var(--eos-bg-surface-z3);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  :is(.v-search-suggestions-wrapper, .v-notification-panel) {
+  --v-color-font-tier1: var(--eos-fg-primary);
+  --v-color-font-tier2: var(--eos-fg-secondary);
+  --v-color-blue: var(--eos-fg-theme);
+  background-color: var(--eos-bg-surface-z3);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  :is(.v-search-suggestions-item:hover, .v-search-suggestions-item-selected) {
+  background-color: var(--eos-bg-fill-theme-light);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-search-suggestions-item:is(.group, .unselectable):hover {
+  background-color: transparent;
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-search-suggestions-item
+  .item-prompt {
+  color: var(--eos-fg-secondary);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-search-block {
+  color: var(--eos-fg-primary);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  :is(.v-search-block-value, .v-search-block-category) {
+  background-color: var(--eos-bg-fill-theme-light);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-search-block-operator {
+  background-color: var(--eos-bg-fill-secondary-hover);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-search-block-bracket {
+  background-color: #273e32;
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-notification-v2 {
+  --v-notification-v2-bkg-color: var(--eos-bg-surface-z3);
+  --v-notification-v2-bkg-color--blur: var(--eos-bg-surface-z3);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-notification-v2__body {
+  --v-notification-v2-body-color__title: var(--eos-fg-theme);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-notification-footer-wrapper
+  a.v-notification-footer-skip-btn {
+  color: var(--eos-fg-secondary);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-tooltip-directive {
+  --v-tooltip-bkg-color--info: var(--eos-bg-surface-z3);
+  --v-tooltip-border-color--info: var(--eos-border-secondary);
+  --v-tooltip-color--info: var(--eos-fg-primary);
+}
+/* Pickers and list controls use the older Vue color names. Scope the
+   overrides to their panels so icons, swatches and message media stay intact. */
+:root[data-chatplus-theme="dark"] body.eos-scope .v-color-picker-dropdown {
+  --v-color-picker-dropdown-bkg-color: var(--eos-bg-surface-z3);
+  --v-color-picker-dropdown-color__button: var(--eos-fg-primary);
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  :is(.v-dt-dropdown, .v-dt-inner-panel.v-menu) {
+  --v-date-picker-dropdown-color__hd: var(--eos-fg-primary);
+  --v-date-picker-dropdown-opacity__date-cell--other-month: 1;
+  --v-date-picker-dropdown-border__date-cell--selected: 1px solid
+    var(--eos-fg-theme);
+  --v-date-picker-dropdown-color__date-cell--other-month: var(
+    --eos-fg-tertiary
+  );
+  --v-date-picker-dropdown-color__date-cell--disabled: var(--eos-fg-tertiary);
+  --v-date-picker-dropdown-bkg-color__date-cell--hover-other-month: var(
+    --eos-bg-fill-secondary-hover
+  );
+}
+/* The provider dims the whole cell, including selected text and its border.
+   Only ordinary dates outside this month should use the muted foreground. */
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  :is(.v-dt-dropdown, .v-dt-inner-panel.v-menu)
+  .v-dt-date.other-month:not(.today, .selected, .disabled) {
+  color: var(--v-date-picker-dropdown-color__date-cell--other-month);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-timeline {
+  --v-timeline-bkg-color__group-header: var(--eos-bg-surface-z3);
+  --v-timeline-color__group-header-text: var(--eos-fg-secondary);
+  --v-timeline-color__group-header-text--hover: var(--eos-fg-primary);
+  --v-timeline-color__group-header-text--active: var(--eos-fg-theme);
+  --v-timeline-color__group-item-date: var(--eos-fg-primary);
+  --v-timeline-color__group-item-time: var(--eos-fg-secondary);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-tree-panel {
+  --v-tree-panel-color: var(--eos-fg-primary);
+  --v-tree-panel-bkg-color--selected: var(--eos-bg-fill-theme-light);
+  --v-tree-panel-bkg-color--hover: var(--eos-bg-fill-transparent-hover);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .layout-tree-selector {
+  --v-tree-panel-layout-bkg-color--selector: var(--eos-bg-surface-z3);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-ghost {
+  --v-ghost-bkg-color: var(--eos-bg-surface-z3);
+  --v-ghost-color: var(--eos-fg-primary);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-table .v-select-wrapper {
+  background-color: var(--eos-bg-field-normal);
+  border: 1px solid var(--chatplus-form-border);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-select2-wrapper {
+  border-color: var(--chatplus-form-border) !important;
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .v-select2-wrapper:is(.focused, .pressed, :focus-within) {
+  border-color: var(--eos-fg-theme) !important;
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .has-error .v-select2-wrapper,
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .has-error
+  .v-textfield-wrapper:not(.disabled)
+  .input-container {
+  background-color: var(--eos-bg-field-error) !important;
+  border-color: var(--eos-border-error) !important;
+}
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .has-error
+  .v-select2-wrapper:is(.focused, :focus-within),
+:root[data-chatplus-theme="dark"]
+  body.eos-scope
+  .has-error
+  .v-textfield-wrapper:focus-within
+  .input-container {
+  outline: 2px solid var(--eos-fg-theme);
+  outline-offset: 1px;
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .adv-grid {
+  --v-adv-grid-bkg-color: var(--eos-bg-surface-z2);
+  --v-adv-grid-bkg-color__cell: var(--eos-bg-surface-z2);
+  --v-adv-grid-color__cell: var(--eos-fg-primary);
+  --v-adv-grid-color__empty-body: var(--eos-fg-secondary);
+}
+:root[data-chatplus-theme="dark"] body.eos-scope .v-typo-table {
+  --v-table-bkg-color__cell: var(--eos-bg-surface-z2);
+  --v-table-color__cell: var(--eos-fg-primary);
+  --v-color-orange: var(--eos-fg-warning);
+  --v-color-green: var(--eos-fg-success);
 }
 :root[data-chatplus-theme="dark"] .module-item-option {
   color: #aab2bd !important;
@@ -343,12 +576,13 @@
 }
 :root[data-chatplus-theme="dark"]
   :is([data-testid="date-separator"], .date-separator) {
-  color: #7f8997;
+  color: var(--eos-fg-tertiary);
   border-color: #282f39;
   background-color: #15181d;
 }
 :root[data-chatplus-theme="dark"] ::placeholder {
-  color: #7f8997 !important;
+  color: var(--eos-fg-tertiary) !important;
+  opacity: 1;
 }
 
 /* Reaction controls have their own light surface outside the toolbar container. */
