@@ -2,15 +2,81 @@
 use crate::{providers::ServiceConfig, state};
 use std::{
     collections::HashMap,
-    sync::{Condvar, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Condvar, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, Webview, WebviewBuilder, WebviewUrl};
 
 #[derive(Default)]
-pub struct Lifecycle(Mutex<()>, Mutex<Startup>, Condvar);
+pub struct Lifecycle(Mutex<()>, Mutex<Startup>, Condvar, AtomicU64);
+
+/// Issue before dispatching to the UI or waiting for the transition lock.
+/// A selection can return to the same ID without reviving an older toast.
+#[derive(Clone)]
+pub(crate) struct NotificationClick {
+    order: u64,
+    started: Instant,
+    selected: Option<String>,
+}
+
+impl NotificationClick {
+    pub(crate) fn begin(app: &AppHandle) -> Self {
+        let mut click = app.state::<Lifecycle>().begin_click(Instant::now());
+        click.selected = state::current(app).active_service;
+        click
+    }
+
+    fn valid_at(&self, lifecycle: &Lifecycle, now: Instant) -> bool {
+        self.order == lifecycle.3.load(Ordering::Relaxed)
+            && now.duration_since(self.started) < Duration::from_millis(750)
+    }
+
+    pub(crate) fn current(&self, app: &AppHandle) -> bool {
+        self.valid_at(&app.state::<Lifecycle>(), Instant::now())
+    }
+
+    #[cfg(any(windows, target_os = "linux", test))]
+    pub(crate) fn permits_selection(
+        &self,
+        lifecycle: &Lifecycle,
+        now: Instant,
+        selected: Option<&str>,
+        target: &str,
+    ) -> bool {
+        self.valid_at(lifecycle, now)
+            && crate::notification_bridge::activation_selection_current(
+                self.selected.as_deref(),
+                selected,
+                target,
+            )
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn renderer_deadline(&self) -> Instant {
+        self.started + Duration::from_millis(500)
+    }
+}
+
+pub(crate) fn supersede_notifications(app: &AppHandle) {
+    app.state::<Lifecycle>().next_selection();
+}
 
 impl Lifecycle {
+    fn next_selection(&self) -> u64 {
+        self.3.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
+    fn begin_click(&self, started: Instant) -> NotificationClick {
+        NotificationClick {
+            order: self.next_selection(),
+            started,
+            selected: None,
+        }
+    }
+
     fn stop(&self) {
         self.1
             .lock()
@@ -799,9 +865,31 @@ fn select_service(settings: &mut state::Settings, id: &str) -> Result<bool, Stri
 }
 
 pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
+    supersede_notifications(app);
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     show_selection(app, state::current(app), id)
+}
+
+/// The test toast has no provider callback and can recreate Main on a worker.
+/// Never turn its delayed restore into a fresh user selection.
+#[cfg(windows)]
+pub(crate) fn restore_test_service(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    click: &NotificationClick,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    let active = settings.active_service.as_deref();
+    if active == Some(service.id.as_str())
+        || !configured_identity(&settings, service)
+        || !click.permits_selection(&lifecycle, Instant::now(), active, &service.id)
+    {
+        return Ok(());
+    }
+    show_selection(app, settings, &service.id)
 }
 
 pub(crate) fn activate_from_shell(
@@ -825,6 +913,7 @@ pub(crate) fn open_spotify_track(
     track_url: Option<&str>,
     destination: crate::spotify_track::Destination,
 ) -> Result<(), String> {
+    supersede_notifications(app);
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     let settings = state::current(app);
@@ -885,7 +974,16 @@ impl Lifecycle {
 }
 
 pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(), String> {
-    match try_activate_configured(app, service, |_| true)? {
+    supersede_notifications(app);
+    activate_existing(app, service, |_| true)
+}
+
+pub(crate) fn activate_existing(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    current: impl Fn(&state::Settings) -> bool,
+) -> Result<(), String> {
+    match try_activate_configured(app, service, current)? {
         Activation::Activated => Ok(()),
         Activation::Busy => Err("Service is changing. Try again.".into()),
         Activation::Stale => Err("Notification service is no longer configured.".into()),
@@ -897,7 +995,7 @@ pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(
 pub(crate) fn try_activate_configured(
     app: &AppHandle,
     service: &ServiceConfig,
-    current: impl FnOnce(&state::Settings) -> bool,
+    current: impl Fn(&state::Settings) -> bool,
 ) -> Result<Activation, String> {
     let lifecycle = app.state::<Lifecycle>();
     lifecycle.try_activation(|| {
@@ -924,7 +1022,13 @@ pub(crate) fn try_activate_configured(
         let window = app
             .get_window("main")
             .ok_or("Desktop window unavailable.")?;
+        if !current(&settings) {
+            return Ok(Activation::Stale);
+        }
         crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
+        if !current(&settings) {
+            return Ok(Activation::Stale);
+        }
         // The authoritative identity and existing view stay protected by the
         // transition lock. This path cannot create a WebView on the COM/UI thread.
         show_selection(app, settings, &service.id)?;
@@ -1183,6 +1287,96 @@ mod removal_tests {
         for locale in ["C", "POSIX", "pl_PL.UTF-8", "en_US", "zh_TW.Big5"] {
             assert!(!webkit_exposes_posix_tag(locale));
         }
+    }
+
+    #[test]
+    fn busy_toast_cannot_override_a_manual_round_trip_or_reselection() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        for choices in [&["B", "A"][..], &["A"][..]] {
+            let mut click = lifecycle.begin_click(now);
+            click.selected = Some("A".into());
+            let selected = std::cell::Cell::new("A");
+            let attempt = || {
+                lifecycle.try_activation(|| {
+                    if !click.permits_selection(&lifecycle, now, Some(selected.get()), "C") {
+                        return Ok(Activation::Stale);
+                    }
+                    selected.set("C");
+                    Ok(Activation::Activated)
+                })
+            };
+            let transition = lifecycle.0.lock().unwrap();
+            assert_eq!(attempt(), Ok(Activation::Busy));
+            for &choice in choices {
+                lifecycle.next_selection();
+                assert!(
+                    !click.valid_at(&lifecycle, now),
+                    "cancel before the worker gets the lock"
+                );
+                selected.set(choice);
+            }
+            drop(transition);
+            assert_eq!(attempt(), Ok(Activation::Stale));
+            assert_eq!(selected.get(), "A");
+        }
+    }
+
+    #[test]
+    fn test_toast_opening_main_does_not_acquire_a_fresh_selection() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let mut click = lifecycle.begin_click(now);
+        click.selected = Some("first".into());
+        let settings = settings();
+        let target = &settings.services[1];
+        let can_select = |at| {
+            click.permits_selection(
+                &lifecycle,
+                at,
+                settings.active_service.as_deref(),
+                &target.id,
+            )
+        };
+        assert!(can_select(now));
+        assert!(!can_select(now + Duration::from_secs(1)));
+        let busy = lifecycle.0.lock().unwrap();
+        lifecycle.next_selection();
+        drop(busy);
+        let _worker = lifecycle.0.lock().unwrap();
+        assert!(!can_select(now + Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn newer_click_cancels_pending_focus_even_when_no_route_is_retained() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let pending = lifecycle.begin_click(now);
+        let no_context = lifecycle.begin_click(now);
+        // The new tap cannot obtain a COM token or a WebKit route. No replacement
+        // focus is scheduled, yet the previous callback must already be inert.
+        assert!(no_context.valid_at(&lifecycle, now));
+        assert!(!pending.valid_at(&lifecycle, now));
+        let later = lifecycle.begin_click(now);
+        assert!(later.valid_at(&lifecycle, now));
+        assert!(!no_context.valid_at(&lifecycle, now));
+    }
+
+    #[test]
+    fn dispatch_renderer_and_busy_retries_share_the_original_click_deadline() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let click = lifecycle.begin_click(now);
+        let fence = click.renderer_deadline();
+        assert_eq!(fence.duration_since(now), Duration::from_millis(500));
+        assert!(click.valid_at(&lifecycle, fence));
+        let retry = click.clone();
+        assert!(retry.valid_at(&lifecycle, fence + Duration::from_millis(249)));
+        assert!(!retry.valid_at(&lifecycle, fence + Duration::from_millis(250)));
+        assert!(!click.valid_at(&lifecycle, now + Duration::from_millis(1600)));
+        assert!(lifecycle
+            .begin_click(now + Duration::from_secs(2))
+            .valid_at(&lifecycle, now + Duration::from_secs(2)));
     }
 
     #[test]

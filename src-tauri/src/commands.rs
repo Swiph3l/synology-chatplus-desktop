@@ -633,6 +633,7 @@ pub async fn activate_service(
     local_view(&window, &["main"])?;
     // Saving a selection and focusing native child views can both block. Keep
     // the async command pool available for Settings and other shell actions.
+    crate::services::supersede_notifications(&app);
     tauri::async_runtime::spawn_blocking(move || {
         crate::services::activate_from_shell(&app, &id, provider, &url)
     })

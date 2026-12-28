@@ -116,21 +116,20 @@ pub fn register_activation(app: &AppHandle) -> tauri_plugin_notification::Result
         if action.action_id() != "tap" || id <= 0 {
             return;
         }
-        let route = handle
-            .state::<Service>()
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .activations
-            .tap(id);
+        let click = crate::services::NotificationClick::begin(&handle);
+        let route = {
+            let service = handle.state::<Service>();
+            let mut tracking = service.0.lock().unwrap_or_else(|error| error.into_inner());
+            if !click.current(&handle) {
+                return;
+            }
+            tracking.activations.tap(id)
+        };
         let Some(route) = route else {
             return;
         };
         let app = handle.clone();
-        let selection = crate::state::current(&app).active_service;
-        let started = Instant::now();
-        let _ = handle
-            .run_on_main_thread(move || activate_webkit_route(&app, id, route, selection, started));
+        let _ = handle.run_on_main_thread(move || activate_webkit_route(&app, id, route, click));
     })
 }
 
@@ -139,8 +138,7 @@ fn activate_webkit_route(
     app: &AppHandle,
     tap: i32,
     route: WebkitActivation,
-    selection: Option<String>,
-    started: Instant,
+    click: crate::services::NotificationClick,
 ) {
     use crate::diagnostics::{
         notification, NotificationEvent as Event, NotificationReason as Reason,
@@ -162,12 +160,11 @@ fn activate_webkit_route(
         app,
         &route.service,
         route.bridge_id,
-        selection.as_deref(),
-        started,
+        &click,
     ) {
         Ok(Activation::Busy) => {
             crate::window::retry_notification_focus(app, move |app| {
-                activate_webkit_route(app, tap, route, selection, started)
+                activate_webkit_route(app, tap, route, click)
             });
             return;
         }
@@ -183,6 +180,9 @@ fn activate_webkit_route(
             let callback_app = app.clone();
             let id = service_id.clone();
             let generation = route.arrival_generation;
+            if !click.current(app) {
+                return;
+            }
             if view
                 .eval_with_callback(script, move |result| {
                     notification(
@@ -808,6 +808,7 @@ fn show(
     let handle = app.clone();
     let dismissal_app = app.clone();
     let service_id = service.map(|service| service.id.clone());
+    let test_service = service.filter(|_| event.is_none()).cloned();
     let event_identity = event.map(|event| event.identity.to_owned());
     let arrival_generation = event.map_or(0, |event| event.arrival_generation);
     let dismissal_service = service_id.clone();
@@ -854,12 +855,17 @@ fn show(
         }
     };
     let activated = move || {
+        let click = crate::services::NotificationClick::begin(&handle);
+        let service = test_service.clone();
         let app = handle.clone();
         let id = service_id.clone();
         let identity = event_identity.clone();
         let dispatcher = app.clone();
         let _ = dispatcher.run_on_main_thread(move || {
             // Swiph3l: WinRT activation is off-thread; restore and WebView activation must run on the existing UI thread.
+            if !click.current(&app) {
+                return;
+            }
             if let Some(id) = id.as_deref() {
                 crate::diagnostics::notification(
                     &app,
@@ -877,12 +883,16 @@ fn show(
                     id,
                     identity,
                     arrival_generation,
+                    click,
                 );
             } else {
                 // Swiph3l: A test toast may recreate a closed Main window.
                 // Keep that native creation off the COM/UI callback thread.
                 std::thread::spawn(move || {
-                    if crate::window::activate_notification(&app, id.as_deref()).is_err() {
+                    if click.current(&app)
+                        && crate::window::activate_notification(&app, service.as_ref(), &click)
+                            .is_err()
+                    {
                         let _ = app.emit_to("main", "notification-issue", ());
                         if let Some(id) = id.as_deref() {
                             crate::diagnostics::notification(

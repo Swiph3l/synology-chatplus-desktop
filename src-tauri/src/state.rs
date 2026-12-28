@@ -517,6 +517,13 @@ pub fn persist(app: &AppHandle, mut settings: Settings) -> Result<(), String> {
         let state = app.state::<AppState>();
         let mut current = state.0.lock().unwrap_or_else(|e| e.into_inner());
         crate::notification_center::retain_configured(app, &settings.services);
+        if current.active_service != settings.active_service
+            || current
+                .active()
+                .is_some_and(|service| !crate::services::configured_identity(&settings, service))
+        {
+            crate::services::supersede_notifications(app);
+        }
         *current = settings;
     }
     if new_policy {

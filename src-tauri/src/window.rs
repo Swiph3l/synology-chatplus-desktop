@@ -120,16 +120,20 @@ pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn activate_notification(app: &AppHandle, service_id: Option<&str>) -> Result<(), String> {
+#[cfg(windows)]
+pub fn activate_notification(
+    app: &AppHandle,
+    service: Option<&crate::providers::ServiceConfig>,
+    click: &crate::services::NotificationClick,
+) -> Result<(), String> {
     // Swiph3l: Restoring/focusing and toast clicks never acknowledge a message;
     // only provider/view proof or an explicit supported read action can do so.
     open(app)?;
-    let settings = state::current(app);
-    if let Some(id) = notification_destination(&settings, service_id) {
-        // The restored active service needs no preference write. Its provider
-        // click remains usable even when an unchanged settings file is read-only.
-        if settings.active_service.as_deref() != Some(id) {
-            crate::services::activate(app, id)?;
+    if let Some(service) = service {
+        if click.current(app)
+            && notification_destination(&state::current(app), Some(&service.id)).is_some()
+        {
+            crate::services::restore_test_service(app, service, click)?;
         }
     }
     Ok(())
@@ -140,19 +144,20 @@ pub(crate) fn activate_notification_for(
     app: &AppHandle,
     service: &crate::providers::ServiceConfig,
     bridge_id: u64,
-    selected_at_click: Option<&str>,
-    started: std::time::Instant,
+    click: &crate::services::NotificationClick,
 ) -> Result<crate::services::Activation, String> {
-    // A delayed timer after sleep must not bring a stale account to the front.
-    if started.elapsed() >= std::time::Duration::from_millis(750) {
-        return Err("Notification activation timed out.".into());
+    // Busy must not keep scheduling retries after cancellation or expiry.
+    if !click.current(app) {
+        return Ok(crate::services::Activation::Stale);
     }
     crate::services::try_activate_configured(app, service, |settings| {
-        crate::notification_bridge::activation_selection_current(
-            selected_at_click,
-            settings.active_service.as_deref(),
-            &service.id,
-        ) && crate::notification_bridge::current_bridge(app, &service.id, bridge_id)
+        crate::notification_bridge::current_bridge(app, &service.id, bridge_id)
+            && click.permits_selection(
+                &app.state::<crate::services::Lifecycle>(),
+                std::time::Instant::now(),
+                settings.active_service.as_deref(),
+                &service.id,
+            )
     })
 }
 
@@ -169,6 +174,7 @@ pub(crate) fn retry_notification_focus(
     });
 }
 
+#[cfg(any(windows, test))]
 fn notification_destination<'a>(
     settings: &state::Settings,
     service_id: Option<&'a str>,

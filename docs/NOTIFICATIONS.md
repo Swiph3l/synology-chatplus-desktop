@@ -393,12 +393,19 @@ the originating enabled service. It does not create another desktop instance or
 acknowledge any unread arrival. Dismissal, timeout and window restore also leave
 unread unchanged.
 
-On Windows and Linux, a tap can arrive while a cold service is opening.
-If the lifecycle lock is busy, the UI retries the restore every 50 ms for up
-to 750 ms. Each attempt checks the selected account, the original session
-and its browser bridge under the lock. A newer tap supersedes the pending
-restore. A different manual selection or replacement session cancels it.
-Retries never replay the provider click, focus change or settings write.
+On Windows and Linux, a toast has a single 750 ms budget from the native tap.
+Dispatch to the UI, the renderer callback and retries all share this deadline.
+On Windows the renderer fallback runs at 500 ms from the tap. If a cold
+service owns the lifecycle lock, the UI retries every 50 ms while time remains.
+Each attempt checks the original session, browser bridge and selection order
+under the lock. Retries never replay a provider click, focus change or settings
+write.
+
+A newer tap supersedes a pending restore even if the new notification has
+lost its browser context. Selecting the same account again, switching away
+and back, or replacing the selected session also cancels the pending restore.
+The notification center and test toasts keep the original selection order
+when falling back to opening an account.
 
 On the owning COM apartment, the retained native browser notification receives
 `ReportClicked` before native focus, allowing the provider's own handler to route
