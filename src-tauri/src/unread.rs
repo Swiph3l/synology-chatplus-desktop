@@ -4748,6 +4748,37 @@ mod tests {
     }
 
     #[test]
+    fn cancelled_view_query_keeps_unread_but_allows_a_fresh_zero_in_the_replacement_view() {
+        let mut tracking = Tracking::default();
+        let (arrival, _) = begin_browser_event(&mut tracking, "origin", true, None, 1, true);
+
+        // The old WebKit bridge exits after evaluation without publishing a result.
+        finish_event(&mut tracking, "origin", arrival.read, true);
+        assert!(tracking.observations["origin"].has_unread);
+        assert_eq!(completed_read_through(&tracking, "origin"), None);
+
+        tracking.foreground_service = Some("origin".into());
+        tracking.presentation_generation = 2;
+        let read = observe_provider_scoped(
+            &mut tracking,
+            "origin",
+            false,
+            true,
+            Some(2),
+            &[],
+            false,
+            3,
+            true,
+        );
+        assert_eq!(read.accepted, [arrival.read]);
+        assert!(!tracking.observations["origin"].has_unread);
+        assert_eq!(
+            completed_read_through(&tracking, "origin"),
+            Some(arrival.read)
+        );
+    }
+
+    #[test]
     fn duplicate_finish_cannot_unpend_original_and_terminal_events_release_only_their_own_state() {
         let mut tracking = Tracking::default();
         let original = begin_event(&mut tracking, "origin", true, None);

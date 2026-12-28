@@ -18,7 +18,10 @@ export interface ProviderHostWindow extends NativeBridgeHost {
   __chatplusIsViewingNotification?: (
     notification: ProviderNotification,
   ) => boolean;
-  __chatplusAcceptRead?: (arrivals: number[], completeThrough?: number) => void;
+  __chatplusAcceptRead?: (
+    arrivals: number[],
+    completeThrough?: number | null,
+  ) => void;
   __chatplusCompleteArrival?: (arrival: number) => void;
   __chatplusMarkCurrentRead?: () => boolean;
   __chatplusCurrentChannelReadStep?: ProviderUnreadAdapter["currentChannelReadStep"];
@@ -74,6 +77,7 @@ export function installUnreadAdapter(
     incomingSequence: number;
     sequence: number;
     sawUnread: boolean;
+    providerZero: boolean;
   } | null = null;
   const unseenArrivals = new Map<number, ProviderNotification | null>();
   const acceptedArrivals = new Set<number>();
@@ -383,7 +387,9 @@ export function installUnreadAdapter(
     // observed navigation, replacement or scroll away from latest. Keep new input.
     if (
       pendingRead !== null &&
-      (pendingRead.context !== context || pendingRead.content !== content)
+      (pendingRead.context !== context ||
+        pendingRead.content !== content ||
+        (pendingRead.providerZero && state.hasUnread !== false))
     )
       pendingRead = null;
     const genuineRead =
@@ -470,6 +476,7 @@ export function installUnreadAdapter(
         incomingSequence,
         sequence: interactionSequence,
         sawUnread: interactionSawUnread,
+        providerZero,
       };
     if (state.hasUnread === null) {
       // Swiph3l: Missing aggregate UI cannot become zero, but an exact current-message read must still progress independently of another unread/unknown conversation.
@@ -713,18 +720,22 @@ export function installUnreadAdapter(
       if (acceptedArrivals.size > 256)
         acceptedArrivals.delete(acceptedArrivals.values().next().value!);
     }
-    adapter.onReadAccepted?.(
-      accepted,
-      Number.isSafeInteger(completeThrough) && completeThrough! > 0
+    const through =
+      typeof completeThrough === "number" &&
+      Number.isSafeInteger(completeThrough) &&
+      completeThrough > 0
         ? completeThrough
-        : undefined,
-    );
-    // Swiph3l: Saturation may have omitted the newest pending token locally;
-    // emptying retained tags is not confirmation that native finished that arrival.
+        : undefined;
+    adapter.onReadAccepted?.(accepted, through);
+    // A replacement document only receives the latest arrival. Even if that
+    // token was accepted, an earlier native query can still be in flight.
+    // Only the native completion boundary closes a provider-wide retry.
     if (
       unseenArrivals.size === 0 &&
       (pendingRead === null ||
-        acceptedArrivals.has(pendingRead.incomingSequence))
+        (pendingRead.providerZero
+          ? through !== undefined && through >= pendingRead.incomingSequence
+          : acceptedArrivals.has(pendingRead.incomingSequence)))
     ) {
       arrivalOverflow = false;
       pendingRead = null;
@@ -745,6 +756,7 @@ export function installUnreadAdapter(
       candidate === null ||
       candidate.generation !== generation ||
       candidate.incomingSequence !== incomingSequence ||
+      (candidate.providerZero && adapter.providerUnreadZero?.() !== true) ||
       adapter.readContext() !== candidate.context ||
       adapter.contentContext() !== candidate.content
     )

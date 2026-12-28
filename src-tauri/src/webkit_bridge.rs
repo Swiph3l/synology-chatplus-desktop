@@ -378,12 +378,13 @@ async fn run(
                     ),
                 )
                 .await;
-                // A conservative completion never invents a read when evaluation
-                // fails, the document changes, or the source session is replaced.
+                // A replacement WebView can inherit this service's unread state.
+                // Release only this query's pending token even on cancellation.
+                // The arrival stays unread until a fresh proof is accepted.
+                crate::unread::complete_incoming_for(app, &service.id, generation.read, first);
                 if !live(app, service, bridge) {
                     return;
                 }
-                crate::unread::complete_incoming_for(app, &service.id, generation.read, first);
                 let verification = if viewing.is_ok() {
                     evaluate_live(app, service, bridge, &view, DOCUMENT).await
                 } else {

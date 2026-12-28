@@ -142,6 +142,10 @@ without an exact notification tag. In-flight arrivals cannot clear early; native
 completion retries a still-current exact or zero proof. Observed navigation,
 content replacement, scrolling away from latest, blur and new arrivals invalidate
 the retry, including an observed departure followed by return to the same pane.
+After a document replacement, the new view may know only the latest arrival.
+Accepting it does not finish a provider-wide read while older queries are pending.
+Rust confirms the complete arrival boundary separately. A cancelled WebKit query
+releases its own pending token and leaves the unread message for a fresh read.
 
 Native arrival tokens and retained positive provider evidence are separate. Exact
 accepted reads can remove an arrival-only dot once all native work is complete,
