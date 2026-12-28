@@ -335,8 +335,6 @@ impl Settings {
                 .iter()
                 .any(|s| s.id == *id && s.supports_notifications())
         });
-        self.sidebar.retain_configured(&self.services);
-        self.sidebar.validate(&self.services)?;
         if !self
             .services
             .iter()
@@ -347,7 +345,14 @@ impl Settings {
                 .iter()
                 .find(|s| s.enabled)
                 .map(|s| s.id.clone());
+            // A disabled or removed selection must not strand its replacement
+            // behind the old workspace filter. Keep an unfiltered rail as is.
+            if let Some(id) = self.active_service.as_deref() {
+                self.sidebar.reveal_workspace(id);
+            }
         }
+        self.sidebar.retain_configured(&self.services);
+        self.sidebar.validate(&self.services)?;
         self.server_url = self.active().map(|s| s.url.clone()).unwrap_or_default();
         self.service_schema = 1;
         Ok(migrating)
@@ -448,6 +453,21 @@ pub fn load(app: &AppHandle) -> Result<Settings, Box<dyn std::error::Error>> {
     }
     Ok(settings)
 }
+/// Only for selection changes to an already normalized snapshot under the
+/// service lifecycle lock. No menu, autostart or notification policy changed.
+/// Presentation publishes the main rail, tray and unread snapshot once.
+pub(crate) fn persist_selection(app: &AppHandle, settings: Settings) -> Result<(), String> {
+    use tauri::Emitter;
+    let value = serde_json::to_value(&settings).map_err(|_| "Invalid settings.")?;
+    persist_value(app, "settings", value)?;
+    *app.state::<AppState>()
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = settings.clone();
+    let _ = app.emit_to("settings", "settings-changed", &settings);
+    Ok(())
+}
+
 pub fn persist(app: &AppHandle, mut settings: Settings) -> Result<(), String> {
     let old = current(app);
     // A later settings draft must not undo an explicit Skip or Continue.

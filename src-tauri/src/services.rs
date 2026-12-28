@@ -754,14 +754,17 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
         .map_err(|_| "Could not focus service.".into())
 }
 fn select_service(settings: &mut state::Settings, id: &str) -> Result<bool, String> {
-    if !settings.services.iter().any(|s| s.id == id && s.enabled) {
-        return Err("Choose an enabled configured service.".into());
-    }
+    let service = settings
+        .services
+        .iter()
+        .find(|s| s.id == id && s.enabled)
+        .ok_or("Choose an enabled configured service.")?;
     let workspace_changed = settings.sidebar.reveal_workspace(id);
     if settings.active_service.as_deref() == Some(id) {
         return Ok(workspace_changed);
     }
     settings.active_service = Some(id.into());
+    settings.server_url.clone_from(&service.url);
     Ok(true)
 }
 
@@ -806,7 +809,7 @@ fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> R
     let changed = select_service(&mut settings, id)?;
     let hide_badge = switched && settings.active().is_some_and(|s| s.web.hide_badge_on_open);
     if changed {
-        state::persist(app, settings)?;
+        state::persist_selection(app, settings)?;
     }
     present(app, true, true)?;
     if hide_badge && active(app).is_some() {
@@ -922,14 +925,24 @@ pub fn save_sidebar(
     Ok(state::current(app))
 }
 
+fn retain_live_preferences(settings: &mut state::Settings, old: &state::Settings) {
+    // A delayed Settings save cannot undo a more recent switch. Normalization
+    // will choose a fallback if the draft removes or disables that service.
+    if old.active_service.is_some() {
+        settings.active_service.clone_from(&old.active_service);
+    }
+    settings.sidebar.clone_from(&old.sidebar);
+    settings
+        .notification_policy
+        .clone_from(&old.notification_policy);
+}
+
 pub fn save_preferences(app: &AppHandle, mut settings: state::Settings) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     // Swiph3l: Persist and reconcile under one lock so removal cannot race service activation or mute.
     let old = state::current(app);
-    // Both panels save live changes independently of a Settings draft.
-    settings.sidebar = old.sidebar.clone();
-    settings.notification_policy = old.notification_policy.clone();
+    retain_live_preferences(&mut settings, &old);
     state::persist(app, settings)?;
     reconcile_current(app, &old).map_err(|error| {
         if error.starts_with("Settings saved.") {
@@ -1144,6 +1157,95 @@ mod removal_tests {
         assert!(select_service(&mut settings, "unknown").is_err());
         assert_eq!(settings.active_service.as_deref(), Some("second"));
     }
+
+    #[test]
+    fn selection_preserves_the_normalized_profile_and_reveals_the_target_workspace() {
+        let mut settings = settings();
+        settings.services[1].url = "https://other.example/chat/".into();
+        settings.sidebar = serde_json::from_value(serde_json::json!({
+            "expanded":true,"width":240,"unreadOnly":false,"workspace":"Office",
+            "collapsed":[],"shortcut":"primary-shift-k",
+            "entries":{
+                "first":{"workspace":"Office","group":"","icon":"","pinned":true},
+                "second":{"workspace":"Home","group":"","icon":"","pinned":false}
+            }
+        }))
+        .unwrap();
+        settings.autostart = true;
+        settings.migrate_services().unwrap();
+        let original = serde_json::to_value(&settings).unwrap();
+        let mut expected = original.clone();
+        expected["activeService"] = "second".into();
+        expected["serverUrl"] = "https://other.example/chat/".into();
+        expected["sidebar"]["workspace"] = "Home".into();
+        for _ in 0..25 {
+            assert!(select_service(&mut settings, "second").unwrap());
+            assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+            assert!(!select_service(&mut settings, "second").unwrap());
+            assert!(select_service(&mut settings, "first").unwrap());
+            assert_eq!(serde_json::to_value(&settings).unwrap(), original);
+        }
+    }
+    #[test]
+    fn a_delayed_preference_save_keeps_a_newer_selection_unless_disabled() {
+        let mut live = settings();
+        let mut draft = live.clone();
+        draft.services[1].url = "https://new.example/chat/".into();
+        draft.theme = state::Theme::Dark;
+        select_service(&mut live, "second").unwrap();
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("second"));
+        assert_eq!(draft.server_url, "https://new.example/chat/");
+        assert!(matches!(draft.theme, state::Theme::Dark));
+        draft.services[1].enabled = false;
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn disabling_a_workspace_reveals_the_fallback_and_preserves_organization() {
+        let mut live = settings();
+        live.sidebar = serde_json::from_value(serde_json::json!({
+            "expanded":true,"width":240,"unreadOnly":false,"workspace":"Work",
+            "collapsed":[],"shortcut":"primary-k",
+            "entries":{
+                "first":{"workspace":"Work","group":"","icon":"","pinned":false},
+                "second":{"workspace":"Home","group":"","icon":"","pinned":false}
+            }
+        }))
+        .unwrap();
+        let mut draft = live.clone();
+        select_service(&mut live, "second").unwrap();
+        draft.services[1].enabled = false;
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("first"));
+        let sidebar = serde_json::to_value(&draft.sidebar).unwrap();
+        assert_eq!(sidebar["workspace"], "Work");
+        assert_eq!(sidebar["entries"]["second"]["workspace"], "Home");
+        let mut restarted: state::Settings =
+            serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+        restarted.migrate_services().unwrap();
+        assert_eq!(restarted.sidebar, draft.sidebar);
+
+        // A user can also filter the rail without changing their active account.
+        let mut filtered = settings();
+        filtered.sidebar = live.sidebar;
+        filtered.migrate_services().unwrap();
+        assert_eq!(
+            serde_json::to_value(&filtered.sidebar).unwrap()["workspace"],
+            "Home"
+        );
+        filtered.services[1].enabled = false;
+        filtered.migrate_services().unwrap();
+        assert_eq!(
+            serde_json::to_value(&filtered.sidebar).unwrap()["workspace"],
+            ""
+        );
+    }
+
     fn settings() -> state::Settings {
         let mut settings = state::Settings {
             service_schema: 1,

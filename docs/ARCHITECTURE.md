@@ -46,6 +46,12 @@ Windows also routes the binding from the focused WebView2 controller. Quick
 Switch temporarily expands the measured rail and Escape restores its saved size.
 Recent service IDs live only in shell memory. Search never reads conversations.
 
+A switch updates the selected service, its legacy URL and the visible workspace
+through the atomic store. It skips autostart and native menu updates. A Settings
+draft keeps the latest live selection while that service remains enabled.
+Removing or disabling it reveals the fallback service in its workspace.
+Disabled accounts retain their organization without keeping empty filters alive.
+
 Configuration and session transitions use the native lifecycle lock. Creation
 reserves a specific service identity and generation before dispatching WebView
 work; stale load callbacks cannot complete a replacement session. Do not wait for
