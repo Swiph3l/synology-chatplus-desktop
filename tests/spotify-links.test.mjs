@@ -33,6 +33,7 @@ function fixture() {
     document.querySelector("footer"),
     assert.fail,
     () => {},
+    assert.fail,
   );
   const account = {
     id: "music",

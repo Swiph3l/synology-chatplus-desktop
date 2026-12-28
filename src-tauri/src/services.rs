@@ -560,9 +560,26 @@ pub(crate) fn session_ticket(app: &AppHandle, service: &ServiceConfig) -> Option
         .then(|| ticket.clone())
 }
 pub(crate) fn configured_identity(settings: &state::Settings, service: &ServiceConfig) -> bool {
-    settings.services.iter().any(|current| {
-        current.enabled && SessionIdentity::from(current) == SessionIdentity::from(service)
-    })
+    requested_session(settings, &service.id, service.provider, &service.url).is_ok()
+}
+
+fn requested_session<'a>(
+    settings: &state::Settings,
+    id: &'a str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<&'a str, &'static str> {
+    settings
+        .services
+        .iter()
+        .any(|current| {
+            current.enabled
+                && current.id == id
+                && current.provider == provider
+                && current.url == url
+        })
+        .then_some(id)
+        .ok_or("Service changed. Choose it again.")
 }
 
 /// Validate and mutate a captured session without allowing a settings replacement between them.
@@ -728,7 +745,14 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
             } else {
                 view.hide()
             }
-            .map_err(|_| "Could not switch service.")?;
+            .map_err(|_| {
+                // The selection was already committed. Keep the rail and tray
+                // in sync even if a controller disappeared before presentation.
+                let _ = app.emit_to("main", "services-changed", &settings);
+                crate::unread::refresh(app);
+                crate::connection::refresh(app);
+                "Could not switch service."
+            })?;
         }
     }
     crate::service_layout::request(app, "activation");
@@ -737,7 +761,13 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
     let _ = app.emit_to("main", "services-changed", &settings);
     crate::unread::refresh(app);
     crate::connection::refresh(app);
-    if failed || deferred || !focus {
+    // Keep an unavailable profile recoverable on startup. A user request must
+    // reject after publication so the rail can retry a waiting second click.
+    if failed && explicit {
+        return Err("Could not switch service.".into());
+    }
+    // A cold WebView may finish after the user opened Settings or switched apps.
+    if failed || deferred || !focus || (explicit && !crate::window::is_foreground(app)) {
         return Ok(());
     }
     if local_landing {
@@ -772,6 +802,21 @@ pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     show_selection(app, state::current(app), id)
+}
+
+pub(crate) fn activate_from_shell(
+    app: &AppHandle,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    // The blocking worker may start after a Settings save reused this ID.
+    // Check the clicked session under the same lock as the selection write.
+    let id = requested_session(&settings, id, provider, url)?;
+    show_selection(app, settings, id)
 }
 
 pub(crate) fn open_spotify_track(
@@ -1244,6 +1289,32 @@ mod removal_tests {
             serde_json::to_value(&filtered.sidebar).unwrap()["workspace"],
             ""
         );
+    }
+
+    #[test]
+    fn shell_activation_rejects_replaced_or_disabled_sessions_but_accepts_renames() {
+        let mut live = settings();
+        let captured = live.services[1].clone();
+        let requested = |settings: &state::Settings| {
+            requested_session(settings, &captured.id, captured.provider, &captured.url)
+        };
+        live.services[1].url = "https://replacement.example/chat/".into();
+        live.migrate_services().unwrap();
+        assert!(requested(&live).is_err());
+        live.services[1].url.clone_from(&captured.url);
+        live.services[1].provider = ProviderId::SynologyChat;
+        assert!(requested(&live).is_err());
+        live.services[1].provider = captured.provider;
+        live.services[1].enabled = false;
+        assert!(requested(&live).is_err());
+        live.services[1].enabled = true;
+        live.services[1].name = "Renamed account".into();
+        live.services.swap(0, 1);
+        let id = requested(&live).unwrap();
+        assert!(select_service(&mut live, id).unwrap());
+        assert_eq!(live.active_service.as_deref(), Some("second"));
+        live.services.remove(0);
+        assert!(requested(&live).is_err());
     }
 
     fn settings() -> state::Settings {

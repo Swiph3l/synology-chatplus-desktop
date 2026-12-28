@@ -627,9 +627,17 @@ pub async fn activate_service(
     window: tauri::Webview,
     app: tauri::AppHandle,
     id: String,
+    provider: crate::providers::ProviderId,
+    url: String,
 ) -> Result<(), String> {
     local_view(&window, &["main"])?;
-    crate::services::activate(&app, &id)
+    // Saving a selection and focusing native child views can both block. Keep
+    // the async command pool available for Settings and other shell actions.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::services::activate_from_shell(&app, &id, provider, &url)
+    })
+    .await
+    .map_err(|_| "Could not switch service.".to_string())?
 }
 #[tauri::command]
 pub async fn reorder_services(

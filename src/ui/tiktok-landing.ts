@@ -1,11 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { ServiceConfig } from "../app/providers";
 import { t } from "../i18n";
 
 export function renderTikTokLanding(
   app: HTMLElement,
   service: ServiceConfig | undefined,
-  report: (text: string) => void,
+  activate: (service: ServiceConfig) => Promise<void>,
 ) {
   let section = app.querySelector<HTMLElement>(".tiktok-landing");
   if (
@@ -35,9 +34,7 @@ export function renderTikTokLanding(
       if (open.disabled || !open.isConnected) return;
       open.disabled = true;
       try {
-        await invoke("activate_service", { id: service.id });
-      } catch {
-        if (open.isConnected) report(t("rail.openError"));
+        await activate(service);
       } finally {
         open.disabled = false;
       }

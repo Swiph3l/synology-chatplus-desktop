@@ -358,6 +358,20 @@ body.services-page {
 .service-rail button[aria-pressed="true"]:hover {
   border-color: var(--muted);
 }
+/* Keep both pseudo-elements free for selection, mentions and playback. */
+:root[data-theme]
+  .service-rail
+  .rail-services
+  button[data-service][aria-busy="true"] {
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--focus) 0 3px,
+    transparent 3px 5px
+  );
+  background-size: 13px 3px;
+  background-position: center bottom 2px;
+  background-repeat: no-repeat;
+}
 .service-rail button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;

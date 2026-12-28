@@ -1,7 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import { providerIcon, railIcon } from "./rail-icons";
-import { providers, type ProviderId } from "../app/providers";
+import {
+  providers,
+  type ProviderId,
+  type ServiceConfig,
+} from "../app/providers";
 import {
   defaultSidebar,
   entryFor,
@@ -191,6 +195,7 @@ export function quickSwitch(
   save: Save,
   close: () => void,
   report: (message: string) => void,
+  activate: (service: ServiceConfig) => Promise<void>,
 ) {
   const element = panel(t("sidebar.quick"), close);
   const search = document.createElement("input");
@@ -220,7 +225,33 @@ export function quickSwitch(
   };
   let rendered = "";
   let actions = new Map<string, Choice>();
+  // A selection acknowledgement can reorder Recent between pointerdown and
+  // click. Keep the current choices and their captured profiles until release.
+  let pressed: PointerEvent | undefined;
+  const release = (event: Event) => {
+    const held = pressed;
+    if (!held || ("pointerId" in event && event.pointerId !== held.pointerId))
+      return;
+    window.removeEventListener("pointerup", release, true);
+    window.removeEventListener("pointercancel", release, true);
+    window.removeEventListener("blur", release);
+    const finish = () => {
+      if (pressed !== held) return;
+      pressed = undefined;
+      if (element.isConnected) refresh();
+    };
+    if (event.type === "pointerup") window.setTimeout(finish, 0);
+    else finish();
+  };
+  list.addEventListener("pointerdown", (event) => {
+    if (event.button > 0 || event.isPrimary === false) return;
+    pressed = event;
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("blur", release);
+  });
   const refresh = () => {
+    if (pressed) return;
     const { settings, unread, recent } = snapshot();
     const sidebar = settings.sidebar ?? defaultSidebar;
     const enabled = settings.services.filter((s) => s.enabled);
@@ -245,7 +276,7 @@ export function quickSwitch(
       ]
         .filter(Boolean)
         .join(" · "),
-      run: () => invoke("activate_service", { id: s.id }),
+      run: () => activate(s),
     }));
     for (const ws of workspaces(enabled, sidebar))
       choices.push({
@@ -254,7 +285,12 @@ export function quickSwitch(
         group: t("sidebar.workspace"),
         tags: t("sidebar.workspace"),
         run: async () => {
-          if (!(await save({ ...sidebar, expanded: true, workspace: ws })))
+          if (
+            !(await save(
+              { ...sidebar, expanded: true, workspace: ws },
+              sidebar,
+            ))
+          )
             throw Error();
         },
       });
@@ -263,7 +299,7 @@ export function quickSwitch(
       choices.push({
         id: "next",
         label: t("sidebar.nextUnread"),
-        run: () => invoke("activate_service", { id: next.id }),
+        run: () => activate(next),
       });
     choices.push({
       id: "settings",

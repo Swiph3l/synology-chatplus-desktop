@@ -357,6 +357,112 @@ async function contextFixture(mediaInvoke = () => undefined) {
   };
 }
 
+async function switchingFixture() {
+  const pending = [];
+  const f = await contextFixture((command) => {
+    if (command === "activate_service")
+      return new Promise((resolve, reject) =>
+        pending.push({ resolve, reject }),
+      );
+  });
+  const activations = () =>
+    f.calls
+      .filter((c) => c.command === "activate_service")
+      .map((c) => c.args.id);
+  return { ...f, activations, pending };
+}
+
+test("a burst of rail and Quick Switch requests keeps only the last waiting selection", async () => {
+  const f = await switchingFixture();
+  for (let i = 0; i < 50; i++) f.button(i % 2 ? "first" : "second").click();
+  assert.deepEqual(f.activations(), ["second"]);
+  f.button("settings").click();
+  assert.equal(f.calls.at(-1).command, "open_settings");
+  f.pending[0].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "first"]);
+  f.button("second").click();
+  f.events.get("quick-switch")({});
+  f.document.querySelector('[data-choice="service:first"]').click();
+  f.pending[1].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "first"]);
+  f.button("first").click();
+  assert.deepEqual(
+    f.activations(),
+    ["second", "first", "first"],
+    "a fresh click can refocus the active provider",
+  );
+  f.pending[2].resolve();
+});
+
+test("failed service switches release the pending selection and never revive removed profiles", async () => {
+  const f = await switchingFixture();
+  f.button("first").click();
+  f.button("second").click();
+  f.pending[0].reject(new Error("Service unavailable"));
+  await f.flush();
+  assert.deepEqual(f.activations(), ["first", "second"]);
+  f.button("first").click();
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      services: [f.settings.services[1]],
+      activeService: "second",
+    },
+  });
+  f.events.get("services-changed")({ payload: f.settings });
+  f.pending[1].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["first", "second"]);
+  f.button("first").click();
+  assert.deepEqual(f.activations(), ["first", "second", "first"]);
+  f.pending[2].resolve();
+});
+
+test("a repeat click retries a failed activation and a replacement session cannot inherit a queued click", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  f.button("second").click();
+  f.pending[0].reject(new Error("Service unavailable"));
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "second"]);
+  f.button("first").click();
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      services: [
+        { ...f.settings.services[0], url: "https://replacement.test/" },
+        f.settings.services[1],
+      ],
+    },
+  });
+  f.pending[1].resolve();
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "second"]);
+});
+
+test("selection acknowledgements preserve a press in progress on Settings and other service icons", async () => {
+  const f = await contextFixture();
+  const settings = f.button("settings");
+  const second = f.button("second");
+  f.dispatch(settings, "pointerdown");
+  f.events.get("services-changed")({
+    payload: {
+      ...f.settings,
+      activeService: "second",
+      serverUrl: "https://example.test/",
+    },
+  });
+  assert.ok(settings.isConnected);
+  assert.equal(f.button("second"), second);
+  assert.equal(second.getAttribute("aria-pressed"), "true");
+  assert.equal(f.button("first").getAttribute("aria-pressed"), "false");
+  f.dispatch(settings, "pointerup");
+  settings.click();
+  assert.equal(f.calls.at(-1).command, "open_settings");
+});
+
 test("right-click suppresses only service icon menus and targets the clicked service without activating it", async () => {
   const f = await contextFixture();
   f.events.get("service-unread")({
@@ -2004,4 +2110,192 @@ test("Mini Player routes supported commands to the bound session while a chat is
   pending.shift()({ ...sample, serviceId: "studio", title: "Current fixture" });
   await f.flush();
   assert.equal(panel.querySelector("strong").textContent, "Current fixture");
+});
+
+test("pointer held during a profile replacement cannot activate the replacement", async () => {
+  const f = await reorderFixture();
+  const config = structuredClone(f.saved());
+  Object.assign(config.services[0], {
+    provider: "synology-chatplus",
+    url: "https://first.example/chat/",
+  });
+  f.emit(config);
+  const old = f.button("first");
+  f.dispatch(old, "pointerdown");
+  const changed = structuredClone(config);
+  changed.services[0].url = "https://replacement.example/chat/";
+  f.emit(changed);
+  f.dispatch(f.window, "pointerup");
+  f.dispatch(old, "click", { detail: 1 });
+  await f.flush();
+  assert.equal(f.activationCalls().length, 0);
+  f.button("first").click();
+  assert.deepEqual(
+    { ...f.activationCalls()[0].args },
+    {
+      id: "first",
+      provider: "synology-chatplus",
+      url: "https://replacement.example/chat/",
+    },
+  );
+});
+
+for (const provider of ["tiktok", "spotify"]) {
+  test(
+    "the most recent explicit " +
+      provider +
+      " request wins over a waiting rail request",
+    async () => {
+      const f = await switchingFixture();
+      const media = {
+        id: "media",
+        enabled: true,
+        name: "Media",
+        provider,
+        url:
+          provider === "tiktok"
+            ? "https://www.tiktok.com/messages"
+            : "https://open.spotify.com/",
+        ...(provider === "tiktok" ? { tiktokExperimental: true } : {}),
+      };
+      f.events.get("services-changed")({
+        payload: {
+          ...f.settings,
+          services: [...f.settings.services, media],
+          activeService: media.id,
+        },
+      });
+      await f.flush();
+      const open = f.document.querySelector("." + provider + "-landing button");
+      assert.ok(open && open.isConnected && !open.disabled);
+      f.button("second").click();
+      f.button("first").click();
+      open.click();
+      assert.deepEqual(f.activations(), ["second"]);
+      assert.equal(f.button("media").getAttribute("aria-busy"), "true");
+      assert.equal(f.button("first").hasAttribute("aria-busy"), false);
+      f.pending[0].resolve();
+      await f.flush();
+      assert.deepEqual(f.activations(), ["second", "media"]);
+      const { id, url } = media;
+      assert.deepEqual({ ...f.calls.at(-1).args }, { id, provider, url });
+      f.pending[1].resolve();
+      await f.flush();
+      assert.equal(f.button("media").hasAttribute("aria-busy"), false);
+    },
+  );
+}
+
+test("an explicit native creation error after a selection update retries the repeated click", async () => {
+  const f = await switchingFixture();
+  f.button("second").click();
+  f.button("second").click();
+  f.events.get("service-connection-changed")({
+    payload: { id: "second", connection: "error" },
+  });
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  f.pending[0].reject(new Error("Could not switch service."));
+  await f.flush();
+  assert.deepEqual(f.activations(), ["second", "second"]);
+  f.pending[1].resolve();
+  await f.flush();
+});
+
+test("successful service retry clears only the previous activation error", async () => {
+  const f = await switchingFixture();
+  const status = () => f.document.querySelector(".footer-status").textContent;
+  f.events.get("notification-issue")({});
+  const notice = status();
+  assert.match(notice, /Notification issue/);
+  f.button("second").click();
+  f.pending[0].reject(new Error("fixture"));
+  await f.flush();
+  assert.equal(f.button("second").hasAttribute("aria-busy"), false);
+  const error = status();
+  assert.match(error, /Could not open service/);
+  f.button("second").click();
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  f.events.get("connection-changed")({ payload: "connected" });
+  f.pending[1].resolve();
+  await f.flush();
+  assert.equal(status(), notice);
+});
+
+test("Settings stays connected when a different workspace becomes active during pointerdown", async () => {
+  const f = await contextFixture();
+  const sidebar = {
+    expanded: true,
+    width: 240,
+    unreadOnly: false,
+    workspace: "Work",
+    collapsed: [],
+    shortcut: "primary-k",
+    entries: {
+      first: { workspace: "Work", pinned: false, icon: "", group: "" },
+      second: { workspace: "Home", pinned: false, icon: "", group: "" },
+    },
+  };
+  const emit = (id, workspace) =>
+    f.events.get("services-changed")({
+      payload: {
+        ...f.settings,
+        activeService: id,
+        sidebar: { ...sidebar, workspace },
+      },
+    });
+  emit("first", "Work");
+  const settings = f.button("settings");
+  f.dispatch(settings, "pointerdown");
+  emit("second", "Home");
+  assert.ok(settings.isConnected, "Settings button was detached");
+  f.dispatch(settings, "pointerup");
+  settings.click();
+  assert.equal(f.calls.at(-1).command, "open_settings");
+});
+
+test("Quick Switch does not replace the pressed result during a selection acknowledgement", async () => {
+  const f = await contextFixture();
+  f.events.get("quick-switch")({});
+  const result = f.document.querySelector('[data-choice="service:first"]');
+  f.dispatch(result, "pointerdown");
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  assert.ok(result.isConnected, "Quick Switch result was detached");
+  f.dispatch(result, "pointerup");
+  result.click();
+  assert.equal(f.calls.at(-1).command, "activate_service");
+  assert.equal(f.calls.at(-1).args.id, "first");
+});
+
+test("a held Quick Switch result never follows an account replacement with the same ID", async () => {
+  const f = await contextFixture();
+  f.events.get("quick-switch")({});
+  const result = f.document.querySelector('[data-choice="service:first"]');
+  f.dispatch(result, "pointerdown");
+  const changed = structuredClone(f.settings);
+  changed.services[0].url = "https://replacement.example/chat/";
+  f.events.get("services-changed")({ payload: changed });
+  f.dispatch(result, "pointerup");
+  result.click();
+  assert.ok(!f.calls.some((c) => c.command === "activate_service"));
+});
+
+test("cancelling a Quick Switch press restores the latest results without activating a service", async () => {
+  const f = await contextFixture();
+  f.events.get("quick-switch")({});
+  const first = () => f.document.querySelector(".switch-results button");
+  const result = first();
+  f.dispatch(result, "pointerdown", { pointerId: 1 });
+  f.events.get("services-changed")({
+    payload: { ...f.settings, activeService: "second" },
+  });
+  assert.equal(first(), result);
+  f.dispatch(result, "pointercancel", { pointerId: 1 });
+  assert.equal(first().dataset.choice, "service:second");
+  assert.ok(!f.calls.some((c) => c.command === "activate_service"));
 });

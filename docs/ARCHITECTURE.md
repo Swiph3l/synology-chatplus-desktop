@@ -46,6 +46,18 @@ Windows also routes the binding from the focused WebView2 controller. Quick
 Switch temporarily expands the measured rail and Escape restores its saved size.
 Recent service IDs live only in shell memory. Search never reads conversations.
 
+The rail, Quick Switch, TikTok landing and embedded Spotify controls share
+one in-flight selection. The shell keeps only the most recent waiting choice.
+The pending marker follows that choice. A failed view creation rejects an
+explicit selection so a second click can retry. At startup the shell stays
+available for recovery. A successful retry clears only the activation error.
+
+The shell sends the clicked ID, provider and URL to a blocking worker. The
+worker checks all three against the enabled service under the lifecycle lock
+before saving. A rename keeps the session valid. The action buttons remain
+mounted across workspace changes, and Quick Switch defers reordering results
+until the current press finishes.
+
 A switch updates the selected service, its legacy URL and the visible workspace
 through the atomic store. It skips autostart and native menu updates. A Settings
 draft keeps the latest live selection while that service remains enabled.

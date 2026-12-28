@@ -55,11 +55,12 @@ export function mountSpotifyPlayer(
   footer: HTMLElement,
   report: (text: string) => void,
   setRailPlaying: (id: string, playing: boolean) => void,
+  activate: (service: ServiceConfig) => Promise<void>,
 ) {
   let configured: ServiceConfig[] = [];
   let sources: ServiceConfig[] = [];
   let selected: ServiceConfig | undefined;
-  let landingId: string | undefined;
+  let landingService: ServiceConfig | undefined;
   const appAvailability = new Map<string, boolean>();
   let observed = "";
   let observingDesktop = false;
@@ -81,19 +82,38 @@ export function mountSpotifyPlayer(
 
   const open = (
     id: string | undefined,
-    command:
-      "activate_service" | "open_spotify_app" | "open_spotify_web_player",
+    command: "open_spotify_app" | "open_spotify_web_player",
   ) => {
     if (id)
       void invoke(command, { id }).catch(() => report(t("rail.openError")));
+  };
+  // These buttons are reused when the displayed account changes. A press
+  // must not follow a new account between pointerdown and click.
+  const playerButton = (source: () => ServiceConfig | undefined) => {
+    let pressed: ServiceConfig | undefined;
+    const element = document.createElement("button");
+    element.type = "button";
+    element.addEventListener("pointerdown", () => {
+      pressed = source();
+    });
+    element.addEventListener("click", (event) => {
+      const current = source();
+      const target = event.detail && pressed ? pressed : current;
+      pressed = undefined;
+      if (target && target.id === current?.id && element.isConnected)
+        void activate(target);
+    });
+    return element;
   };
   const landing = document.createElement("section");
   landing.className = "spotify-landing";
   const name = document.createElement("h1");
   const help = document.createElement("p");
-  const openEmbedded = button(() => open(landingId, "activate_service"));
-  const openWeb = button(() => open(landingId, "open_spotify_web_player"));
-  const openApp = button(() => open(landingId, "open_spotify_app"));
+  const openEmbedded = playerButton(() => landingService);
+  const openWeb = button(() =>
+    open(landingService?.id, "open_spotify_web_player"),
+  );
+  const openApp = button(() => open(landingService?.id, "open_spotify_app"));
   landing.append(brand(), name, help, openEmbedded, openWeb, openApp);
 
   const compact = button(() => {
@@ -122,8 +142,7 @@ export function mountSpotifyPlayer(
   selector.addEventListener("change", () =>
     select(sources.find((s) => s.id === selector.value)),
   );
-  const openPlayer = () => open(selected?.id, "activate_service");
-  const info = button(openPlayer);
+  const info = playerButton(() => selected);
   info.className = "spotify-info";
   const title = document.createElement("strong");
   const artist = document.createElement("span");
@@ -206,7 +225,7 @@ export function mountSpotifyPlayer(
       if (expanded && request === generation) void refresh();
     }
   }
-  const panelOpen = button(openPlayer);
+  const panelOpen = playerButton(() => selected);
   const browserFallback = button(() =>
     open(selected?.id, "open_spotify_web_player"),
   );
@@ -394,7 +413,7 @@ export function mountSpotifyPlayer(
     appFallback.hidden = !appAvailability.get(selected?.id ?? "");
     info.title = panelOpen.textContent;
     openApp.textContent = t("media.openApp");
-    openApp.hidden = !appAvailability.get(landingId ?? "");
+    openApp.hidden = !appAvailability.get(landingService?.id ?? "");
     help.textContent = t("media.embedded");
   }
 
@@ -565,8 +584,8 @@ export function mountSpotifyPlayer(
     for (const id of appAvailability.keys()) {
       if (!configured.some((s) => s.id === id)) appAvailability.delete(id);
     }
-    landingId = showLanding ? primary?.id : undefined;
-    checkApp(landingId);
+    landingService = showLanding ? primary : undefined;
+    checkApp(landingService?.id);
     if (primary && showLanding) {
       name.textContent = primary.name;
       name.hidden = primary.name.trim().toLowerCase() === "spotify";

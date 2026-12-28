@@ -63,6 +63,7 @@ export function createFooter(version: string) {
   let includeBetaUpdates: boolean | undefined;
   let connection: string | undefined;
   let issue = "";
+  let activationFailed = false;
 
   const refreshStatus = () => {
     // Availability comes from the updater's resolved target, including one
@@ -101,6 +102,7 @@ export function createFooter(version: string) {
         })
       : "";
     const text =
+      (activationFailed ? t("rail.openError") : "") ||
       issue ||
       (connection === "offline" ? t("footer.status.offline") : "") ||
       (connection === "error" ? t("common.error") : "") ||
@@ -120,6 +122,7 @@ export function createFooter(version: string) {
     status.title = text;
     status.disabled =
       !text ||
+      activationFailed ||
       Boolean(issue) ||
       connection === "offline" ||
       connection === "error" ||
@@ -198,6 +201,11 @@ export function createFooter(version: string) {
     refresh,
     report(message: string) {
       issue = message;
+      refreshStatus();
+    },
+    setActivationFailed(failed: boolean) {
+      if (activationFailed === failed) return;
+      activationFailed = failed;
       refreshStatus();
     },
     setUpdate(snapshot: UpdateSnapshot) {
