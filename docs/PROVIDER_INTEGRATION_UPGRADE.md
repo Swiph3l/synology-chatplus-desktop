@@ -1,4 +1,4 @@
-# Using services in Chat+ Desktop 1.2
+# Using services in Chat+ Desktop 1.3
 
 To upgrade from an earlier release, open **Settings → Updates** and choose **Check for updates**. You can leave **Include beta updates** off to receive stable releases only. For a first installation, download the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
 
@@ -13,6 +13,10 @@ In Settings, type a display name to find the account's **Edit** button. You can 
 3. Choose **Add service** in the dialog, then **Save** in Settings. Select the service in the sidebar to open it.
 
 To change an existing service, choose **Edit** beside its name, then **Apply changes → Save**. For a second chat account, add another service and give it a distinct name. Each chat service keeps its own sign-in.
+
+## Copy an external link
+
+When Chat+ asks whether to open a link in your browser, choose **Copy link** to copy the full address. If clipboard access is unavailable, the dialog selects the address so you can copy it manually. Choose **Cancel** to return to the conversation without opening the link.
 
 ## Read the sidebar indicators
 
@@ -35,10 +39,14 @@ The Spotify icon in the bottom bar opens the Mini Player. When the Web Player su
 
 To hear an available preview, choose **Track preview** in the Mini Player. Paste a link from Spotify’s **Share → Copy song link**, or leave the field empty when the service is already on that track’s page. Choose **Open track preview**, then press **Play** in Spotify. **Open full track** returns to the track in the same service’s Web Player. You can also right-click the Spotify sidebar icon and choose **More → Track preview**, including when the Mini Player is hidden. Spotify controls preview availability and length. [Spotify’s Embed guide](https://developer.spotify.com/documentation/embeds/tutorials/creating-an-embed).
 
+The Mini Player also accepts a single `open.spotify.com/…` link without `https://` or a link wrapped in angle brackets by a chat app. You can paste another link while the first one opens.
+
 To control a separate desktop player on Windows or Linux, enable **Control the Spotify desktop app from this service** on one Spotify service. The Mini Player then follows that app. [Platform playback results and limitations](providers/spotify.md).
 
 ## Open TikTok Messages or the full site
 
 Add **TikTok** under **Media and social**, turn on **Enable experimental TikTok**, and choose **Messages** or **Full TikTok**. Save the service and select it in the sidebar. If you see the TikTok start screen after reopening Chat+, choose **Open** to load the site.
+
+Google sign-in requires a separate browser. To sign in to TikTok within Chat+, try TikTok’s QR code or choose the phone, email or username option.
 
 Videos pause by default when you switch away. Return to TikTok and use its playback controls to continue, or turn off **Pause videos when this service is hidden** to allow background playback. Read messages in TikTok itself. Chat+ does not display a TikTok unread badge or send TikTok message notifications. Video playback depends on the system web engine and available codecs. [TikTok start screen](screenshots/desktop-110-tiktok-landing.png).

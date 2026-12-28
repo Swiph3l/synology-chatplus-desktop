@@ -22,6 +22,9 @@ controls. `--canvas` and `--sidebar` distinguish the navigation and content
 areas. `--selection` marks the active choice. Keep unread dots or counts distinct
 from the focus outline and expose their meaning through accessible names.
 Use the existing provider icons in the rail, catalog and service policy list.
+Use `--field-border` for field boundaries and `--muted` for placeholders.
+Check both Light and Dark against the adjacent surface. Retro keeps its
+inset controls and dedicated placeholder color.
 
 A confirmed update or a verified download ready to install highlights the
 footer’s version button. Light and Retro use green (`#087443`) with white
@@ -124,6 +127,19 @@ OS preference, the light info fills reuse the blue values above. This also keeps
 vote counts and other EOS info text legible. Leave the provider's check marks,
 radio buttons, progress bars and voting behavior intact.
 
+The EOS field backgrounds, status fills and text colors also apply to code
+spans, filter tags and alerts. Check both the status color and ordinary text
+on each tinted background. The provider defines some Vue variables directly
+on menus, pickers, notification panels and timeline headers. Override these
+at the component under the dark EOS root. Changing the global white palette
+would also affect swatches and artwork.
+
+Keep ID selectors separate from class lists in `:is()` for form controls.
+An ID raises the specificity of every alternative and can hide focus and
+error borders. A focused invalid field needs a separate focus outline.
+In calendars, use a muted foreground for adjacent months. Dimming the entire
+cell also reduces the contrast of the selected date and border.
+
 Theme code must not acknowledge unread, dispatch notifications, intercept clicks,
 rewrite link targets or navigate provider pages. Those operations belong to their
 native/provider controllers. See [links and downloads](LINKS_AND_DOWNLOADS.md).
@@ -138,6 +154,15 @@ native/provider controllers. See [links and downloads](LINKS_AND_DOWNLOADS.md).
   composer focus, editing and reactions/menus in Dark, Light, System and Retro modes.
 - Check single and multiple choice polls before and after selection. Verify the
   answer text, vote count, selection border and keyboard focus at narrow widths.
+- Test open and selected menu items, advanced search suggestions, invalid form
+  fields, calendar dates, alerts and notification titles with the provider CSS
+  loaded after the theme. Aim for 4.5:1 for normal text and 3:1 for control
+  boundaries. Check the local search placeholders and field borders separately.
+- Check disabled radio controls in table cells where the label is hidden.
+  Exercise warning and success fills in the default, hover and active states.
+- Run `node --test tests/theme.test.mjs tests/shell-contrast.test.mjs tests/theme-contrast-edge.test.mjs`.
+  The Edge test uses a temporary profile and synthetic component styles.
+  It skips when Edge is unavailable. Recheck the provider UI separately.
 - Keep structural coverage for style continuity, selector matching, animation
   contrast, root repair, mode restoration and unmodified link events. Structural
   tests cannot establish that no native Windows frame flashes; visual checks belong

@@ -277,8 +277,11 @@ export async function renderSettings() {
       }, 150);
     }, 2400);
   };
-  input("server").value = original.serverUrl;
-  const configureServerField = (service?: ServiceConfig) => {
+  const configureServerField = (settings: Settings) => {
+    input("server").value = settings.serverUrl;
+    const service = settings.services.find(
+      (s) => s.id === settings.activeService,
+    );
     const definition = providers[service?.provider ?? "synology-chatplus"];
     const section = document.querySelector<HTMLElement>(".server-section")!;
     // Swiph3l: Services owns provider URL editing; this hidden legacy field only synchronizes the active URL for migration/save.
@@ -302,9 +305,7 @@ export async function renderSettings() {
           : t("settings.installationHelp");
     }
   };
-  configureServerField(
-    original.services.find((s) => s.id === original.activeService),
-  );
+  configureServerField(original);
   document.getElementById("close-settings")!.addEventListener("click", () => {
     void invoke("close_settings");
   });
@@ -609,6 +610,23 @@ export async function renderSettings() {
       new URLSearchParams(location.search).get("section") ?? "general",
     );
   const acceptExternalSettings = (payload: Settings) => {
+    // The rail owns selection and sidebar state. Neither switching nor
+    // resizing the rail should rebuild cards under a captured pointer.
+    if (
+      (original.activeService !== payload.activeService ||
+        JSON.stringify(original.sidebar) !== JSON.stringify(payload.sidebar)) &&
+      JSON.stringify({
+        ...original,
+        activeService: payload.activeService,
+        serverUrl: payload.serverUrl,
+        sidebar: payload.sidebar,
+      }) === JSON.stringify(payload)
+    ) {
+      original = structuredClone(payload);
+      configureServerField(original);
+      void refreshNotificationPermission?.();
+      return;
+    }
     // Merge saved menu actions by ID. Never replace an edited draft with an event
     // emitted by another window, or bring a locally removed service back.
     const draftIds = new Set(serviceDraft.map((service) => service.id));
@@ -677,6 +695,8 @@ export async function renderSettings() {
           "loadOnDemand",
           "tiktokExperimental",
           "pauseBackgroundVideo",
+          "showMiniPlayer",
+          "controlSpotifyApp",
           "backgroundPolicy",
         ] as const) {
           const beforeValue =
@@ -741,10 +761,7 @@ export async function renderSettings() {
     original = structuredClone(payload);
     performancePanel?.draw();
     center.setSettings(original);
-    input("server").value = payload.serverUrl;
-    configureServerField(
-      payload.services.find((service) => service.id === payload.activeService),
-    );
+    configureServerField(original);
     serviceManager?.refresh();
     applyTheme(theme ? (theme.value as Theme) : payload.theme);
     refreshRetroOptions();
@@ -1025,7 +1042,7 @@ export async function renderSettings() {
         ...structuredClone(saved.services),
       );
       notificationDraftEdits.clear();
-      input("server").value = saved.serverUrl;
+      configureServerField(saved);
       hydratePreferences(saved);
       performancePanel?.draw();
       serviceManager?.refresh();

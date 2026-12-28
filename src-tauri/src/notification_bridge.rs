@@ -860,7 +860,7 @@ thread_local! {
     // Only bounded originating browser notification handles stay on this COM
     // apartment. Toast callbacks carry a native identity, never a provider URL.
     static NOTIFICATION_ACTIVATIONS: std::cell::RefCell<std::collections::VecDeque<NotificationActivation>> = std::cell::RefCell::new(std::collections::VecDeque::new());
-    static ACTIVATION_FOCUS: std::cell::RefCell<PendingQueries<NotificationActivation>> = std::cell::RefCell::new(PendingQueries::default());
+    static ACTIVATION_FOCUS: std::cell::RefCell<PendingQueries<ActivationFocus>> = std::cell::RefCell::new(PendingQueries::default());
     static ATTENTION_QUERIES: std::cell::RefCell<PendingQueries<AttentionQueryContext>> = std::cell::RefCell::new(PendingQueries::default());
 }
 
@@ -883,7 +883,12 @@ struct NotificationActivation {
     bridge_id: u64,
     generation: u64,
     tag: String,
-    selected_at_click: Option<String>,
+}
+
+#[cfg(windows)]
+struct ActivationFocus {
+    context: NotificationActivation,
+    click: crate::services::NotificationClick,
     provider_click_reported: bool,
 }
 
@@ -1101,6 +1106,7 @@ pub fn activate_center_notice(
     app: &tauri::AppHandle,
     service: &crate::providers::ServiceConfig,
     notice: u64,
+    click: crate::services::NotificationClick,
 ) -> bool {
     let target = NOTIFICATION_ACTIVATIONS.with(|contexts| {
         let contexts = contexts.borrow();
@@ -1114,7 +1120,7 @@ pub fn activate_center_notice(
         Some((context.identity.clone(), context.generation))
     });
     target.is_some_and(|(identity, generation)| {
-        report_activation(app, &service.id, &identity, generation)
+        report_activation(app, &service.id, &identity, generation, click)
     })
 }
 
@@ -1124,7 +1130,11 @@ pub fn report_activation(
     id: &str,
     identity: &str,
     generation: u64,
+    click: crate::services::NotificationClick,
 ) -> bool {
+    if !click.current(app) {
+        return false;
+    }
     let context = NOTIFICATION_ACTIVATIONS.with(|contexts| {
         let mut contexts = contexts.borrow_mut();
         let position = contexts.iter().position(|context| {
@@ -1137,7 +1147,7 @@ pub fn report_activation(
     use crate::diagnostics::{
         notification, NotificationEvent as Event, NotificationReason as Reason,
     };
-    let Some(mut context) = context else {
+    let Some(context) = context else {
         notification(
             app,
             id,
@@ -1149,6 +1159,7 @@ pub fn report_activation(
     };
     if !crate::services::configured(app, &context.service)
         || !current_bridge(app, id, context.bridge_id)
+        || !click.current(app)
         || !context.lifetime.state.borrow_mut().begin_activation()
     {
         notification(
@@ -1162,16 +1173,22 @@ pub fn report_activation(
     }
     // Swiph3l: Report the public click before host focus. Discord closes current
     // notifications on focus, which can invalidate a queued click before routing.
-    context.selected_at_click = crate::state::current(app).active_service;
     let reported = unsafe { context.lifetime.notification.ReportClicked() }.is_ok();
-    context.provider_click_reported = reported;
+    if !click.current(app) {
+        return true;
+    }
+    let deadline = click.renderer_deadline();
     let wait_for_close = context.service.provider == crate::providers::ProviderId::Discord
         && !context.lifetime.state.borrow().closed;
     let lifetime = context.lifetime.clone();
     let token = ACTIVATION_FOCUS.with(|values| {
         let mut values = values.borrow_mut();
         // A later explicit toast click cancels an older queued restoration.
-        values.replace(context)
+        values.replace(ActivationFocus {
+            context,
+            click,
+            provider_click_reported: reported,
+        })
     });
     lifetime.focus_token.set(Some(token));
     if !reported {
@@ -1188,7 +1205,7 @@ pub fn report_activation(
     }
     let timer_app = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+        tokio::time::sleep_until(deadline.into()).await;
         let dispatcher = timer_app.clone();
         let _ = dispatcher.run_on_main_thread(move || finish_activation_focus(&timer_app, token));
     });
@@ -1199,7 +1216,11 @@ pub fn report_activation(
 fn queue_activation_fence(app: &tauri::AppHandle, token: u64) {
     let id = ACTIVATION_FOCUS.with(|values| {
         let values = values.borrow();
-        let context = values.values.get(&token)?;
+        let pending = values.values.get(&token)?;
+        if !pending.click.current(app) {
+            return None;
+        }
+        let context = &pending.context;
         (!context.lifetime.fence_started.replace(true)).then(|| context.service.id.clone())
     });
     let Some(id) = id else {
@@ -1219,8 +1240,8 @@ fn queue_activation_fence(app: &tauri::AppHandle, token: u64) {
     }
 }
 
-#[cfg(any(windows, test))]
-fn activation_selection_current(
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn activation_selection_current(
     at_click: Option<&str>,
     current: Option<&str>,
     target: &str,
@@ -1238,42 +1259,51 @@ fn activation_read_intent(
 
 #[cfg(windows)]
 fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
-    let context = ACTIVATION_FOCUS.with(|values| values.borrow_mut().take(token));
-    let Some(context) = context else {
+    use crate::services::Activation;
+    let pending = ACTIVATION_FOCUS.with(|values| values.borrow_mut().take(token));
+    let Some(pending) = pending else {
         return;
     };
+    let context = &pending.context;
     use crate::diagnostics::{
         notification, NotificationEvent as Event, NotificationReason as Reason,
     };
-    let selected = crate::state::current(app).active_service;
-    let selection_valid = activation_selection_current(
-        context.selected_at_click.as_deref(),
-        selected.as_deref(),
-        &context.service.id,
-    );
-    if !selection_valid
-        || !crate::services::configured(app, &context.service)
-        || !current_bridge(app, &context.service.id, context.bridge_id)
-    {
-        notification(
-            app,
-            &context.service.id,
-            Event::ToastSuppressed,
-            Reason::ActivationUnavailable,
-            context.generation,
-        );
-        return;
-    }
-    // A provider-owned close during its onclick is expected. It must not cancel
-    // restoring the originating account after that public callback was accepted.
-    let succeeded = crate::window::activate_notification_for(app, &context.service).is_ok();
+    // Retry just the restore, never ReportClicked. A fresh token invalidates
+    // the original renderer fence and timeout. COM objects stay on this thread.
+    let succeeded = match crate::window::activate_notification_for(
+        app,
+        &context.service,
+        context.bridge_id,
+        &pending.click,
+    ) {
+        Ok(Activation::Busy) => {
+            let next = ACTIVATION_FOCUS.with(|values| values.borrow_mut().replace(pending));
+            crate::window::retry_notification_focus(app, move |app| {
+                finish_activation_focus(app, next)
+            });
+            return;
+        }
+        Ok(Activation::Stale) => {
+            notification(
+                app,
+                &context.service.id,
+                Event::ToastSuppressed,
+                Reason::ActivationUnavailable,
+                context.generation,
+            );
+            return;
+        }
+        Ok(Activation::Activated) => true,
+        Err(_) => false,
+    };
     if !succeeded {
         let _ = app.emit_to("main", "notification-issue", ());
     }
     if succeeded
-        && activation_read_intent(context.service.provider, context.provider_click_reported)
+        && activation_read_intent(context.service.provider, pending.provider_click_reported)
         && crate::services::configured(app, &context.service)
         && current_bridge(app, &context.service.id, context.bridge_id)
+        && pending.click.current(app)
     {
         // Arm only a bounded view intent; the renderer still needs exact latest
         // DM evidence and native validation. The click itself acknowledges nothing.
@@ -1287,7 +1317,7 @@ fn finish_activation_focus(app: &tauri::AppHandle, token: u64) {
         } else {
             Event::ToastSuppressed
         },
-        match (succeeded, context.provider_click_reported) {
+        match (succeeded, pending.provider_click_reported) {
             (true, true) => Reason::ProviderActivation,
             (true, false) => Reason::ProviderActivationFallback,
             (false, _) => Reason::ActivationFailed,
@@ -1335,8 +1365,6 @@ fn finish_native_notification(
                 bridge_id: pending.bridge_id,
                 generation: pending.generation,
                 tag: pending.tag.clone(),
-                selected_at_click: None,
-                provider_click_reported: false,
             });
         });
     } else {
@@ -2815,6 +2843,19 @@ mod tests {
             "onclick commonly closes its own notification"
         );
         assert!(!lifecycle.can_show());
+    }
+
+    #[test]
+    fn busy_focus_retry_supersedes_the_renderer_timeout_but_not_a_later_click() {
+        let mut pending = PendingQueries::default();
+        let fence = pending.replace("work");
+        let route = pending.take(fence).unwrap();
+        let retry = pending.replace(route);
+        assert_eq!(pending.take(fence), None);
+        let later = pending.replace("personal");
+        assert_eq!(pending.take(retry), None);
+        assert_eq!(pending.take(later), Some("personal"));
+        assert_eq!(pending.take(later), None);
     }
 
     #[test]

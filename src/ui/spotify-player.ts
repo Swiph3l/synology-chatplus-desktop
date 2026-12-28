@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { ServiceConfig } from "../app/providers";
 import { currentLanguage, t } from "../i18n";
 import { providerIcon } from "./rail-icons";
+import { sameSession, trackServicePress } from "./service-press";
 
 const actions = ["previous", "play", "pause", "next"] as const;
 type Action = (typeof actions)[number];
@@ -55,11 +56,12 @@ export function mountSpotifyPlayer(
   footer: HTMLElement,
   report: (text: string) => void,
   setRailPlaying: (id: string, playing: boolean) => void,
+  activate: (service: ServiceConfig) => Promise<void>,
 ) {
   let configured: ServiceConfig[] = [];
   let sources: ServiceConfig[] = [];
   let selected: ServiceConfig | undefined;
-  let landingId: string | undefined;
+  let landingService: ServiceConfig | undefined;
   const appAvailability = new Map<string, boolean>();
   let observed = "";
   let observingDesktop = false;
@@ -79,21 +81,35 @@ export function mountSpotifyPlayer(
   let signInRevision = 0;
   let disposed = false;
 
-  const open = (
-    id: string | undefined,
-    command:
-      "activate_service" | "open_spotify_app" | "open_spotify_web_player",
+  const playerButton = (
+    source: () => ServiceConfig | undefined,
+    command?: "open_spotify_app" | "open_spotify_web_player",
   ) => {
-    if (id)
-      void invoke(command, { id }).catch(() => report(t("rail.openError")));
+    const element = document.createElement("button");
+    element.type = "button";
+    const press = trackServicePress(element, { source });
+    element.addEventListener("click", (event) => {
+      const current = source();
+      if (!current || !element.isConnected) return;
+      // Assistive technology can click directly, without any preceding press.
+      const held = press.consume(event);
+      if (held && (!held.service || !sameSession(held.service, current)))
+        return;
+      if (command)
+        void invoke(command, { id: current.id }).catch(() =>
+          report(t("rail.openError")),
+        );
+      else void activate(current);
+    });
+    return element;
   };
   const landing = document.createElement("section");
   landing.className = "spotify-landing";
   const name = document.createElement("h1");
   const help = document.createElement("p");
-  const openEmbedded = button(() => open(landingId, "activate_service"));
-  const openWeb = button(() => open(landingId, "open_spotify_web_player"));
-  const openApp = button(() => open(landingId, "open_spotify_app"));
+  const openEmbedded = playerButton(() => landingService);
+  const openWeb = playerButton(() => landingService, "open_spotify_web_player");
+  const openApp = playerButton(() => landingService, "open_spotify_app");
   landing.append(brand(), name, help, openEmbedded, openWeb, openApp);
 
   const compact = button(() => {
@@ -122,8 +138,7 @@ export function mountSpotifyPlayer(
   selector.addEventListener("change", () =>
     select(sources.find((s) => s.id === selector.value)),
   );
-  const openPlayer = () => open(selected?.id, "activate_service");
-  const info = button(openPlayer);
+  const info = playerButton(() => selected);
   info.className = "spotify-info";
   const title = document.createElement("strong");
   const artist = document.createElement("span");
@@ -206,11 +221,12 @@ export function mountSpotifyPlayer(
       if (expanded && request === generation) void refresh();
     }
   }
-  const panelOpen = button(openPlayer);
-  const browserFallback = button(() =>
-    open(selected?.id, "open_spotify_web_player"),
+  const panelOpen = playerButton(() => selected);
+  const browserFallback = playerButton(
+    () => selected,
+    "open_spotify_web_player",
   );
-  const appFallback = button(() => open(selected?.id, "open_spotify_app"));
+  const appFallback = playerButton(() => selected, "open_spotify_app");
   const preview = document.createElement("details");
   preview.className = "spotify-preview";
   const summary = document.createElement("summary");
@@ -237,6 +253,19 @@ export function mountSpotifyPlayer(
   close.className = "spotify-preview-close";
   const trackStatus = document.createElement("small");
   trackStatus.setAttribute("role", "status");
+  let trackEdit = 0;
+  track.addEventListener("input", (event) => {
+    trackEdit++;
+    trackStatus.textContent = "";
+    if (!("inputType" in event) || event.inputType !== "insertFromPaste")
+      return;
+    // Chat clients can wrap one URL in angle brackets to suppress previews.
+    // Keep the destination visible and let Rust validate the catalog route.
+    const raw = track.value.trim();
+    const link = /^<([^<>\s]+)>$/.exec(raw)?.[1] ?? raw;
+    if (/^(?:https:\/\/)?open\.spotify\.com(?::443)?\/[^<>\s\\]+$/i.test(link))
+      track.value = /^https:/i.test(link) ? link : "https://" + link;
+  });
   form.append(label, track, submit, full, close, trackStatus);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -255,17 +284,24 @@ export function mountSpotifyPlayer(
     const id = selected?.id;
     if (!id || submit.disabled || !form.reportValidity()) return;
     const request = ++trackRequest;
+    const edit = trackEdit;
+    const submitted = track.value;
+    // Pasting a different link, then the original one, is still a new edit.
+    const unchanged = () =>
+      request === trackRequest &&
+      edit === trackEdit &&
+      track.value === submitted;
     full.disabled = submit.disabled = true;
     trackStatus.textContent = "";
     try {
       await invoke("open_spotify_track", {
         id,
-        trackUrl: track.value.trim() || null,
+        trackUrl: submitted.trim() || null,
         destination,
       });
-      if (request === trackRequest) track.value = "";
+      if (unchanged()) track.value = "";
     } catch (error) {
-      if (request === trackRequest)
+      if (unchanged())
         trackStatus.textContent = t(
           error === "invalidTrack" ? "media.invalidTrack" : "rail.openError",
         );
@@ -381,7 +417,7 @@ export function mountSpotifyPlayer(
     appFallback.hidden = !appAvailability.get(selected?.id ?? "");
     info.title = panelOpen.textContent;
     openApp.textContent = t("media.openApp");
-    openApp.hidden = !appAvailability.get(landingId ?? "");
+    openApp.hidden = !appAvailability.get(landingService?.id ?? "");
     help.textContent = t("media.embedded");
   }
 
@@ -508,6 +544,7 @@ export function mountSpotifyPlayer(
       showLanding,
       configured.map((s) => [
         s.id,
+        s.url,
         s.name,
         s.showMiniPlayer,
         s.controlSpotifyApp,
@@ -552,8 +589,8 @@ export function mountSpotifyPlayer(
     for (const id of appAvailability.keys()) {
       if (!configured.some((s) => s.id === id)) appAvailability.delete(id);
     }
-    landingId = showLanding ? primary?.id : undefined;
-    checkApp(landingId);
+    landingService = showLanding ? primary : undefined;
+    checkApp(landingService?.id);
     if (primary && showLanding) {
       name.textContent = primary.name;
       name.hidden = primary.name.trim().toLowerCase() === "spotify";

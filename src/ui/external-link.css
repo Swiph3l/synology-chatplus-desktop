@@ -188,10 +188,15 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.external-link-actions .external-link-copy {
+  margin-inline-end: auto;
+}
+.external-link-actions .external-link-copy,
 .external-link-actions .external-link-cancel {
   color: inherit;
   background: var(--surface);
 }
+.external-link-actions .external-link-copy:hover:enabled,
 .external-link-actions .external-link-cancel:hover:enabled {
   background: var(--hover);
 }

@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
+import type { ServiceConfig } from "../app/providers";
+import { sameSession, trackServicePress } from "./service-press";
 import {
   updateHasError,
   isPrereleaseVersion,
@@ -15,7 +17,10 @@ function icon(path: string) {
   return span;
 }
 
-export function createFooter(version: string) {
+export function createFooter(
+  version: string,
+  activeService: () => ServiceConfig | undefined,
+) {
   const element = document.createElement("footer");
   element.className = "app-footer";
   const identity = document.createElement("span");
@@ -39,11 +44,12 @@ export function createFooter(version: string) {
   reload.className = "footer-reload";
   reload.dataset.railKey = "footer:reload";
   reload.hidden = true;
-  reload.addEventListener("click", () => {
-    void invoke("reload_active_service").catch(() => {
-      issue = t("errors.reload");
-      refreshStatus();
-    });
+  const press = trackServicePress(reload, { source: activeService });
+  reload.addEventListener("click", (event) => {
+    const held = press.consume(event);
+    if (reload.hidden || !reload.isConnected) return;
+    const target = held ? held.service : activeService();
+    if (target) void reloadService(target);
   });
   const status = document.createElement("button");
   status.type = "button";
@@ -63,8 +69,16 @@ export function createFooter(version: string) {
   let includeBetaUpdates: boolean | undefined;
   let connection: string | undefined;
   let issue = "";
+  let activationFailure: ServiceConfig | undefined;
+  let reloadAttempt: { target: ServiceConfig; failed: boolean } | undefined;
 
   const refreshStatus = () => {
+    const active = activeService();
+    if (
+      reloadAttempt &&
+      (!active || !sameSession(active, reloadAttempt.target))
+    )
+      reloadAttempt = undefined;
     // Availability comes from the updater's resolved target, including one
     // retained after a temporary recheck/download failure. History alone is
     // insufficient: startup and preference changes have no resolved target.
@@ -101,6 +115,8 @@ export function createFooter(version: string) {
         })
       : "";
     const text =
+      (reloadAttempt?.failed ? t("errors.reload") : "") ||
+      (activationFailure ? t("rail.openError") : "") ||
       issue ||
       (connection === "offline" ? t("footer.status.offline") : "") ||
       (connection === "error" ? t("common.error") : "") ||
@@ -120,18 +136,49 @@ export function createFooter(version: string) {
     status.title = text;
     status.disabled =
       !text ||
+      !!reloadAttempt?.failed ||
+      Boolean(activationFailure) ||
       Boolean(issue) ||
       connection === "offline" ||
       connection === "error" ||
       !update?.latestVersion;
-    reload.hidden = connection !== "offline" && connection !== "error";
+    reload.hidden =
+      (connection !== "offline" && connection !== "error") || !active;
     status.classList.toggle("actionable", !status.disabled);
   };
-  const openSection = (section: string) => {
-    void invoke("open_settings", { section }).catch(() => {
-      issue = t("rail.settingsError");
+  // Both entry points share one status. A retry or a newer notice retires
+  // the old request even if the same account is selected again later.
+  const reloadService = async (target: ServiceConfig) => {
+    const active = activeService();
+    if (!active || !sameSession(active, target)) return;
+    // Reload also retries creation when the original view failed to open.
+    if (activationFailure && sameSession(activationFailure, target))
+      activationFailure = undefined;
+    const attempt = { target, failed: false };
+    reloadAttempt = attempt;
+    refreshStatus();
+    const { id, provider, url } = target;
+    try {
+      await invoke("reload_active_service", { id, provider, url });
+      if (reloadAttempt === attempt) reloadAttempt = undefined;
+    } catch {
+      if (reloadAttempt !== attempt) return;
+      attempt.failed = true;
       refreshStatus();
-    });
+    }
+  };
+  const report = (message: string) => {
+    // A retry can uncover an older notice, but a newer report supersedes
+    // both the notice and the transient error.
+    activationFailure = undefined;
+    reloadAttempt = undefined;
+    issue = message;
+    refreshStatus();
+  };
+  const openSection = (section: string) => {
+    void invoke("open_settings", { section }).catch(() =>
+      report(t("rail.settingsError")),
+    );
   };
   updateButton.addEventListener("click", () => openSection("updates"));
   status.addEventListener("click", () => openSection("updates"));
@@ -196,12 +243,20 @@ export function createFooter(version: string) {
   return {
     element,
     refresh,
-    report(message: string) {
-      issue = message;
+    report,
+    reloadService,
+    get activationFailure() {
+      return activationFailure;
+    },
+    setActivationFailure(target?: ServiceConfig) {
+      if (!target && !activationFailure) return;
+      if (target) reloadAttempt = undefined;
+      activationFailure = target;
       refreshStatus();
     },
     setUpdate(snapshot: UpdateSnapshot) {
       update = snapshot;
+      reloadAttempt = undefined;
       issue = "";
       refreshStatus();
     },
@@ -213,6 +268,7 @@ export function createFooter(version: string) {
     },
     setConnection(value: string) {
       connection = value;
+      if (value === "connected") reloadAttempt = undefined;
       refreshStatus();
     },
   };

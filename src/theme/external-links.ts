@@ -24,14 +24,6 @@ function externalTarget(
   const frameName =
     anchor.getAttribute("target") ??
     document.querySelector("base[target]")?.getAttribute("target");
-  if (
-    frameName &&
-    !frameName.startsWith("_") &&
-    Array.from(document.querySelectorAll("iframe[name], frame[name]")).some(
-      (frame) => frame.getAttribute("name") === frameName,
-    )
-  )
-    return null;
   if (!href || href.length > MAX_URL_LENGTH) return null;
   let target: URL;
   try {
@@ -57,9 +49,15 @@ function externalTarget(
     // Chromium can treat a cross-origin download attribute as navigation.
     // Keep that request in a related account window even for an <a download>.
     // The provider retains its click handlers, including file safety prompts.
+    // The current window wins over a child with the same name. Chromium
+    // also resolves names like "_chat" literally. Only keywords ignore case.
+    const keyword = frameName?.toLowerCase();
     if (
       !frameName ||
-      ["_self", "_top", "_parent"].includes(frameName.toLowerCase())
+      keyword === "_self" ||
+      keyword === "_top" ||
+      keyword === "_parent" ||
+      (keyword !== "_blank" && frameName === document.defaultView?.name)
     ) {
       const previous = anchor.getAttribute("target");
       anchor.setAttribute("target", "_blank");
@@ -71,6 +69,14 @@ function externalTarget(
     }
     return null;
   }
+  if (
+    frameName &&
+    !frameName.startsWith("_") &&
+    Array.from(document.querySelectorAll("iframe[name], frame[name]")).some(
+      (frame) => frame.getAttribute("name") === frameName,
+    )
+  )
+    return null;
   if (
     anchor.hasAttribute("download") ||
     target.origin === policy.origin ||

@@ -79,6 +79,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn shared_video_links_keep_the_account_window_and_external_confirmation_boundaries() {
+        use crate::navigation::{external_anchor_target, main_document};
+        let account: crate::providers::ServiceConfig = serde_json::from_value(serde_json::json!({
+            "id": "video", "provider": "tiktok", "name": "TikTok", "url": MESSAGES,
+            "enabled": true, "tiktokExperimental": true, "notifications": false
+        }))
+        .unwrap();
+        let video =
+            Url::parse("https://www.tiktok.com/@demo/video/123456789?lang=pl&_t=share#comments")
+                .unwrap();
+        for popup in [false, true] {
+            assert!(main_document(&account, &video, popup));
+        }
+        assert!(external_anchor_target(&account, &video).is_none());
+        assert!(entry(video.as_str()).is_err());
+        for raw in [
+            "https://vm.tiktok.com/example/?_t=share#comments",
+            "https://vt.tiktok.com/example/",
+            "https://www.tiktok.com.example/@demo/video/123456789",
+            "https://www.tiktok.com:8443/@demo/video/123456789",
+        ] {
+            let link = Url::parse(raw).unwrap();
+            assert!(!main_document(&account, &link, false));
+            assert!(!main_document(&account, &link, true));
+            assert_eq!(external_anchor_target(&account, &link).unwrap().url, raw);
+        }
+        for raw in [
+            "tiktok://video/123456789",
+            "https://user@www.tiktok.com/@demo/video/123456789",
+        ] {
+            let link = Url::parse(raw).unwrap();
+            assert!(!main_document(&account, &link, false));
+            assert!(!main_document(&account, &link, true));
+            assert!(external_anchor_target(&account, &link).is_none());
+        }
+    }
+
+    #[test]
     fn tiktok_entry_defaults_to_messages_and_allows_only_the_two_official_modes() {
         assert_eq!(entry("").unwrap(), MESSAGES);
         assert_eq!(

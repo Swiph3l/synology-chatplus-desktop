@@ -46,6 +46,40 @@ Windows also routes the binding from the focused WebView2 controller. Quick
 Switch temporarily expands the measured rail and Escape restores its saved size.
 Recent service IDs live only in shell memory. Search never reads conversations.
 
+The rail, Quick Switch, TikTok landing and embedded Spotify controls share
+one in-flight selection. The shell keeps only the most recent waiting choice.
+The pending marker follows that choice. A failed view creation rejects an
+explicit selection so a second click can retry. At startup the shell stays
+available for recovery. A successful retry clears only the activation error.
+A later footer notice supersedes that error. Removing, disabling or replacing
+the failed session also clears it.
+
+If a native selection moves away from the requested service before its command
+returns, the late reply cannot confirm another click. Discard a repeat from
+before the change and preserve a fresh request made after it.
+
+The shell sends the clicked ID, provider and URL to a blocking worker. The
+worker checks all three against the enabled service under the lifecycle lock
+before saving. A rename keeps the session valid. The action buttons remain
+mounted across workspace changes, and Quick Switch defers reordering results
+until the current press finishes. A pointer press or held Space key keeps
+its original session in Quick Switch and the Mini Player. A direct click from
+assistive technology without a preceding press uses the current selection.
+
+Quick Switch and the footer bind **Reload service** to the session at the
+start of the press. The shell checks that the same ID, provider and URL
+are still active. The native worker repeats the check under the lifecycle
+lock before it reloads a view or recreates a missing one. A stale request
+leaves the new selection untouched. The footer shows a reload failure only
+for the latest attempt on the current session. A retry, a newer report or
+a restored connection retires that error.
+
+A switch updates the selected service, its legacy URL and the visible workspace
+through the atomic store. It skips autostart and native menu updates. A Settings
+draft keeps the latest live selection while that service remains enabled.
+Removing or disabling it reveals the fallback service in its workspace.
+Disabled accounts retain their organization without keeping empty filters alive.
+
 Configuration and session transitions use the native lifecycle lock. Creation
 reserves a specific service identity and generation before dispatching WebView
 work; stale load callbacks cannot complete a replacement session. Do not wait for
@@ -104,6 +138,11 @@ the form merges untouched fields and detects conflicting local edits. Pending
 saves lock controls until native persistence is acknowledged. Notification
 Center delivery controls use immediate native commands and report their updated
 policy to the form.
+
+A change confined to the selection and sidebar updates the saved baseline,
+legacy server field and permission probe. Service cards retain pointer capture,
+focus and local edits. Concurrent profile or preference edits still go through
+the normal merge, including Spotify Mini Player and desktop control preferences.
 
 The local configuration backup exports an allowlist of service addresses,
 display preferences, organization, shortcuts, performance and notification

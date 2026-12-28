@@ -377,38 +377,26 @@ fn invalidate_attention(tracking: &mut Tracking, id: &str) -> bool {
 }
 
 pub fn sync_presentation(app: &AppHandle) {
+    sync_window(app, PresentationTrigger::Refresh);
+}
+
+pub(crate) fn sync_resize(app: &AppHandle) {
+    sync_window(app, PresentationTrigger::Resize);
+}
+
+enum PresentationTrigger {
+    Refresh,
+    Resize,
+}
+
+fn sync_window(app: &AppHandle, trigger: PresentationTrigger) {
     let settings = crate::state::current(app);
     crate::tiktok::sync_visibility(app, &settings);
-    let foreground = crate::window::is_foreground(app)
-        .then(|| settings.active_service.clone())
-        .flatten();
+    let foreground = crate::window::is_foreground(app);
     let projections = {
         let service = app.state::<Service>();
         let mut tracking = service.0.lock().unwrap_or_else(|e| e.into_inner());
-        if tracking.foreground_service != foreground {
-            tracking.foreground_service = foreground.clone();
-            tracking.presentation_generation += 1;
-            tracking.visibility_generation += 1;
-        }
-        settings
-            .services
-            .iter()
-            .filter(|s| s.enabled && s.supports_unread())
-            .map(|service| {
-                (
-                    service.id.clone(),
-                    if service.provider == crate::providers::ProviderId::Discord {
-                        format!(
-                            "window.__chatplusExtendedActivity?.({});{}",
-                            service.discord_indicator.extended(),
-                            presentation_script(&tracking, &service.id)
-                        )
-                    } else {
-                        presentation_script(&tracking, &service.id)
-                    },
-                )
-            })
-            .collect::<Vec<_>>()
+        presentation_updates(&mut tracking, &settings, foreground, trigger)
     };
     for (id, script) in projections {
         if let Some(view) = app.get_webview(&crate::services::label(&id)) {
@@ -416,6 +404,53 @@ pub fn sync_presentation(app: &AppHandle) {
             let _ = view.eval(&script);
         }
     }
+}
+
+fn presentation_updates(
+    tracking: &mut Tracking,
+    settings: &crate::state::Settings,
+    foreground: bool,
+    trigger: PresentationTrigger,
+) -> Vec<(String, String)> {
+    use crate::providers::ProviderId;
+    let active = settings.active_service.as_deref().filter(|_| foreground);
+    let changed = tracking.foreground_service.as_deref() != active;
+    if changed {
+        tracking.foreground_service = active.map(str::to_owned);
+        tracking.presentation_generation += 1;
+        tracking.visibility_generation += 1;
+    }
+    // These adapters already observe their own viewport. A host resize can
+    // arrive before the child bounds change. Always replay on document load,
+    // focus, selection, settings and incoming events.
+    let resize_only = !changed && matches!(trigger, PresentationTrigger::Resize);
+    settings
+        .services
+        .iter()
+        .filter(|s| s.enabled && s.supports_unread())
+        .filter(|s| {
+            !resize_only
+                || !matches!(
+                    s.provider,
+                    ProviderId::SynologyChatplus
+                        | ProviderId::SynologyChat
+                        | ProviderId::Discord
+                        | ProviderId::Whatsapp
+                )
+        })
+        .map(|service| {
+            let script = presentation_script(tracking, &service.id);
+            let script = if service.provider == ProviderId::Discord {
+                format!(
+                    "window.__chatplusExtendedActivity?.({});{script}",
+                    service.discord_indicator.extended()
+                )
+            } else {
+                script
+            };
+            (service.id.clone(), script)
+        })
+        .collect()
 }
 
 fn presentation_script(tracking: &Tracking, id: &str) -> String {
@@ -4355,6 +4390,86 @@ mod tests {
                 &tracking, id, foreground, generation, evidence
             ));
         }
+    }
+
+    #[test]
+    fn resize_skips_only_adapters_that_observe_their_own_viewport() {
+        use crate::providers::ProviderId::*;
+        use PresentationTrigger::{Refresh, Resize};
+        let settings = crate::state::Settings {
+            active_service: Some("selected".into()),
+            services: [
+                ("selected", SynologyChatplus),
+                ("legacy", SynologyChat),
+                ("guild", Discord),
+                ("mobile", Whatsapp),
+                ("work", Slack),
+                ("inbox", Messenger),
+                ("team", Mattermost),
+                ("video", Tiktok),
+            ]
+            .into_iter()
+            .map(|(id, provider)| crate::providers::ServiceConfig {
+                id: id.into(),
+                provider,
+                name: id.into(),
+                url: "https://example.invalid/".into(),
+                enabled: true,
+                notifications: true,
+                notification_color: Default::default(),
+                discord_indicator: Default::default(),
+                web: Default::default(),
+            })
+            .collect(),
+            ..Default::default()
+        };
+        let mut tracking = Tracking::default();
+        let full = presentation_updates(&mut tracking, &settings, true, Refresh);
+        assert_eq!(full.len(), 7);
+        for _ in 0..100 {
+            let updates = presentation_updates(&mut tracking, &settings, true, Resize);
+            assert_eq!(updates, &full[4..]);
+        }
+        assert_eq!(tracking.presentation_generation, 1);
+        assert_eq!(tracking.visibility_generation, 1);
+        // Even a resize must revoke old gestures if the frame has lost focus.
+        let hidden = presentation_updates(&mut tracking, &settings, false, Resize);
+        assert_eq!(hidden.len(), 7);
+        assert!(hidden[0].1.ends_with("(false, 2, 0)"));
+        assert_eq!(
+            presentation_updates(&mut tracking, &settings, false, Resize),
+            &hidden[4..]
+        );
+        let restored = presentation_updates(&mut tracking, &settings, true, Resize);
+        assert_eq!(restored.len(), 7);
+        assert!(restored[0].1.ends_with("(true, 3, 0)"));
+        assert_eq!(tracking.visibility_generation, 3);
+    }
+
+    #[test]
+    fn resize_does_not_suppress_reload_settings_or_arrival_replays() {
+        use PresentationTrigger::{Refresh, Resize};
+        let mut settings: crate::state::Settings = serde_json::from_value(serde_json::json!({
+            "activeService":"work",
+            "services":[{"id":"work","provider":"discord","name":"Work","url":"https://discord.com/app","enabled":true}]
+        })).unwrap();
+        let mut tracking = Tracking::default();
+        let initial = presentation_updates(&mut tracking, &settings, true, Refresh);
+        assert!(presentation_updates(&mut tracking, &settings, true, Resize).is_empty());
+        assert_eq!(
+            presentation_updates(&mut tracking, &settings, true, Refresh),
+            initial
+        );
+        settings.services[0].discord_indicator = crate::providers::DiscordIndicator::All;
+        let changed = presentation_updates(&mut tracking, &settings, true, Refresh);
+        assert!(changed[0]
+            .1
+            .starts_with("window.__chatplusExtendedActivity?.(true);"));
+        begin_browser_event(&mut tracking, "work", true, None, 1, false);
+        let incoming = presentation_updates(&mut tracking, &settings, true, Refresh);
+        assert!(incoming[0].1.ends_with("(true, 2, 1)"));
+        assert_eq!(tracking.visibility_generation, 1);
+        assert!(tracking.read_generations.is_empty());
     }
 
     #[test]

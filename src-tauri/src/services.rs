@@ -2,15 +2,81 @@
 use crate::{providers::ServiceConfig, state};
 use std::{
     collections::HashMap,
-    sync::{Condvar, Mutex},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Condvar, Mutex,
+    },
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, Webview, WebviewBuilder, WebviewUrl};
 
 #[derive(Default)]
-pub struct Lifecycle(Mutex<()>, Mutex<Startup>, Condvar);
+pub struct Lifecycle(Mutex<()>, Mutex<Startup>, Condvar, AtomicU64);
+
+/// Issue before dispatching to the UI or waiting for the transition lock.
+/// A selection can return to the same ID without reviving an older toast.
+#[derive(Clone)]
+pub(crate) struct NotificationClick {
+    order: u64,
+    started: Instant,
+    selected: Option<String>,
+}
+
+impl NotificationClick {
+    pub(crate) fn begin(app: &AppHandle) -> Self {
+        let mut click = app.state::<Lifecycle>().begin_click(Instant::now());
+        click.selected = state::current(app).active_service;
+        click
+    }
+
+    fn valid_at(&self, lifecycle: &Lifecycle, now: Instant) -> bool {
+        self.order == lifecycle.3.load(Ordering::Relaxed)
+            && now.duration_since(self.started) < Duration::from_millis(750)
+    }
+
+    pub(crate) fn current(&self, app: &AppHandle) -> bool {
+        self.valid_at(&app.state::<Lifecycle>(), Instant::now())
+    }
+
+    #[cfg(any(windows, target_os = "linux", test))]
+    pub(crate) fn permits_selection(
+        &self,
+        lifecycle: &Lifecycle,
+        now: Instant,
+        selected: Option<&str>,
+        target: &str,
+    ) -> bool {
+        self.valid_at(lifecycle, now)
+            && crate::notification_bridge::activation_selection_current(
+                self.selected.as_deref(),
+                selected,
+                target,
+            )
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn renderer_deadline(&self) -> Instant {
+        self.started + Duration::from_millis(500)
+    }
+}
+
+pub(crate) fn supersede_notifications(app: &AppHandle) {
+    app.state::<Lifecycle>().next_selection();
+}
 
 impl Lifecycle {
+    fn next_selection(&self) -> u64 {
+        self.3.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
+    fn begin_click(&self, started: Instant) -> NotificationClick {
+        NotificationClick {
+            order: self.next_selection(),
+            started,
+            selected: None,
+        }
+    }
+
     fn stop(&self) {
         self.1
             .lock()
@@ -560,9 +626,26 @@ pub(crate) fn session_ticket(app: &AppHandle, service: &ServiceConfig) -> Option
         .then(|| ticket.clone())
 }
 pub(crate) fn configured_identity(settings: &state::Settings, service: &ServiceConfig) -> bool {
-    settings.services.iter().any(|current| {
-        current.enabled && SessionIdentity::from(current) == SessionIdentity::from(service)
-    })
+    requested_session(settings, &service.id, service.provider, &service.url).is_ok()
+}
+
+fn requested_session<'a>(
+    settings: &state::Settings,
+    id: &'a str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<&'a str, &'static str> {
+    settings
+        .services
+        .iter()
+        .any(|current| {
+            current.enabled
+                && current.id == id
+                && current.provider == provider
+                && current.url == url
+        })
+        .then_some(id)
+        .ok_or("Service changed. Choose it again.")
 }
 
 /// Validate and mutate a captured session without allowing a settings replacement between them.
@@ -673,19 +756,47 @@ fn opens_selected_view(service: &ServiceConfig, explicit: bool) -> bool {
     }
 }
 pub(crate) fn reload_active(app: &AppHandle) -> Result<(), String> {
+    // Native menu commands take their target from the current selection.
     let settings = state::current(app);
     let service = settings
         .active()
         .ok_or_else(|| crate::i18n::t(app, "errors.openService"))?;
-    if let Some(view) = app.get_webview(&label(&service.id)) {
-        if reserved(app, &service.id) {
-            return Ok(());
-        }
-        return view
-            .reload()
-            .map_err(|_| crate::i18n::t(app, "errors.reload"));
+    reload_session(app, &service.id, service.provider, &service.url)
+}
+
+fn active_reload_target(
+    settings: &state::Settings,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> bool {
+    settings.active_service.as_deref() == Some(id)
+        && requested_session(settings, id, provider, url).is_ok()
+}
+
+pub(crate) fn reload_session(
+    app: &AppHandle,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    if !active_reload_target(&settings, id, provider, url) {
+        return Ok(());
     }
-    activate(app, &service.id)
+    let Some(view) = app.get_webview(&label(id)) else {
+        // Keep the validated selection through recovery. Calling activate
+        // here would acquire the same non-reentrant transition lock again.
+        supersede_notifications(app);
+        return show_selection(app, settings, id);
+    };
+    if reserved(app, id) {
+        return Ok(());
+    }
+    view.reload()
+        .map_err(|_| crate::i18n::t(app, "errors.reload"))
 }
 pub(crate) fn present_selected(app: &AppHandle, focus: bool) -> Result<(), String> {
     present(app, focus, false)
@@ -728,7 +839,14 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
             } else {
                 view.hide()
             }
-            .map_err(|_| "Could not switch service.")?;
+            .map_err(|_| {
+                // The selection was already committed. Keep the rail and tray
+                // in sync even if a controller disappeared before presentation.
+                let _ = app.emit_to("main", "services-changed", &settings);
+                crate::unread::refresh(app);
+                crate::connection::refresh(app);
+                "Could not switch service."
+            })?;
         }
     }
     crate::service_layout::request(app, "activation");
@@ -737,7 +855,13 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
     let _ = app.emit_to("main", "services-changed", &settings);
     crate::unread::refresh(app);
     crate::connection::refresh(app);
-    if failed || deferred || !focus {
+    // Keep an unavailable profile recoverable on startup. A user request must
+    // reject after publication so the rail can retry a waiting second click.
+    if failed && explicit {
+        return Err("Could not switch service.".into());
+    }
+    // A cold WebView may finish after the user opened Settings or switched apps.
+    if failed || deferred || !focus || (explicit && !crate::window::is_foreground(app)) {
         return Ok(());
     }
     if local_landing {
@@ -754,21 +878,61 @@ fn present(app: &AppHandle, focus: bool, explicit: bool) -> Result<(), String> {
         .map_err(|_| "Could not focus service.".into())
 }
 fn select_service(settings: &mut state::Settings, id: &str) -> Result<bool, String> {
-    if !settings.services.iter().any(|s| s.id == id && s.enabled) {
-        return Err("Choose an enabled configured service.".into());
-    }
+    let service = settings
+        .services
+        .iter()
+        .find(|s| s.id == id && s.enabled)
+        .ok_or("Choose an enabled configured service.")?;
     let workspace_changed = settings.sidebar.reveal_workspace(id);
     if settings.active_service.as_deref() == Some(id) {
         return Ok(workspace_changed);
     }
     settings.active_service = Some(id.into());
+    settings.server_url.clone_from(&service.url);
     Ok(true)
 }
 
 pub fn activate(app: &AppHandle, id: &str) -> Result<(), String> {
+    supersede_notifications(app);
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     show_selection(app, state::current(app), id)
+}
+
+/// The test toast has no provider callback and can recreate Main on a worker.
+/// Never turn its delayed restore into a fresh user selection.
+#[cfg(windows)]
+pub(crate) fn restore_test_service(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    click: &NotificationClick,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    let active = settings.active_service.as_deref();
+    if active == Some(service.id.as_str())
+        || !configured_identity(&settings, service)
+        || !click.permits_selection(&lifecycle, Instant::now(), active, &service.id)
+    {
+        return Ok(());
+    }
+    show_selection(app, settings, &service.id)
+}
+
+pub(crate) fn activate_from_shell(
+    app: &AppHandle,
+    id: &str,
+    provider: crate::providers::ProviderId,
+    url: &str,
+) -> Result<(), String> {
+    let lifecycle = app.state::<Lifecycle>();
+    let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
+    let settings = state::current(app);
+    // The blocking worker may start after a Settings save reused this ID.
+    // Check the clicked session under the same lock as the selection write.
+    let id = requested_session(&settings, id, provider, url)?;
+    show_selection(app, settings, id)
 }
 
 pub(crate) fn open_spotify_track(
@@ -777,6 +941,7 @@ pub(crate) fn open_spotify_track(
     track_url: Option<&str>,
     destination: crate::spotify_track::Destination,
 ) -> Result<(), String> {
+    supersede_notifications(app);
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     let settings = state::current(app);
@@ -806,7 +971,7 @@ fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> R
     let changed = select_service(&mut settings, id)?;
     let hide_badge = switched && settings.active().is_some_and(|s| s.web.hide_badge_on_open);
     if changed {
-        state::persist(app, settings)?;
+        state::persist_selection(app, settings)?;
     }
     present(app, true, true)?;
     if hide_badge && active(app).is_some() {
@@ -815,42 +980,88 @@ fn show_selection(app: &AppHandle, mut settings: state::Settings, id: &str) -> R
     Ok(())
 }
 
-/// Activate only the existing session that produced a retained notification.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Activation {
+    Busy,
+    Stale,
+    Activated,
+}
+
+impl Lifecycle {
+    fn try_activation(
+        &self,
+        restore: impl FnOnce() -> Result<Activation, String>,
+    ) -> Result<Activation, String> {
+        let _transition = match self.0.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(Activation::Busy),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("Service unavailable.".into()),
+        };
+        restore()
+    }
+}
+
 pub fn activate_configured(app: &AppHandle, service: &ServiceConfig) -> Result<(), String> {
+    supersede_notifications(app);
+    activate_existing(app, service, |_| true)
+}
+
+pub(crate) fn activate_existing(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    current: impl Fn(&state::Settings) -> bool,
+) -> Result<(), String> {
+    match try_activate_configured(app, service, current)? {
+        Activation::Activated => Ok(()),
+        Activation::Busy => Err("Service is changing. Try again.".into()),
+        Activation::Stale => Err("Notification service is no longer configured.".into()),
+    }
+}
+
+/// Never wait for a worker which may itself be waiting for this UI thread.
+/// Only contention is retryable. Once focus or persistence begins, never replay it.
+pub(crate) fn try_activate_configured(
+    app: &AppHandle,
+    service: &ServiceConfig,
+    current: impl Fn(&state::Settings) -> bool,
+) -> Result<Activation, String> {
     let lifecycle = app.state::<Lifecycle>();
-    // Swiph3l: Toast COM callbacks belong to the UI apartment. Fail a concurrent
-    // settings transition instead of blocking that UI behind native worker calls.
-    let _transition = lifecycle
-        .0
-        .try_lock()
-        .map_err(|_| "Service is changing. Try again.")?;
-    let settings = state::current(app);
-    if !configured_identity(&settings, service) {
-        return Err("Notification service is no longer configured.".into());
-    }
-    let startup = lifecycle
-        .1
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if startup.stopping
-        || startup
-            .creating
-            .as_ref()
-            .is_some_and(|ticket| ticket.identity.id == service.id)
-    {
-        return Err("Notification service is not ready.".into());
-    }
-    drop(startup);
-    if app.get_webview(&label(&service.id)).is_none() {
-        return Err("Notification session is no longer available.".into());
-    }
-    let window = app
-        .get_window("main")
-        .ok_or("Desktop window unavailable.")?;
-    crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
-    // The authoritative identity and existing view stay protected by the
-    // transition lock. This path cannot create a WebView on the COM/UI thread.
-    show_selection(app, settings, &service.id)
+    lifecycle.try_activation(|| {
+        let settings = state::current(app);
+        if !configured_identity(&settings, service) || !current(&settings) {
+            return Ok(Activation::Stale);
+        }
+        let startup = lifecycle
+            .1
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if startup.stopping
+            || startup
+                .creating
+                .as_ref()
+                .is_some_and(|ticket| ticket.identity.id == service.id)
+        {
+            return Err("Notification service is not ready.".into());
+        }
+        drop(startup);
+        if app.get_webview(&label(&service.id)).is_none() {
+            return Err("Notification session is no longer available.".into());
+        }
+        let window = app
+            .get_window("main")
+            .ok_or("Desktop window unavailable.")?;
+        if !current(&settings) {
+            return Ok(Activation::Stale);
+        }
+        crate::window::focus(&window).map_err(|_| "Could not restore Chat+.")?;
+        if !current(&settings) {
+            return Ok(Activation::Stale);
+        }
+        // The authoritative identity and existing view stay protected by the
+        // transition lock. This path cannot create a WebView on the COM/UI thread.
+        show_selection(app, settings, &service.id)?;
+        Ok(Activation::Activated)
+    })
 }
 
 fn reorder_configuration(settings: &mut state::Settings, ids: &[String]) -> Result<bool, String> {
@@ -922,14 +1133,24 @@ pub fn save_sidebar(
     Ok(state::current(app))
 }
 
+fn retain_live_preferences(settings: &mut state::Settings, old: &state::Settings) {
+    // A delayed Settings save cannot undo a more recent switch. Normalization
+    // will choose a fallback if the draft removes or disables that service.
+    if old.active_service.is_some() {
+        settings.active_service.clone_from(&old.active_service);
+    }
+    settings.sidebar.clone_from(&old.sidebar);
+    settings
+        .notification_policy
+        .clone_from(&old.notification_policy);
+}
+
 pub fn save_preferences(app: &AppHandle, mut settings: state::Settings) -> Result<(), String> {
     let lifecycle = app.state::<Lifecycle>();
     let _transition = lifecycle.0.lock().unwrap_or_else(|e| e.into_inner());
     // Swiph3l: Persist and reconcile under one lock so removal cannot race service activation or mute.
     let old = state::current(app);
-    // Both panels save live changes independently of a Settings draft.
-    settings.sidebar = old.sidebar.clone();
-    settings.notification_policy = old.notification_policy.clone();
+    retain_live_preferences(&mut settings, &old);
     state::persist(app, settings)?;
     reconcile_current(app, &old).map_err(|error| {
         if error.starts_with("Settings saved.") {
@@ -1097,6 +1318,125 @@ mod removal_tests {
     }
 
     #[test]
+    fn busy_toast_cannot_override_a_manual_round_trip_or_reselection() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        for choices in [&["B", "A"][..], &["A"][..]] {
+            let mut click = lifecycle.begin_click(now);
+            click.selected = Some("A".into());
+            let selected = std::cell::Cell::new("A");
+            let attempt = || {
+                lifecycle.try_activation(|| {
+                    if !click.permits_selection(&lifecycle, now, Some(selected.get()), "C") {
+                        return Ok(Activation::Stale);
+                    }
+                    selected.set("C");
+                    Ok(Activation::Activated)
+                })
+            };
+            let transition = lifecycle.0.lock().unwrap();
+            assert_eq!(attempt(), Ok(Activation::Busy));
+            for &choice in choices {
+                lifecycle.next_selection();
+                assert!(
+                    !click.valid_at(&lifecycle, now),
+                    "cancel before the worker gets the lock"
+                );
+                selected.set(choice);
+            }
+            drop(transition);
+            assert_eq!(attempt(), Ok(Activation::Stale));
+            assert_eq!(selected.get(), "A");
+        }
+    }
+
+    #[test]
+    fn test_toast_opening_main_does_not_acquire_a_fresh_selection() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let mut click = lifecycle.begin_click(now);
+        click.selected = Some("first".into());
+        let settings = settings();
+        let target = &settings.services[1];
+        let can_select = |at| {
+            click.permits_selection(
+                &lifecycle,
+                at,
+                settings.active_service.as_deref(),
+                &target.id,
+            )
+        };
+        assert!(can_select(now));
+        assert!(!can_select(now + Duration::from_secs(1)));
+        let busy = lifecycle.0.lock().unwrap();
+        lifecycle.next_selection();
+        drop(busy);
+        let _worker = lifecycle.0.lock().unwrap();
+        assert!(!can_select(now + Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn newer_click_cancels_pending_focus_even_when_no_route_is_retained() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let pending = lifecycle.begin_click(now);
+        let no_context = lifecycle.begin_click(now);
+        // The new tap cannot obtain a COM token or a WebKit route. No replacement
+        // focus is scheduled, yet the previous callback must already be inert.
+        assert!(no_context.valid_at(&lifecycle, now));
+        assert!(!pending.valid_at(&lifecycle, now));
+        let later = lifecycle.begin_click(now);
+        assert!(later.valid_at(&lifecycle, now));
+        assert!(!no_context.valid_at(&lifecycle, now));
+    }
+
+    #[test]
+    fn dispatch_renderer_and_busy_retries_share_the_original_click_deadline() {
+        let lifecycle = Lifecycle::default();
+        let now = Instant::now();
+        let click = lifecycle.begin_click(now);
+        let fence = click.renderer_deadline();
+        assert_eq!(fence.duration_since(now), Duration::from_millis(500));
+        assert!(click.valid_at(&lifecycle, fence));
+        let retry = click.clone();
+        assert!(retry.valid_at(&lifecycle, fence + Duration::from_millis(249)));
+        assert!(!retry.valid_at(&lifecycle, fence + Duration::from_millis(250)));
+        assert!(!click.valid_at(&lifecycle, now + Duration::from_millis(1600)));
+        assert!(lifecycle
+            .begin_click(now + Duration::from_secs(2))
+            .valid_at(&lifecycle, now + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn notification_contention_can_retry_only_before_the_first_side_effect() {
+        let lifecycle = Lifecycle::default();
+        let mut calls = 0;
+        let mut restore = || {
+            assert!(
+                lifecycle.0.try_lock().is_err(),
+                "identity check and focus share one lock"
+            );
+            calls += 1;
+            Ok(Activation::Activated)
+        };
+        let busy = lifecycle.0.lock().unwrap();
+        assert_eq!(lifecycle.try_activation(&mut restore), Ok(Activation::Busy));
+        drop(busy);
+        assert_eq!(
+            lifecycle.try_activation(&mut restore),
+            Ok(Activation::Activated)
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(
+            lifecycle.try_activation(|| Ok(Activation::Stale)),
+            Ok(Activation::Stale)
+        );
+        assert!(lifecycle
+            .try_activation(|| Err("focus failed".into()))
+            .is_err());
+    }
+
+    #[test]
     fn optional_media_only_loads_its_explicitly_enabled_embedded_surface() {
         let mut settings = settings();
         let spotify = &mut settings.services[0];
@@ -1144,6 +1484,157 @@ mod removal_tests {
         assert!(select_service(&mut settings, "unknown").is_err());
         assert_eq!(settings.active_service.as_deref(), Some("second"));
     }
+
+    #[test]
+    fn selection_preserves_the_normalized_profile_and_reveals_the_target_workspace() {
+        let mut settings = settings();
+        settings.services[1].url = "https://other.example/chat/".into();
+        settings.sidebar = serde_json::from_value(serde_json::json!({
+            "expanded":true,"width":240,"unreadOnly":false,"workspace":"Office",
+            "collapsed":[],"shortcut":"primary-shift-k",
+            "entries":{
+                "first":{"workspace":"Office","group":"","icon":"","pinned":true},
+                "second":{"workspace":"Home","group":"","icon":"","pinned":false}
+            }
+        }))
+        .unwrap();
+        settings.autostart = true;
+        settings.migrate_services().unwrap();
+        let original = serde_json::to_value(&settings).unwrap();
+        let mut expected = original.clone();
+        expected["activeService"] = "second".into();
+        expected["serverUrl"] = "https://other.example/chat/".into();
+        expected["sidebar"]["workspace"] = "Home".into();
+        for _ in 0..25 {
+            assert!(select_service(&mut settings, "second").unwrap());
+            assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+            assert!(!select_service(&mut settings, "second").unwrap());
+            assert!(select_service(&mut settings, "first").unwrap());
+            assert_eq!(serde_json::to_value(&settings).unwrap(), original);
+        }
+    }
+    #[test]
+    fn a_delayed_preference_save_keeps_a_newer_selection_unless_disabled() {
+        let mut live = settings();
+        let mut draft = live.clone();
+        draft.services[1].url = "https://new.example/chat/".into();
+        draft.theme = state::Theme::Dark;
+        select_service(&mut live, "second").unwrap();
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("second"));
+        assert_eq!(draft.server_url, "https://new.example/chat/");
+        assert!(matches!(draft.theme, state::Theme::Dark));
+        draft.services[1].enabled = false;
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("first"));
+    }
+
+    #[test]
+    fn disabling_a_workspace_reveals_the_fallback_and_preserves_organization() {
+        let mut live = settings();
+        live.sidebar = serde_json::from_value(serde_json::json!({
+            "expanded":true,"width":240,"unreadOnly":false,"workspace":"Work",
+            "collapsed":[],"shortcut":"primary-k",
+            "entries":{
+                "first":{"workspace":"Work","group":"","icon":"","pinned":false},
+                "second":{"workspace":"Home","group":"","icon":"","pinned":false}
+            }
+        }))
+        .unwrap();
+        let mut draft = live.clone();
+        select_service(&mut live, "second").unwrap();
+        draft.services[1].enabled = false;
+        retain_live_preferences(&mut draft, &live);
+        draft.migrate_services().unwrap();
+        assert_eq!(draft.active_service.as_deref(), Some("first"));
+        let sidebar = serde_json::to_value(&draft.sidebar).unwrap();
+        assert_eq!(sidebar["workspace"], "Work");
+        assert_eq!(sidebar["entries"]["second"]["workspace"], "Home");
+        let mut restarted: state::Settings =
+            serde_json::from_value(serde_json::to_value(&draft).unwrap()).unwrap();
+        restarted.migrate_services().unwrap();
+        assert_eq!(restarted.sidebar, draft.sidebar);
+
+        // A user can also filter the rail without changing their active account.
+        let mut filtered = settings();
+        filtered.sidebar = live.sidebar;
+        filtered.migrate_services().unwrap();
+        assert_eq!(
+            serde_json::to_value(&filtered.sidebar).unwrap()["workspace"],
+            "Home"
+        );
+        filtered.services[1].enabled = false;
+        filtered.migrate_services().unwrap();
+        assert_eq!(
+            serde_json::to_value(&filtered.sidebar).unwrap()["workspace"],
+            ""
+        );
+    }
+
+    #[test]
+    fn shell_activation_rejects_replaced_or_disabled_sessions_but_accepts_renames() {
+        let mut live = settings();
+        let captured = live.services[1].clone();
+        let requested = |settings: &state::Settings| {
+            requested_session(settings, &captured.id, captured.provider, &captured.url)
+        };
+        live.services[1].url = "https://replacement.example/chat/".into();
+        live.migrate_services().unwrap();
+        assert!(requested(&live).is_err());
+        live.services[1].url.clone_from(&captured.url);
+        live.services[1].provider = ProviderId::SynologyChat;
+        assert!(requested(&live).is_err());
+        live.services[1].provider = captured.provider;
+        live.services[1].enabled = false;
+        assert!(requested(&live).is_err());
+        live.services[1].enabled = true;
+        live.services[1].name = "Renamed account".into();
+        live.services.swap(0, 1);
+        let id = requested(&live).unwrap();
+        assert!(select_service(&mut live, id).unwrap());
+        assert_eq!(live.active_service.as_deref(), Some("second"));
+        live.services.remove(0);
+        assert!(requested(&live).is_err());
+    }
+
+    #[test]
+    fn a_delayed_reload_cannot_reopen_a_service_after_switching_away() {
+        let mut live = settings();
+        let captured = live.active().unwrap().clone();
+        assert!(select_service(&mut live, "second").unwrap());
+        assert!(configured_identity(&live, &captured));
+        assert!(!active_reload_target(
+            &live,
+            &captured.id,
+            captured.provider,
+            &captured.url
+        ));
+    }
+
+    #[test]
+    fn reload_accepts_renames_and_reordering_but_rejects_replaced_or_disabled_accounts() {
+        let mut live = settings();
+        let captured = live.active().unwrap().clone();
+        let allowed = |live: &state::Settings| {
+            active_reload_target(live, &captured.id, captured.provider, &captured.url)
+        };
+        live.services[0].name = "Renamed account".into();
+        live.services.swap(0, 1);
+        assert!(allowed(&live));
+        live.services[1].url = "https://replacement.example/chat/".into();
+        assert!(!allowed(&live));
+        live.services[1].url.clone_from(&captured.url);
+        live.services[1].provider = ProviderId::SynologyChat;
+        assert!(!allowed(&live));
+        live.services[1].provider = captured.provider;
+        live.services[1].enabled = false;
+        assert!(!allowed(&live));
+        live.services.remove(1);
+        assert!(!allowed(&live));
+    }
+
     fn settings() -> state::Settings {
         let mut settings = state::Settings {
             service_schema: 1,

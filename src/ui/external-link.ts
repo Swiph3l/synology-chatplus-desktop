@@ -167,6 +167,14 @@ export async function renderExternalLink() {
     status.setAttribute("role", "alert");
     status.hidden = true;
     const actions = element("footer", "external-link-actions");
+    const copy = element(
+      "button",
+      "external-link-copy",
+      t("externalLink.copy"),
+    );
+    copy.type = "button";
+    copy.disabled = host === null;
+    copy.setAttribute("aria-live", "polite");
     const cancel = element(
       "button",
       "external-link-cancel",
@@ -181,17 +189,38 @@ export async function renderExternalLink() {
     );
     open.type = "button";
     open.disabled = host === null;
-    actions.append(cancel, open);
+    actions.append(copy, cancel, open);
     address.append(summary, origin, destination, url, warning);
     panel.append(header, address, status, actions);
     app.replaceChildren(panel);
     app.removeAttribute("aria-busy");
 
+    let copyRequest = 0;
+    copy.addEventListener("click", async () => {
+      if (host === null || pending || completed || disposed) return;
+      const request = ++copyRequest;
+      status.hidden = true;
+      copy.textContent = t("externalLink.copy");
+      try {
+        // Copy exactly the retained destination. No approval or navigation.
+        await navigator.clipboard.writeText(prompt.url);
+        if (!disposed && copyRequest === request)
+          copy.textContent = t("externalLink.copied");
+      } catch {
+        if (disposed || copyRequest !== request) return;
+        url.value = prompt.url;
+        url.focus();
+        url.select();
+        status.textContent = t("externalLink.manualCopy");
+        status.hidden = false;
+      }
+    });
     const respond = async (accepted: boolean) => {
       if (disposed || pending || completed || (accepted && host === null))
         return;
       pending = true;
-      cancel.disabled = open.disabled = true;
+      copyRequest++;
+      copy.disabled = cancel.disabled = open.disabled = true;
       app.setAttribute("aria-busy", "true");
       status.hidden = true;
       try {
@@ -208,7 +237,7 @@ export async function renderExternalLink() {
         if (!disposed && !completed) {
           app.removeAttribute("aria-busy");
           cancel.disabled = false;
-          open.disabled = host === null;
+          copy.disabled = open.disabled = host === null;
           cancel.focus({ preventScroll: true });
         }
       }

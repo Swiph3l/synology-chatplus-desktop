@@ -24,6 +24,11 @@ and ordinary navigation retain the native navigation/popup fallback. The bridge
 is separate from provider theming and checks the exact live document, configured
 service and WebView registration before requesting a prompt.
 
+When a TikTok anchor points to the exact Google OAuth endpoint, the bridge
+shows the same local sign-in guidance as a popup request. It discards the
+destination without creating a confirmation or opening a browser. The existing
+Apple and Facebook sign-in routes stay in the account's WebView.
+
 The bundled `external-link` window uses the saved shell theme and language. It displays
 the complete serialized ASCII URI as selectable, read-only text, the destination
 origin and an additional warning for HTTP. The hostname and explicit port appear
@@ -32,6 +37,10 @@ claim the destination is safe. Internationalized hostnames use punycode
 and percent escapes remain intact. Do not decode or reconstruct signed query
 strings. Full destinations may contain sensitive values and must not be logged or
 placed in the local page's query string.
+
+**Copy link** copies the retained address, including its query and fragment,
+without approving the request. If the WebView denies clipboard access, the
+prompt selects the address for manual copying. Cancel still closes the prompt.
 
 Rust retains the exact URL, originating service/view and a fresh one-time request
 ID. The frontend receives only the display payload and returns the request ID plus
@@ -91,9 +100,12 @@ Discord attachment exceptions are limited to credential-free HTTPS on port 443 a
 `cdn.discordapp.com` or `media.discordapp.net`, under a populated
 `/attachments/<channel>/<attachment>/<filename>` path. Do not classify arbitrary CDN
 URLs by extension. A trusted click in Discord on a CDN attachment targeting the
-current document temporarily targets a related window. This also covers a
-cross-origin `<a download>`, which the browser can treat as navigation. The
-original URL, including its signature, stays on the anchor and Discord can
+current document temporarily targets a related window. This includes an explicit
+or inherited target matching the current window's name and a cross-origin
+`<a download>`, which the browser can treat as navigation. Match the current
+window before checking child frames, even if a frame uses the same name.
+Names such as `_chat` are literal. Other windows and embedded frames keep
+their normal routing. The original signed URL stays on the anchor and Discord can
 still cancel the click or show its file warning. The server response controls
 whether the engine offers a download or displays an inline preview.
 

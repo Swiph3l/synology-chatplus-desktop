@@ -120,28 +120,61 @@ pub fn focus(window: &tauri::Window) -> tauri::Result<()> {
     Ok(())
 }
 
-pub fn activate_notification(app: &AppHandle, service_id: Option<&str>) -> Result<(), String> {
+#[cfg(windows)]
+pub fn activate_notification(
+    app: &AppHandle,
+    service: Option<&crate::providers::ServiceConfig>,
+    click: &crate::services::NotificationClick,
+) -> Result<(), String> {
     // Swiph3l: Restoring/focusing and toast clicks never acknowledge a message;
     // only provider/view proof or an explicit supported read action can do so.
     open(app)?;
-    let settings = state::current(app);
-    if let Some(id) = notification_destination(&settings, service_id) {
-        // The restored active service needs no preference write. Its provider
-        // click remains usable even when an unchanged settings file is read-only.
-        if settings.active_service.as_deref() != Some(id) {
-            crate::services::activate(app, id)?;
+    if let Some(service) = service {
+        if click.current(app)
+            && notification_destination(&state::current(app), Some(&service.id)).is_some()
+        {
+            crate::services::restore_test_service(app, service, click)?;
         }
     }
     Ok(())
 }
 
-pub fn activate_notification_for(
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn activate_notification_for(
     app: &AppHandle,
     service: &crate::providers::ServiceConfig,
-) -> Result<(), String> {
-    crate::services::activate_configured(app, service)
+    bridge_id: u64,
+    click: &crate::services::NotificationClick,
+) -> Result<crate::services::Activation, String> {
+    // Busy must not keep scheduling retries after cancellation or expiry.
+    if !click.current(app) {
+        return Ok(crate::services::Activation::Stale);
+    }
+    crate::services::try_activate_configured(app, service, |settings| {
+        crate::notification_bridge::current_bridge(app, &service.id, bridge_id)
+            && click.permits_selection(
+                &app.state::<crate::services::Lifecycle>(),
+                std::time::Instant::now(),
+                settings.active_service.as_deref(),
+                &service.id,
+            )
+    })
 }
 
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn retry_notification_focus(
+    app: &AppHandle,
+    retry: impl FnOnce(&AppHandle) + Send + 'static,
+) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let dispatcher = handle.clone();
+        let _ = dispatcher.run_on_main_thread(move || retry(&handle));
+    });
+}
+
+#[cfg(any(windows, test))]
 fn notification_destination<'a>(
     settings: &state::Settings,
     service_id: Option<&'a str>,
@@ -241,22 +274,27 @@ pub(crate) fn open_initial(app: &AppHandle, start_in_tray: bool) -> Result<(), S
                 handle.exit(0);
             }
         }
-        WindowEvent::Resized(_)
-            if state::current(&handle).minimize_to_tray
-                && event_window.is_minimized().unwrap_or(false) =>
-        {
-            let _ = event_window.hide();
-            crate::unread::sync_presentation(&handle);
-            crate::performance::request(&handle);
-        }
         WindowEvent::Resized(_) => {
+            // Avoid cloning settings just to inspect the tray preference on
+            // every resize of a visible window.
+            let minimized = event_window.is_minimized();
+            if matches!(minimized, Ok(true)) && state::current(&handle).minimize_to_tray {
+                was_minimized.store(true, std::sync::atomic::Ordering::Relaxed);
+                let _ = event_window.hide();
+                crate::unread::sync_presentation(&handle);
+                crate::performance::request(&handle);
+                return;
+            }
             crate::service_layout::request(&handle, "resize");
-            crate::unread::sync_presentation(&handle);
-            if let Ok(minimized) = event_window.is_minimized() {
-                if was_minimized.swap(minimized, std::sync::atomic::Ordering::Relaxed) != minimized
-                {
-                    crate::performance::request(&handle);
-                }
+            let Ok(minimized) = minimized else {
+                crate::unread::sync_presentation(&handle);
+                return;
+            };
+            if was_minimized.swap(minimized, std::sync::atomic::Ordering::Relaxed) != minimized {
+                crate::unread::sync_presentation(&handle);
+                crate::performance::request(&handle);
+            } else {
+                crate::unread::sync_resize(&handle);
             }
         }
         WindowEvent::ScaleFactorChanged { .. } => crate::service_layout::request(&handle, "dpi"),

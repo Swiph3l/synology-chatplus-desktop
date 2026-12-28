@@ -435,6 +435,7 @@ pub fn update(app: &AppHandle, id: u64, action: LocalAction) {
 }
 
 pub async fn open(app: &AppHandle, id: u64) -> Result<(), String> {
+    let gesture = crate::services::NotificationClick::begin(app);
     let settings = crate::state::current(app);
     #[cfg(not(windows))]
     let click;
@@ -462,9 +463,11 @@ pub async fn open(app: &AppHandle, id: u64) -> Result<(), String> {
     {
         let handle = app.clone();
         let service = service.clone();
+        let gesture = gesture.clone();
         let (reply, result) = tokio::sync::oneshot::channel();
         app.run_on_main_thread(move || {
-            let routed = crate::notification_bridge::activate_center_notice(&handle, &service, id);
+            let routed =
+                crate::notification_bridge::activate_center_notice(&handle, &service, id, gesture);
             let _ = reply.send(routed);
         })
         .map_err(|_| "Notification session unavailable.")?;
@@ -472,7 +475,7 @@ pub async fn open(app: &AppHandle, id: u64) -> Result<(), String> {
             return Ok(());
         }
     }
-    crate::services::activate_configured(app, service)?;
+    crate::services::activate_existing(app, service, |_| gesture.current(app))?;
     #[cfg(not(windows))]
     if let Some((bridge, target)) = click {
         if crate::notification_bridge::current_bridge(app, &service.id, bridge) {
@@ -480,7 +483,9 @@ pub async fn open(app: &AppHandle, id: u64) -> Result<(), String> {
                 app.get_webview(&crate::services::label(&service.id)),
                 target.script(service, "click"),
             ) {
-                let _ = view.eval(script);
+                if gesture.current(app) {
+                    let _ = view.eval(script);
+                }
             }
         }
     }

@@ -1,7 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n";
 import { providerIcon, railIcon } from "./rail-icons";
-import { providers, type ProviderId } from "../app/providers";
+import { trackServicePress } from "./service-press";
+import {
+  providers,
+  type ProviderId,
+  type ServiceConfig,
+} from "../app/providers";
 import {
   defaultSidebar,
   entryFor,
@@ -191,6 +196,8 @@ export function quickSwitch(
   save: Save,
   close: () => void,
   report: (message: string) => void,
+  activate: (service: ServiceConfig) => Promise<void>,
+  reload: (service: ServiceConfig) => Promise<void>,
 ) {
   const element = panel(t("sidebar.quick"), close);
   const search = document.createElement("input");
@@ -220,7 +227,15 @@ export function quickSwitch(
   };
   let rendered = "";
   let actions = new Map<string, Choice>();
+  // A selection acknowledgement may reorder Recent or replace a profile.
+  // Keep the focused result and its action together until the native click.
+  const press = trackServicePress(list, {
+    released() {
+      if (element.isConnected) refresh();
+    },
+  });
   const refresh = () => {
+    if (press.active()) return;
     const { settings, unread, recent } = snapshot();
     const sidebar = settings.sidebar ?? defaultSidebar;
     const enabled = settings.services.filter((s) => s.enabled);
@@ -245,7 +260,7 @@ export function quickSwitch(
       ]
         .filter(Boolean)
         .join(" · "),
-      run: () => invoke("activate_service", { id: s.id }),
+      run: () => activate(s),
     }));
     for (const ws of workspaces(enabled, sidebar))
       choices.push({
@@ -254,7 +269,12 @@ export function quickSwitch(
         group: t("sidebar.workspace"),
         tags: t("sidebar.workspace"),
         run: async () => {
-          if (!(await save({ ...sidebar, expanded: true, workspace: ws })))
+          if (
+            !(await save(
+              { ...sidebar, expanded: true, workspace: ws },
+              sidebar,
+            ))
+          )
             throw Error();
         },
       });
@@ -263,22 +283,19 @@ export function quickSwitch(
       choices.push({
         id: "next",
         label: t("sidebar.nextUnread"),
-        run: () => invoke("activate_service", { id: next.id }),
+        run: () => activate(next),
       });
     choices.push({
       id: "settings",
       label: t("common.settings"),
       run: () => invoke("open_settings", { section: "general" }),
     });
-    if (
-      enabled.some(
-        (s) => s.id === settings.activeService && s.provider !== "spotify",
-      )
-    )
+    const activeService = enabled.find((s) => s.id === settings.activeService);
+    if (activeService && activeService.provider !== "spotify")
       choices.push({
         id: "reload",
         label: t("rail.reloadService"),
-        run: () => invoke("reload_active_service"),
+        run: () => reload(activeService),
       });
     choices.push(
       {
@@ -333,6 +350,7 @@ export function quickSwitch(
         groups.set(key, group);
       }
       const button = textButton("", () => {
+        if (!button.isConnected) return;
         const action = actions.get(choice.id);
         if (!action) return;
         close();

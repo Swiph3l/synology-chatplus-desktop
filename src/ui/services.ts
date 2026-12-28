@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getSettings, type Settings } from "../app/settings";
-import { providers } from "../app/providers";
+import { providers, type ServiceConfig } from "../app/providers";
 import { bindShellTheme } from "../theme/theme";
 import { providerIcon, railIcon } from "./rail-icons";
 import { setLanguage, t } from "../i18n";
@@ -20,6 +20,7 @@ import {
   type AttachmentDownload,
 } from "../app/downloads";
 import { bindRailReorder } from "./rail-reorder";
+import { sameSession } from "./service-press";
 import { observeServiceViewport } from "./service-viewport";
 import { observeNetworkRecovery } from "./service-recovery";
 import {
@@ -43,6 +44,14 @@ const connectionLabels = {
   error: "common.error",
 } as const satisfies Record<string, TranslationKey>;
 type Connection = keyof typeof connectionLabels;
+
+const railContent = (value: Settings) =>
+  JSON.stringify([
+    value.services,
+    value.sidebar,
+    value.language,
+    value.notificationPolicy?.services,
+  ]);
 
 function showServiceUnread(
   button: HTMLButtonElement,
@@ -127,7 +136,9 @@ export async function renderServices() {
   observeServiceViewport(app, viewport);
   setLanguage(settings.language ?? "en");
   const version = await invoke<string>("get_current_version").catch(() => "");
-  const footer = createFooter(version ?? "");
+  const activeService = () =>
+    settings.services.find((s) => s.enabled && s.id === settings.activeService);
+  const footer = createFooter(version ?? "", activeService);
   footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
   app.append(footer.element);
   let spotify: ReturnType<typeof mountSpotifyPlayer> | undefined;
@@ -137,6 +148,75 @@ export async function renderServices() {
   let deferredRender = false;
   let settingsRevision = 0;
   let settingsObserved = false;
+  // Native selection serializes persistence, WebView visibility and focus.
+  // Keep the most recent request instead of queueing a worker for every click.
+  let switching: { target: ServiceConfig; stale: boolean } | undefined;
+  let waiting: ServiceConfig | undefined;
+  const available = (snapshot: Settings, target: ServiceConfig) =>
+    snapshot.services.some((s) => s.enabled && sameSession(s, target));
+  const acceptSettings = (snapshot: Settings) => {
+    const selectionChanged = settings.activeService !== snapshot.activeService;
+    if (waiting && !available(snapshot, waiting)) waiting = undefined;
+    if (
+      switching &&
+      (!available(snapshot, switching.target) ||
+        (selectionChanged && settings.activeService === switching.target.id))
+    ) {
+      // Discard repeats made before the native selection moved on. A new
+      // click after that change must survive the old command's late reply.
+      if (waiting && sameSession(waiting, switching.target))
+        waiting = undefined;
+      switching.stale = true;
+    }
+    if (
+      footer.activationFailure &&
+      (selectionChanged || !available(snapshot, footer.activationFailure))
+    )
+      footer.setActivationFailure();
+    settings = snapshot;
+  };
+  const showPending = () => {
+    const target =
+      waiting ?? (switching?.stale ? undefined : switching?.target);
+    const id = target && available(settings, target) ? target.id : undefined;
+    for (const button of app.querySelectorAll<HTMLButtonElement>(
+      ".rail-services button[data-service]",
+    )) {
+      if (button.dataset.service === id)
+        button.setAttribute("aria-busy", "true");
+      else button.removeAttribute("aria-busy");
+    }
+  };
+  const activate = async (target: ServiceConfig) => {
+    if (!available(settings, target)) return;
+    if (switching) {
+      waiting = target;
+      showPending();
+      return;
+    }
+    switching = { target, stale: false };
+    showPending();
+    try {
+      // Use the profile the user pressed, even if Settings reused its ID.
+      const { id, provider, url } = target;
+      await invoke("activate_service", { id, provider, url });
+      if (switching.stale) return;
+      footer.setActivationFailure();
+      if (waiting && sameSession(waiting, target)) waiting = undefined;
+    } catch {
+      if (!switching.stale && !waiting && available(settings, target))
+        footer.setActivationFailure(target);
+    } finally {
+      switching = undefined;
+      const next = waiting;
+      waiting = undefined;
+      if (next && available(settings, next)) void activate(next);
+      else showPending();
+    }
+  };
+  window.addEventListener("pagehide", () => {
+    waiting = undefined;
+  });
   const recent: string[] = [];
   const remember = (id: string | null) => {
     if (!id || recent[0] === id) return;
@@ -160,7 +240,7 @@ export async function renderServices() {
     renderTikTokLanding(
       app,
       state && state !== "error" ? undefined : active,
-      footer.report,
+      activate,
     );
   };
   const sidebar = () => settings.sidebar ?? defaultSidebar;
@@ -183,7 +263,7 @@ export async function renderServices() {
         expected,
       });
       if (revision === settingsRevision) {
-        settings = saved;
+        acceptSettings(saved);
         settingsObserved = true;
         render();
       }
@@ -213,7 +293,14 @@ export async function renderServices() {
     const snapshot = () => ({ settings, unread, recent });
     pane =
       key === "quick"
-        ? quickSwitch(snapshot, saveSidebar, closePane, footer.report)
+        ? quickSwitch(
+            snapshot,
+            saveSidebar,
+            closePane,
+            footer.report,
+            activate,
+            footer.reloadService,
+          )
         : organizer(snapshot, saveSidebar, closePane, (width) =>
             setSidebarWidth(width, true),
           );
@@ -229,7 +316,7 @@ export async function renderServices() {
       const saved = await invoke<Settings>("reorder_services", { ids });
       // Swiph3l: Settings broadcasts can contain newer mute/active/preferences changes.
       if (settingsRevision === revision) {
-        settings = saved;
+        acceptSettings(saved);
         settingsObserved = true;
         footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
       }
@@ -283,12 +370,41 @@ export async function renderServices() {
         select.title = description;
     }
   };
+  let renderedContent: string | undefined;
+  // Keep the action bar mounted through workspace changes. Replacing it
+  // mid-press silently drops clicks on Settings and Quick Switch.
+  const rail = document.createElement("nav");
+  const actions = document.createElement("div");
+  actions.className = "rail-actions";
+  rail.append(actions);
+  app.prepend(rail);
+  const openSettings = (section: string) =>
+    void invoke("open_settings", { section }).catch(() =>
+      footer.report(t("rail.settingsError")),
+    );
+  const actionButtons = (
+    [
+      ["quick", "sidebar.quick", () => openPane("quick")],
+      ["center", "center.title", () => openSettings("notification-center")],
+      ["organize", "sidebar.organize", () => openPane("organize")],
+      ["add", "rail.add", () => openSettings("services-add")],
+      ["settings", "rail.settings", () => openSettings("general")],
+    ] as const
+  ).map(([key, title, action]) => {
+    const button = textButton("", action);
+    button.dataset.railKey =
+      key === "add" || key === "settings" ? key : "sidebar:" + key;
+    const caption = document.createTextNode("");
+    button.append(railIcon(key), caption);
+    return { key, title, button, caption };
+  });
   const render = () => {
     if (reorder?.interacting()) {
       deferredRender = true;
       return;
     }
     deferredRender = false;
+    renderedContent = railContent(settings);
     window.clearTimeout(muteExpiry);
     const now = Date.now();
     const expiries = Object.values(settings.notificationPolicy?.services ?? {})
@@ -309,7 +425,9 @@ export async function renderServices() {
       app.contains(focused) && document.hasFocus()
         ? focused?.dataset.railKey
         : undefined;
-    const rail = document.createElement("nav");
+    for (const child of [...rail.children]) {
+      if (child !== actions) child.remove();
+    }
     const prefs = sidebar();
     const expanded = prefs.expanded || !!pane;
     setSidebarWidth(prefs.width, expanded);
@@ -335,7 +453,7 @@ export async function renderServices() {
     mark.height = 28;
     brand.append(mark);
     if (expanded) brand.append(document.createTextNode("Chat+"));
-    rail.append(brand);
+    rail.insertBefore(brand, actions);
     if (expanded) {
       const controls = document.createElement("div");
       controls.className = "sidebar-controls";
@@ -361,7 +479,7 @@ export async function renderServices() {
       filter.dataset.railKey = "filter";
       filter.setAttribute("aria-pressed", String(prefs.unreadOnly));
       controls.append(work, filter);
-      rail.append(controls);
+      rail.insertBefore(controls, actions);
     }
     const services = document.createElement("div");
     services.className = "rail-services";
@@ -419,9 +537,7 @@ export async function renderServices() {
         );
         button.addEventListener("click", (event) => {
           if (railReorder.consumeClick(service.id, event)) return;
-          void invoke("activate_service", { id: service.id }).catch(() => {
-            footer.report(t("rail.openError"));
-          });
+          if (button.isConnected) void activate(service);
         });
         button.addEventListener("contextmenu", (event) => {
           event.preventDefault();
@@ -524,63 +640,23 @@ export async function renderServices() {
       },
     });
     reorder = railReorder;
-    rail.append(services);
-    const actions = document.createElement("div");
-    actions.className = "rail-actions";
-    for (const [key, label, action] of [
-      ["quick", t("sidebar.quick"), () => openPane("quick")],
-      [
-        "center",
-        t("center.title"),
-        () =>
-          void invoke("open_settings", {
-            section: "notification-center",
-          }).catch(() => footer.report(t("rail.settingsError"))),
-      ],
-      ...(expanded
-        ? [
-            [
-              "organize",
-              t("sidebar.organize"),
-              () => openPane("organize"),
-            ] as const,
-          ]
-        : []),
-    ] as const) {
-      const button = textButton("", action);
-      button.append(railIcon(key));
-      if (expanded) button.append(document.createTextNode(label));
-      button.dataset.railKey = "sidebar:" + key;
-      button.setAttribute("aria-label", label);
+    rail.insertBefore(services, actions);
+    if (switching) showPending();
+    for (const [
+      index,
+      { key, title, button, caption },
+    ] of actionButtons.entries()) {
+      if (key === "organize" && !expanded) {
+        button.remove();
+        continue;
+      }
+      if (!button.isConnected)
+        actions.insertBefore(button, actions.children[index] ?? null);
+      const label = t(title);
       button.title = label;
-      actions.append(button);
+      button.setAttribute("aria-label", label);
+      caption.data = expanded ? label : "";
     }
-    for (const [kind, title] of [
-      ["add", t("rail.add")],
-      ["settings", t("rail.settings")],
-    ] as const) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.dataset.railKey = kind;
-      button.append(railIcon(kind));
-      if (expanded) button.append(document.createTextNode(title));
-      button.title = title;
-      button.setAttribute("aria-label", title);
-      button.addEventListener("click", () => {
-        void invoke("open_settings", {
-          section: kind === "add" ? "services-add" : "general",
-        }).catch(() => {
-          footer.report(t("rail.settingsError"));
-        });
-      });
-      actions.append(button);
-    }
-    rail.append(actions);
-    // Swiph3l: Unread changes can be frequent; replacing only the rail keeps
-    // footer status and keyboard focus intact while native service views stay alive.
-    const previous = app.querySelector(".service-rail");
-    if (previous) previous.replaceWith(rail);
-    else app.prepend(rail);
     if (
       !spotify &&
       settings.services.some((s) => s.enabled && s.provider === "spotify")
@@ -601,6 +677,7 @@ export async function renderServices() {
             showServiceUnread(button, unread.services[id]);
           }
         },
+        activate,
       );
     }
     updateMediaLandings();
@@ -689,13 +766,11 @@ export async function renderServices() {
   await listen<Settings>("services-changed", ({ payload }) => {
     settingsObserved = true;
     settingsRevision++;
-    const enabledIds = (value: Settings) =>
-      value.services.filter((item) => item.enabled).map((item) => item.id);
-    const previousIds = enabledIds(settings);
-    const nextIds = enabledIds(payload);
+    const previousServices = settings.services.filter((s) => s.enabled);
+    const nextServices = payload.services.filter((s) => s.enabled);
     if (
-      previousIds.length !== nextIds.length ||
-      previousIds.some((id, index) => id !== nextIds[index])
+      previousServices.length !== nextServices.length ||
+      previousServices.some((s, index) => !sameSession(s, nextServices[index]))
     )
       reorder?.cancel();
     for (const id of connections.keys()) {
@@ -709,12 +784,28 @@ export async function renderServices() {
         connections.delete(id);
       }
     }
-    settings = payload;
+    acceptSettings(payload);
     remember(settings.activeService);
     setLanguage(settings.language ?? "en");
     pane?.refresh();
     footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
     footer.refresh();
+    // Replacing a button between pointerdown and pointerup loses the click.
+    // A selection alone changes no labels, colors, buckets or button positions.
+    if (railContent(payload) === renderedContent) {
+      if (switching?.stale) showPending();
+      for (const button of app.querySelectorAll<HTMLButtonElement>(
+        ".rail-services button[data-service]",
+      )) {
+        const selected = String(
+          button.dataset.service === settings.activeService,
+        );
+        if (button.getAttribute("aria-pressed") !== selected)
+          button.setAttribute("aria-pressed", selected);
+      }
+      updateMediaLandings();
+      return;
+    }
     render();
   });
   let unreadObserved = false;
@@ -791,7 +882,7 @@ export async function renderServices() {
   )
     footer.setConnection(connection.value);
   if (!settingsObserved && initialSettings.status === "fulfilled") {
-    settings = initialSettings.value;
+    acceptSettings(initialSettings.value);
     setLanguage(settings.language ?? "en");
     footer.setIncludeBetaUpdates(settings.includeBetaUpdates);
     footer.refresh();

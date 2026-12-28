@@ -128,6 +128,86 @@ test("Notification Center groups by account, filters locally and routes only opa
   );
 });
 
+test("Notification Center expires the selected mute without focus and rechecks the deadline on click", async () => {
+  let now = 1_800_000_000_000;
+  const pending = new Map();
+  const f = await fixture({
+    settings: {
+      notificationPolicy: {
+        doNotDisturb: false,
+        quietHours: null,
+        services: {
+          chatplus: { muteUntil: now + 5000, sound: true, preview: null },
+        },
+      },
+    },
+    clock: {
+      Date: class extends Date {
+        static now() {
+          return now;
+        }
+      },
+      setTimeout(fn, delay) {
+        pending.set(fn, delay);
+        return fn;
+      },
+      clearTimeout(fn) {
+        pending.delete(fn);
+      },
+    },
+  });
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const field = (name) => f.document.getElementById("center-" + name);
+  const select = (value) => {
+    field("service").value = value;
+    dispatch(f.window, field("service"), "change");
+  };
+  const expiry = () => [...pending].find(([, delay]) => delay === 5000)?.[0];
+  select("chatplus");
+  assert.equal(field("mute").dataset.muted, "true");
+  assert.ok(field("until").textContent);
+  assert.ok(expiry());
+  select("");
+  assert.equal(expiry(), undefined);
+  select("chatplus");
+  now += 5000;
+  expiry()();
+  assert.equal(field("mute").dataset.muted, "false");
+  assert.equal(field("until").textContent, "");
+  assert.equal(expiry(), undefined);
+  // A sleeping WebView can deliver the click before the timer callback.
+  now -= 5000;
+  select("chatplus");
+  assert.ok(expiry());
+  now += 5000;
+  field("mute").click();
+  await f.flush();
+  const request = f.calls.find(
+    (c) => c.command === "change_notification_policy",
+  );
+  assert.equal(request.args.change.muted, true);
+  assert.equal(request.args.change.id, "chatplus");
+  assert.equal(expiry(), undefined);
+});
+
+test("a burst of notifications needs one snapshot for the open center", async () => {
+  const f = await fixture();
+  f.listeners.get("settings-section-requested")({
+    payload: "notification-center",
+  });
+  await f.flush();
+  const reads = () =>
+    f.calls.filter((c) => c.command === "get_notification_center").length;
+  const before = reads();
+  for (let i = 0; i < 100; ++i)
+    f.listeners.get("notification-center-changed")();
+  await f.flush();
+  assert.equal(reads() - before, 1);
+});
+
 test("clearing a displayed conversation excludes other accounts, read rows and new events", async () => {
   const service = {
     provider: "discord",
@@ -322,6 +402,7 @@ async function fixture(options = {}) {
     ...dom,
     setTimeout: () => 1,
     clearTimeout() {},
+    ...options.clock,
     nativeListen: async (event, callback) => {
       listeners.set(event, callback);
       return () => {
@@ -351,6 +432,8 @@ async function fixture(options = {}) {
       }
       if (command === "get_notification_center")
         return structuredClone(centerNotices);
+      if (command === "change_notification_policy")
+        return structuredClone(settings.notificationPolicy);
       if (command === "dismiss_local_notices") {
         centerNotices = centerNotices.filter((n) => !args.ids.includes(n.id));
         return;
@@ -2394,6 +2477,106 @@ test("custom RGB colors persist through Settings Save and reopen independently f
     reopened.document.getElementById("service-dialog-color-b").value,
     "239",
   );
+});
+
+async function assertSettingsDragSurvivesRailChange(updateRail) {
+  const services = twoServices("synology-chatplus");
+  const f = await fixture({
+    settings: {
+      services,
+      activeService: "first",
+      serverUrl: services[0].url,
+      sidebar: { width: 240, workspace: "Work" },
+    },
+  });
+  openEdit(f, "first");
+  setServiceField(f, "name", "Work draft");
+  applyServiceDialog(f);
+  const card = f.document.getElementById("service-first-settings");
+  const handle = card.querySelector('[data-action="drag"]');
+  const pointer = { button: 0, pointerId: 7, clientX: 30, clientY: 20 };
+  handle.focus();
+  dispatch(f.window, handle, "pointerdown", pointer);
+  dispatch(f.window, f.document, "pointermove", { ...pointer, clientY: 240 });
+  assert.ok(card.classList.contains("is-dragging"));
+  const selection = structuredClone(f.settings);
+  updateRail(selection);
+  f.listeners.get("settings-changed")({ payload: selection });
+  await f.flush();
+  assert.ok(handle.isConnected && handle.hasPointerCapture(7));
+  assert.equal(f.document.activeElement, handle);
+  assert.equal(f.document.getElementById("server").value, selection.serverUrl);
+  assert.ok(card.classList.contains("is-dragging"));
+  dispatch(f.window, f.document, "pointerup", pointer);
+  submitSettings(f);
+  await f.flush();
+  const saved = f.calls.find((c) => c.command === "save_settings").args
+    .settings;
+  assert.deepEqual(
+    saved.services.map((s) => s.id),
+    ["second", "first"],
+  );
+  assert.equal(saved.services[1].name, "Work draft");
+  assert.equal(saved.activeService, selection.activeService);
+  assert.deepEqual(saved.sidebar, selection.sidebar);
+}
+
+test("switching workspaces keeps a Settings drag, focus and unsaved edits alive", async () => {
+  await assertSettingsDragSurvivesRailChange((selection) => {
+    selection.activeService = "second";
+    selection.serverUrl = selection.services[1].url;
+    selection.sidebar.workspace = "Home";
+  });
+});
+
+test("resizing the sidebar preserves the Settings drag, focus and unsaved edits", async () => {
+  await assertSettingsDragSurvivesRailChange((selection) => {
+    selection.sidebar.width = 320;
+  });
+});
+
+test("a service change accompanying a selection still updates the Settings cards", async () => {
+  const f = await fixture({
+    settings: { services: twoServices(), activeService: "first" },
+  });
+  const changed = structuredClone(f.settings);
+  changed.activeService = "second";
+  changed.services[1].name = "Updated account";
+  f.listeners.get("settings-changed")({ payload: changed });
+  assert.equal(
+    f.document.querySelector("#service-second-settings .service-card-name")
+      .textContent,
+    "Updated account",
+  );
+});
+
+test("a switch with a concurrent Spotify preference change preserves an unrelated draft", async () => {
+  const services = twoServices();
+  Object.assign(services[1], {
+    provider: "spotify",
+    url: "https://open.spotify.com/",
+    showMiniPlayer: true,
+    controlSpotifyApp: false,
+    notifications: false,
+  });
+  const f = await fixture({ settings: { services, activeService: "first" } });
+  openEdit(f, "first");
+  setServiceField(f, "name", "Pending edit");
+  applyServiceDialog(f);
+  const updated = structuredClone(f.settings);
+  updated.activeService = "second";
+  updated.serverUrl = services[1].url;
+  updated.services[1].showMiniPlayer = false;
+  updated.services[1].controlSpotifyApp = true;
+  f.listeners.get("settings-changed")({ payload: updated });
+  submitSettings(f);
+  await f.flush();
+  const saved = f.calls.find((c) => c.command === "save_settings").args
+    .settings;
+  assert.equal(saved.activeService, "second");
+  assert.equal(saved.services[0].name, "Pending edit");
+  assert.equal(saved.services[1].showMiniPlayer, false);
+  assert.equal(saved.services[1].controlSpotifyApp, true);
 });
 
 test("external rail ordering merges into dirty name and RGB fields when Settings order is untouched", async () => {

@@ -2,6 +2,31 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.3.0 - 2026-12-28
+
+### Links and attachments
+
+- Choose **Copy link** in the external link dialog to copy the full address without opening your browser. If clipboard access is blocked, Chat+ selects the address for you to copy manually.
+- Paste a single `open.spotify.com/…` link without `https://` or a link in angle brackets into the Mini Player. Opening an earlier link no longer clears your latest edit, even if you paste the same address again.
+- Discord attachments that target the current window by name no longer replace your conversation.
+- When you choose Google sign-in on TikTok, Chat+ now explains how to use a QR code, phone number, email or username instead.
+
+### Accounts and notifications
+
+- Quick Switch and the Mini Player keep track of the account you pressed, even if the list changes while you hold Space or the mouse button. **Reload service** cancels if you switch accounts before releasing the button.
+- Rapid switches follow your latest choice. Removing or disabling the active account reveals its replacement in the sidebar. Switching accounts or resizing the sidebar preserves unsaved edits and drag operations in Settings.
+- On Windows and Linux, a delayed notification click no longer takes you back to an account you just left. The Notification Center updates the mute control when a temporary mute ends.
+- Retrying a failed reload clears the old error. A late error no longer hides a newer download notice.
+
+### Performance and readability
+
+- Chat+ skips unnecessary conversation scans in background Synology ChatPlus accounts and avoids repeated visibility updates while you resize the window.
+- Form fields and search hints are easier to see. Synology ChatPlus highlights keyboard focus, invalid fields and calendar dates more clearly in dark mode.
+
+### Desktop runtime
+
+- Updated the Windows notification library. On Linux, updated the D-Bus library to keep the app connected when it receives a message with an unfamiliar header field.
+
 ## 1.2.1 - 2026-12-17
 
 ### Fixes

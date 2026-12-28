@@ -10,6 +10,8 @@ In a new signed-out Edge 158 profile on 11 December 2026, QR opened TikTok’s `
 
 Chat+ publishes no TikTok unread counts, message notifications or badge state. The runtime has no TikTok notification bridge or messaging API. An unloaded service has no renderer, and the Performance Engine can suspend or close loaded services according to the user's settings.
 
+A video link on `https://www.tiktok.com/` stays in the TikTok profile when opened from that service. Links that request a new window use a related window in the same profile. A video URL cannot replace the saved Messages or Full TikTok entry. Short links on `vm.tiktok.com` and `vt.tiktok.com` follow the external-link policy. When external links are enabled, check the destination in the confirmation window before opening it in your browser.
+
 ## Upstream comparison
 
 | Upstream and revision                                                                                                                               | Files investigated                                                                                                                                                      | License and implementation decision                                                                                                                                                                                                                          |

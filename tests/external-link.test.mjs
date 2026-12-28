@@ -63,6 +63,7 @@ async function fixture(overrides = {}, behavior = {}) {
     window,
     document,
     URL,
+    navigator: { clipboard: behavior.clipboard },
     nativeListen: async (name, callback) => {
       listeners.set(name, callback);
       return () => listeners.delete(name);
@@ -151,6 +152,62 @@ test("prompt is ready only after safe default focus; external URLs remain select
     ["get_external_link_prompt", "external_link_prompt_ready"],
   );
   assert.equal(f.responses().length, 0);
+});
+
+test("copy keeps the signed destination intact and does not approve the prompt", async () => {
+  const writes = [];
+  const url = "https://example.test/a%2Fb?sig=AB%2FC&x=3#part";
+  const clipboard = { writeText: async (value) => writes.push(value) };
+  const f = await fixture({ url, language: "pl" }, { clipboard });
+  const copy = f.document.querySelector(".external-link-copy");
+  assert.equal(copy.textContent, "Kopiuj link");
+  f.document.querySelector("textarea").value = "https://unrelated.test/";
+  copy.click();
+  await settle();
+  assert.deepEqual(writes, [url]);
+  assert.equal(copy.textContent, "Skopiowano");
+  assert.equal(f.responses().length, 0);
+  f.key("Escape");
+  await settle();
+  assert.equal(f.responses()[0].args.accepted, false);
+  copy.click();
+  const invalid = await fixture({ url: "javascript:void(0)" }, { clipboard });
+  const invalidCopy = invalid.document.querySelector(".external-link-copy");
+  assert.equal(invalidCopy.disabled, true);
+  invalidCopy.click();
+  await settle();
+  assert.deepEqual(writes, [url]);
+});
+
+test("clipboard denial selects the address but a late denial cannot steal focus after cancellation", async () => {
+  let reject;
+  const clipboard = {
+    writeText: () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  };
+  const f = await fixture({}, { clipboard });
+  const input = f.document.querySelector("textarea");
+  let selections = 0;
+  input.select = () => selections++;
+  f.document.querySelector(".external-link-copy").click();
+  reject(new Error("private clipboard error"));
+  await settle();
+  assert.equal(selections, 1);
+  assert.equal(f.document.activeElement, input);
+  assert.equal(input.value, defaults.url);
+  assert.match(
+    f.document.querySelector(".external-link-status").textContent,
+    /manually/,
+  );
+  assert.doesNotMatch(f.document.body.textContent, /private clipboard/);
+  f.document.querySelector(".external-link-copy").click();
+  f.key("Escape");
+  reject(new Error("too late"));
+  await settle();
+  assert.equal(selections, 1);
+  assert.equal(f.responses().length, 1);
 });
 
 test("approval sends only retained request identity and a boolean, even when displayed URL is altered", async () => {

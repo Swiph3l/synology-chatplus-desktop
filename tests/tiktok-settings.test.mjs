@@ -103,12 +103,11 @@ test("TikTok saves mode and background pause per account", () => {
 test("TikTok landing opens only the selected account after a user click", async () => {
   const f = fixture();
   const calls = [];
-  f.window.__TAURI_INTERNALS__ = {
-    invoke: async (name, args) => calls.push([name, args.id]),
-  };
   runInNewContext(landingCode, f.context);
   const render = (s) =>
-    f.context.landing.renderTikTokLanding(f.main, s, assert.fail);
+    f.context.landing.renderTikTokLanding(f.main, s, async (target) =>
+      calls.push(target),
+    );
   render(service("one", messages));
   const old = f.main.querySelector("button");
   render(service("two", feed));
@@ -119,7 +118,7 @@ test("TikTok landing opens only the selected account after a user click", async 
   open.click();
   open.click();
   await Promise.resolve();
-  assert.deepEqual(calls, [["activate_service", "two"]]);
+  assert.deepEqual(calls, [service("two", feed)]);
   render(undefined);
   assert.equal(f.main.querySelector("button"), null);
 });

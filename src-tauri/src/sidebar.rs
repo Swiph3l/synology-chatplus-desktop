@@ -107,10 +107,16 @@ impl Sidebar {
             .retain(|id, _| services.iter().any(|service| &service.id == id));
         self.collapsed
             .retain(|group| self.entries.values().any(|entry| &entry.group == group));
-        if !self
-            .entries
-            .values()
-            .any(|entry| entry.workspace == self.workspace)
+        // Disabled accounts keep their organization for re-enabling, but
+        // only enabled accounts can supply a selectable workspace in the rail.
+        if !self.workspace.is_empty()
+            && !services.iter().any(|service| {
+                service.enabled
+                    && self
+                        .entries
+                        .get(&service.id)
+                        .is_some_and(|entry| entry.workspace == self.workspace)
+            })
         {
             self.workspace.clear();
         }

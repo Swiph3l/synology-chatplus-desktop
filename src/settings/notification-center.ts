@@ -49,6 +49,7 @@ export function mountNotificationCenter(
   let settingsRevision = 0;
   let fetching = false;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let muteTimer: ReturnType<typeof setTimeout> | undefined;
   let unlisten: (() => void) | undefined;
   let disposed = false;
   const visible = () =>
@@ -124,12 +125,13 @@ export function mountNotificationCenter(
     const positions = new Map<string, number>();
     const conversationPositions = new Map<string, number>();
     const filter = account();
+    const provider = providerFilter();
     const unreadOnly = check("unread").checked;
     for (const notice of notices) {
       const service = services.get(notice.serviceId);
       if (
         !service ||
-        (providerFilter() && service.provider !== providerFilter()) ||
+        (provider && service.provider !== provider) ||
         (filter && service.id !== filter) ||
         (unreadOnly && notice.read)
       )
@@ -223,6 +225,9 @@ export function mountNotificationCenter(
     if (fetching || !mounted || !visible()) return;
     fetching = true;
     try {
+      // Combine same-turn arrival and conversation grouping events. Events
+      // received during IPC still request another snapshot in the loop.
+      await Promise.resolve();
       while (refreshNeeded && visible() && !disposed) {
         refreshNeeded = false;
         const revision = settingsRevision;
@@ -253,6 +258,30 @@ export function mountNotificationCenter(
       fetching = false;
     }
   }
+  function selectedPolicy() {
+    const id = account();
+    return Object.hasOwn(policy.services, id) ? policy.services[id] : undefined;
+  }
+  function updateMute() {
+    clearTimeout(muteTimer);
+    if (disposed || !visible()) return;
+    const until = selectedPolicy()?.muteUntil ?? 0;
+    const remaining = until - Date.now();
+    const muted = remaining > 0;
+    byId("mute").textContent = t(muted ? "center.unmute" : "center.mute");
+    byId("mute").dataset.muted = String(muted);
+    byId("until").textContent = muted
+      ? t("center.until", {
+          time: new Date(until).toLocaleTimeString(currentLanguage(), {
+            hour: "2-digit",
+            minute: "2-digit",
+          }),
+        })
+      : "";
+    // Imported deadlines can exceed the browser's signed 32-bit timer limit.
+    if (muted)
+      muteTimer = setTimeout(updateMute, Math.min(remaining, 2_147_483_647));
+  }
   function showPolicy(refreshHours: boolean) {
     check("dnd").checked = policy.doNotDisturb;
     if (refreshHours) {
@@ -260,22 +289,9 @@ export function mountNotificationCenter(
       check("start").value = clockValue(policy.quietHours?.startMinute ?? 1320);
       check("end").value = clockValue(policy.quietHours?.endMinute ?? 420);
     }
-    const entry = Object.hasOwn(policy.services, account())
-      ? policy.services[account()]
-      : undefined;
+    const entry = selectedPolicy();
     byId("service-prefs").hidden = !account();
-    const mutedUntil = entry?.muteUntil ?? 0;
-    const muted = mutedUntil > Date.now();
-    byId("mute").textContent = t(muted ? "center.unmute" : "center.mute");
-    byId("mute").dataset.muted = String(muted);
-    byId("until").textContent = muted
-      ? t("center.until", {
-          time: new Date(mutedUntil).toLocaleTimeString(currentLanguage(), {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        })
-      : "";
+    updateMute();
     check("priority").checked = entry?.priority ?? false;
     check("sound").checked = entry?.sound ?? true;
     select("preview").value = entry?.preview ?? "";
@@ -385,6 +401,7 @@ export function mountNotificationCenter(
   }
   async function mount() {
     if (mounted) {
+      updateMute();
       await refresh();
       return;
     }
@@ -461,7 +478,7 @@ export function mountNotificationCenter(
       change({
         type: "mute",
         id: account(),
-        muted: byId("mute").dataset.muted !== "true",
+        muted: (selectedPolicy()?.muteUntil ?? 0) <= Date.now(),
       });
     check("priority").onchange = () =>
       change({
@@ -490,6 +507,7 @@ export function mountNotificationCenter(
   }
   function show() {
     if (visible()) void mount().catch(() => message("center.error"));
+    else clearTimeout(muteTimer);
   }
   root.addEventListener("toggle", show);
   document
@@ -505,6 +523,7 @@ export function mountNotificationCenter(
     () => {
       disposed = true;
       clearTimeout(expiryTimer);
+      clearTimeout(muteTimer);
       unlisten?.();
     },
     { once: true },

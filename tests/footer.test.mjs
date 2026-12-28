@@ -73,6 +73,7 @@ async function fixture({
         id: "chatplus",
         provider: "synology-chatplus",
         name: "Home",
+        url: "https://home.example/chat/",
         enabled: true,
       },
     ],
@@ -197,6 +198,8 @@ test("a failed service can be retried explicitly without opening settings or ack
       f.calls.slice(before).map((call) => call.command),
       ["reload_active_service"],
     );
+    const { id, provider, url } = f.settings.services[0];
+    assert.deepEqual({ ...f.calls[before].args }, { id, provider, url });
   }
   f.events.get("connection-changed")({ payload: "connected" });
   assert.equal(retry.hidden, true);

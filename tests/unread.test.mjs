@@ -164,11 +164,31 @@ for (const foreground of [false, true]) {
     }
     assert.deepEqual(f.calls, {
       snapshot: 100,
-      readContext: 100,
+      readContext: foreground ? 100 : 0,
       contentContext: 0,
     });
   });
 }
+
+test("background ChatPlus keeps badges and refreshes the pane on return without acknowledging a read", () => {
+  const f = fixture();
+  f.foreground(true);
+  f.flush();
+  assert.equal(f.messages.at(-1).currentConversation, "conversation-a");
+  f.foreground(false, 2);
+  f.flush();
+  f.resetCalls();
+  f.conversation("conversation-b");
+  f.badges(false);
+  f.flush();
+  assert.equal(f.calls.readContext, 0);
+  assert.equal(f.messages.at(-1).currentConversation, null);
+  assert.equal(f.messages.at(-1).hasUnread, false);
+  f.foreground(true, 3);
+  f.flush();
+  assert.equal(f.messages.at(-1).currentConversation, "conversation-b");
+  assert.ok(f.messages.every((message) => message.acknowledgement === null));
+});
 
 test("a consumed gesture keeps pending content checks until a changed pane revokes its proof", () => {
   const f = fixture({ marker: false, providerZero: true });
@@ -479,7 +499,7 @@ test("initial sidebar unread is observed and unchanged/missing provider state ca
       readArrivals: [],
       providerRevision: 1,
       certainty: "known-unread",
-      currentConversation: "conversation-a",
+      currentConversation: null,
     },
   ]);
   f.badges(true);
