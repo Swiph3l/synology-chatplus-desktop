@@ -165,6 +165,128 @@ test("ChatPlus aggregates all audited tab indicators without inventing counts", 
   assert.deepEqual(adapter.snapshot(), { hasUnread: null, count: null });
 });
 
+function functionBarFixture() {
+  const f = chatplusFixture();
+  const { document } = f;
+  document.querySelector("header").remove();
+  const bar = document.createElement("aside");
+  bar.innerHTML = ["chat_fill", "teams", "meet"]
+    .map(
+      (name) =>
+        `<div><span><button><div class="flex flex-row"><i aria-hidden="true" class="v-icon icn_functionbar_${name}"></i></div></button></span></div>`,
+    )
+    .join("");
+  document.querySelector("main").prepend(bar);
+  const [chats, teams, meet] = bar.querySelectorAll("button");
+  for (const element of [bar, ...bar.querySelectorAll("*")])
+    element.getBoundingClientRect = f.viewer.getBoundingClientRect;
+  const badge = (button, value = "") => {
+    const dot = document.createElement("div");
+    dot.className = "absolute bg-signal-error border-radius-full";
+    dot.textContent = value;
+    button.prepend(dot);
+    return dot;
+  };
+  return { ...f, bar, chats, teams, meet, badge };
+}
+
+test("ChatPlus checks both function buttons with the sidebar closed and ignores unrelated counters", () => {
+  const { adapter, chats, teams, meet, badge } = functionBarFixture();
+  badge(meet, "4");
+  assert.equal(adapter.providerUnreadZero(), true);
+  const chat = badge(chats);
+  const team = badge(teams, "99+");
+  assert.equal(adapter.snapshot().hasUnread, true);
+  chat.remove();
+  chats.querySelector("i").className = "v-icon icn_functionbar_chat";
+  teams.querySelector("i").className = "v-icon icn_functionbar_teams_fill";
+  assert.equal(adapter.snapshot().hasUnread, true);
+  assert.equal(adapter.snapshot().count, null);
+  assert.equal(adapter.providerUnreadZero(), false);
+  team.remove();
+  assert.equal(adapter.providerUnreadZero(), true);
+});
+
+test("a partial or loading ChatPlus navigation cannot turn empty tabs into a read", () => {
+  const { document, adapter, chats, teams, bar, badge } = functionBarFixture();
+  bar.insertAdjacentHTML(
+    "afterend",
+    '<header><button id="sidebar-tab-item-all"></button></header>',
+  );
+  const dot = badge(teams);
+  assert.equal(adapter.snapshot().hasUnread, true);
+  dot.remove();
+  assert.equal(adapter.providerUnreadZero(), true);
+  chats.style.display = "none";
+  assert.equal(adapter.snapshot().hasUnread, null);
+  chats.style.display = "";
+  bar.setAttribute("aria-busy", "true");
+  assert.equal(adapter.providerUnreadZero(), false);
+  bar.removeAttribute("aria-busy");
+  document.defaultView.navigator = { onLine: false };
+  assert.equal(adapter.providerUnreadZero(), false);
+  document.defaultView.navigator.onLine = true;
+  const mask = document.createElement("div");
+  mask.className = "v-spin-wrapper-masking";
+  mask.getBoundingClientRect = chats.getBoundingClientRect;
+  bar.classList.add("v-spin-wrapper");
+  bar.append(mask);
+  assert.equal(adapter.providerUnreadZero(), false);
+  mask.style.display = "none";
+  assert.equal(adapter.providerUnreadZero(), true);
+  const duplicate = chats.cloneNode(true);
+  chats.parentElement.append(duplicate);
+  assert.equal(adapter.providerUnreadZero(), false);
+  duplicate.remove();
+  teams.remove();
+  assert.equal(adapter.snapshot().hasUnread, null);
+  badge(chats);
+  assert.equal(adapter.snapshot().hasUnread, true);
+  bar.remove();
+  assert.equal(adapter.snapshot().hasUnread, null);
+});
+
+test("ChatPlus maps the provider scrollbar even when a post has a scrollable code block", () => {
+  const { viewer, adapter, document } = chatplusFixture();
+  viewer.style.overflowY = "hidden";
+  viewer.innerHTML =
+    '<div class="v-scrollbar-view"><div class="v-scrollbar-inner"><div id="post-1"><pre class="cm-scroller"></pre></div></div></div>';
+  const scroll = viewer.firstElementChild;
+  const code = viewer.querySelector("pre");
+  for (const element of [scroll, code]) {
+    element.getBoundingClientRect = viewer.getBoundingClientRect;
+    Object.assign(element, {
+      clientHeight: 200,
+      scrollHeight: 600,
+      scrollTop: 0,
+    });
+    element.style.overflowY = "auto";
+  }
+  assert.equal(adapter.readContext(), null);
+  scroll.scrollTop = 398;
+  const context = adapter.readContext();
+  assert.equal(typeof context, "string");
+  assert.equal(
+    adapter.interactionContext({ target: document.querySelector("textarea") }),
+    context,
+  );
+  scroll.scrollTop = 397;
+  assert.equal(adapter.readContext(), null);
+  scroll.scrollTop = 400;
+  const jump = document.createElement("button");
+  jump.dataset.testid = "message-view-hover-button";
+  jump.getBoundingClientRect = viewer.getBoundingClientRect;
+  viewer.after(jump);
+  assert.equal(adapter.readContext(), null);
+  jump.style.display = "none";
+  assert.equal(adapter.readContext(), context);
+  scroll.style.overflowY = "hidden";
+  assert.equal(adapter.readContext(), null);
+  scroll.style.overflowY = "auto";
+  viewer.append(scroll.cloneNode(true));
+  assert.equal(adapter.readContext(), null);
+});
+
 test("ChatPlus maps its main composer and actual latest viewer while excluding the header", () => {
   const { document, viewer, adapter } = chatplusFixture();
   const context = adapter.readContext();
