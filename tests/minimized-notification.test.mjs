@@ -142,11 +142,11 @@ function fixture(provider) {
   const flush = () => {
     while (tasks.length) tasks.shift()();
   };
-  const changed = () => {
+  const changed = (target = pane) => {
     geometry();
     for (const observer of observers)
       observer.callback([
-        { target: pane, type: "childList", addedNodes: [], removedNodes: [] },
+        { target, type: "childList", addedNodes: [], removedNodes: [] },
       ]);
     flush();
   };
@@ -211,12 +211,190 @@ function fixture(provider) {
     messages,
     diagnostics,
     rawHasFocus,
+    changed,
     flush,
     gesture,
     badges,
     arrival,
   };
 }
+
+function chatPlusView() {
+  const f = fixture("synology-chatplus");
+  const { document, host, pane, changed } = f;
+  document.querySelector("header").innerHTML = ["chat_fill", "teams"]
+    .map(
+      (name) =>
+        `<div><span><button><div class="flex flex-row"><i class="v-icon icn_functionbar_${name}"></i></div></button></span></div>`,
+    )
+    .join("");
+  const [chats, teams] = document.querySelectorAll("button");
+  pane.innerHTML =
+    '<div class="v-scrollbar-view"><div class="v-scrollbar-inner"><div id="post-42">Message</div></div></div>';
+  const scroll = pane.firstElementChild;
+  scroll.style.overflowY = "auto";
+  Object.assign(scroll, {
+    clientHeight: 200,
+    scrollHeight: 600,
+    scrollTop: 400,
+  });
+  document.elementFromPoint = () => document.getElementById("post-42");
+  const badge = (button, unread) => {
+    button.querySelector(".bg-signal-error")?.remove();
+    if (unread)
+      button.insertAdjacentHTML(
+        "afterbegin",
+        '<div class="absolute bg-signal-error border-radius-full"></div>',
+      );
+    changed(button);
+  };
+  host.__chatplusSetForeground(true, 1, 1);
+  changed();
+  return { ...f, chats, teams, scroll, badge };
+}
+
+test("ChatPlus confirms the last foreground read at the visible newest post without an extra click", () => {
+  const f = chatPlusView();
+  assert.equal(
+    f.messages.at(-1).acknowledgement,
+    null,
+    "an initial zero proves nothing",
+  );
+  f.badge(f.chats, true);
+  f.badge(f.teams, true);
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).hasUnread, true);
+  assert.equal(f.messages.at(-1).acknowledgement, null);
+  // The provider transfers focus into the editor as it opens a conversation.
+  f.host.dispatchEvent({ type: "focus", target: f.composer });
+  f.badge(f.teams, false);
+  assert.equal(f.messages.at(-1).readScope, "provider-zero");
+  assert.equal(f.messages.at(-1).acknowledgement, 1);
+  assert.deepEqual(f.messages.at(-1).readArrivals, [1]);
+  assert.ok(!JSON.stringify(f.messages).includes("post-42"));
+  const first = f.messages.length;
+  f.host.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.equal(f.messages.length, first + 1);
+  assert.equal(f.messages.at(-1).readScope, "provider-zero");
+  f.host.__chatplusAcceptRead([1], 1);
+  f.flush();
+  const accepted = f.messages.length;
+  f.host.__chatplusCompleteArrival(1);
+  f.changed(f.teams);
+  assert.equal(f.messages.length, accepted);
+  f.host.__chatplusSetForeground(true, 2, 2);
+  f.badge(f.chats, true);
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).acknowledgement, 2);
+  assert.deepEqual(f.messages.at(-1).readArrivals, [2]);
+});
+
+test("the last ChatPlus tab may update after the aggregate, but tab removal alone cannot arm a read", () => {
+  for (const marked of [false, true]) {
+    const f = chatPlusView();
+    f.chats.parentElement.parentElement.insertAdjacentHTML(
+      "afterend",
+      '<button id="sidebar-tab-item-all"><span data-testid="tab-item-indicator"></span></button>',
+    );
+    if (marked) f.badge(f.chats, true);
+    f.badge(f.chats, false);
+    assert.equal(f.messages.at(-1).hasUnread, true);
+    f.document.querySelector('[data-testid="tab-item-indicator"]').remove();
+    f.changed(f.chats);
+    assert.equal(f.messages.at(-1).acknowledgement, marked ? 1 : null);
+  }
+});
+
+test("a covered post invalidates a pending ChatPlus read even if the overlay closes before completion", () => {
+  const f = chatPlusView();
+  f.badge(f.chats, true);
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).readScope, "provider-zero");
+  const hit = f.document.elementFromPoint;
+  f.document.elementFromPoint = () => f.composer;
+  f.changed(f.chats);
+  f.document.elementFromPoint = hit;
+  f.changed(f.chats);
+  const before = f.messages.length;
+  f.host.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.equal(f.messages.length, before);
+});
+
+for (const [reason, interrupt] of [
+  ["background", (f) => f.host.__chatplusSetForeground(false, 2, 1)],
+  [
+    "window blur",
+    (f) => f.host.dispatchEvent({ type: "blur", target: f.host }),
+  ],
+  ["arrival", (f) => f.host.__chatplusSetForeground(true, 2, 2)],
+  [
+    "early query",
+    (f) => f.host.__chatplusIsViewingNotification({ tag: "", arrival: 2 }),
+  ],
+  [
+    "history",
+    (f) => {
+      f.scroll.scrollTop = 320;
+    },
+  ],
+  [
+    "covered post",
+    (f) => {
+      f.document.elementFromPoint = () => f.composer;
+    },
+  ],
+  ["missing post", (f) => f.document.getElementById("post-42").remove()],
+  ["inactive pane", (f) => f.pane.setAttribute("aria-busy", "true")],
+  [
+    "loading messages",
+    (f) => {
+      const wrapper = f.document.createElement("section");
+      f.pane.before(wrapper);
+      wrapper.innerHTML =
+        '<div class="v-spin-wrapper"><div class="v-spin-wrapper-masking"></div></div>';
+      wrapper.firstElementChild.append(f.pane);
+    },
+  ],
+  ["remounted navigation", (f) => f.teams.replaceWith(f.teams.cloneNode(true))],
+  ["partial navigation", (f) => f.teams.remove()],
+  [
+    "unknown interval",
+    (f) => {
+      f.teams.hidden = true;
+      f.changed(f.teams);
+      f.teams.hidden = false;
+    },
+  ],
+]) {
+  test(`ChatPlus rejects an automatic read across ${reason}`, () => {
+    const f = chatPlusView();
+    f.badge(f.chats, true);
+    interrupt(f);
+    f.badge(f.chats, false);
+    f.host.__chatplusSetForeground(true, 3, 2);
+    f.flush();
+    assert.ok(f.messages.every((message) => message.acknowledgement === null));
+  });
+}
+
+test("moving focus within a provider preserves an in-flight read but leaving the window revokes it", () => {
+  const f = fixture("synology-chat");
+  f.host.__chatplusSetForeground(true, 1, 1);
+  f.gesture();
+  f.host.dispatchEvent({ type: "blur", target: f.composer });
+  f.flush();
+  f.host.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.equal(f.messages.at(-1).acknowledgement, 1);
+  f.host.dispatchEvent({ type: "blur", target: f.host });
+  f.flush();
+  const count = f.messages.length;
+  f.host.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.equal(f.messages.length, count);
+});
 
 // Swiph3l: Exercise the production bootstrap and real adapters together; changing only a fake adapter's source string cannot catch a provider missing its upstream visibility projection.
 for (const [name, provider, source] of providers) {

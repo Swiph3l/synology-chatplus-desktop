@@ -1,5 +1,5 @@
 import { createViewContext, eventInside, visibleElement } from "./dom";
-import type { ProviderUnreadAdapter } from "./types";
+import type { ProviderUnreadAdapter, ProviderUnreadSnapshot } from "./types";
 
 const tabSelector = '[id^="sidebar-tab-item-"]';
 const indicatorSelector = '[data-testid="tab-item-indicator"]';
@@ -10,12 +10,33 @@ const functionIcon = `button > div.flex.flex-row > .v-icon:is(${chatIcon}, ${tea
 const functionBadge = "div.absolute.bg-signal-error.border-radius-full";
 const inactive = '[hidden], [inert], [aria-busy="true"], [aria-hidden="true"]';
 
-function loading(document: Document, app: Element) {
-  return [
-    ...app.querySelectorAll(
-      ":scope > .v-spin-wrapper > .v-spin-wrapper-masking",
-    ),
-  ].some((mask) => visibleElement(document, mask));
+function loading(document: Document, wrapper: Element | null) {
+  const mask = wrapper?.querySelector(":scope > .v-spin-wrapper-masking");
+  return !!mask && visibleElement(document, mask);
+}
+
+function latestPostVisible(document: Document, scroll: HTMLElement) {
+  const posts = scroll.querySelectorAll<HTMLElement>(
+    ':scope > .v-scrollbar-inner div[id^="post-"]',
+  );
+  const post = posts[posts.length - 1];
+  if (
+    !post ||
+    !/^post-\d+$/.test(post.id) ||
+    post.closest(inactive) ||
+    !visibleElement(document, post)
+  )
+    return false;
+  const pane = scroll.getBoundingClientRect();
+  const row = post.getBoundingClientRect();
+  const top = Math.max(row.top, pane.top);
+  const bottom = Math.min(row.bottom, pane.bottom);
+  if (bottom <= top || row.bottom > pane.bottom + 2) return false;
+  const hit = document.elementFromPoint(
+    row.left + row.width / 2,
+    (top + bottom) / 2,
+  );
+  return hit !== null && post.contains(hit);
 }
 
 function projectHostPresentation(document: Document) {
@@ -150,28 +171,27 @@ export function createChatplusAdapter(
   const presentation = projectHostPresentation(document);
   const contexts = createViewContext(document, viewSelector, "chatplus-view");
   let sawFunctionBar = false;
-  const snapshot = () => {
+  const snapshot = (): ProviderUnreadSnapshot => {
     // ChatPlus 1.0.0-00783 keeps Chats and Teams mounted independently of
     // the selected sidebar. Both dots and capped counters mean activity.
     const app = document.querySelector("body.eos-scope #chat-main-app");
     const icons = app ? [...app.querySelectorAll(functionIcon)] : [];
     if (icons.length) sawFunctionBar = true;
     const buttons = icons.map((icon) => icon.closest("button")!);
-    if (
-      buttons.some((button) =>
-        [...button.children].some((child) => child.matches(functionBadge)),
-      ) ||
-      document.querySelector(
+    const marked = buttons.some((button) =>
+      [...button.children].some((child) => child.matches(functionBadge)),
+    );
+    const positive =
+      marked ||
+      !!document.querySelector(
         `body.eos-scope ${tabSelector} ${indicatorSelector}`,
-      )
-    )
-      return { hasUnread: true, count: null };
-    const unknown = { hasUnread: null, count: null };
+      );
+    const partial = { hasUnread: positive || null, count: null };
     if (
       document.defaultView?.navigator?.onLine === false ||
-      (app && loading(document, app))
+      (app && loading(document, app.querySelector(":scope > .v-spin-wrapper")))
     )
-      return unknown;
+      return partial;
     if (sawFunctionBar) {
       if (
         icons.length !== 2 ||
@@ -183,15 +203,19 @@ export function createChatplusAdapter(
             button.closest(inactive) || !visibleElement(document, button),
         )
       )
-        return unknown;
-      return { hasUnread: false, count: null };
+        return partial;
+      return {
+        hasUnread: positive,
+        count: null,
+        readSurface: { controls: buttons, marked },
+      };
     }
     // Earlier layouts expose just the tabs. Never fall back to a partial
     // sidebar while a previously observed function bar is being rebuilt.
     const tab = document.querySelector(`body.eos-scope ${tabSelector}`);
     return tab?.parentElement?.isConnected && !tab.closest(inactive)
-      ? { hasUnread: false, count: null }
-      : unknown;
+      ? { hasUnread: positive, count: null }
+      : partial;
   };
   const view = () => {
     if (snapshot().hasUnread === null) return null;
@@ -200,6 +224,8 @@ export function createChatplusAdapter(
     ].filter(
       (element) =>
         !element.closest('[data-testid="thread-viewer-comments-section"]') &&
+        !element.closest(inactive) &&
+        !loading(document, element.closest(".v-spin-wrapper")) &&
         visibleElement(document, element) &&
         element.clientHeight > 0,
     );
@@ -274,7 +300,7 @@ export function createChatplusAdapter(
       const current = view();
       return current && viewport(current) ? contexts.key(current) : null;
     },
-    readContext() {
+    readContext(mode) {
       const current = view();
       if (!current) return null;
       const scroll = viewport(current);
@@ -285,6 +311,7 @@ export function createChatplusAdapter(
         scrollHeight < clientHeight ||
         scrollTop < 0 ||
         Math.abs(scrollHeight - clientHeight - scrollTop) > 2 ||
+        (mode === "automatic" && !latestPostVisible(document, scroll)) ||
         [
           ...document.querySelectorAll(
             '#chat-main-app [data-testid="message-view-hover-button"]',

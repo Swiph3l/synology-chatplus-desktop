@@ -111,9 +111,9 @@ used. See [Service startup](SERVICE_STARTUP.md) for background view lifetime.
 Foreground conversation acknowledgement requires all of:
 
 - The current native foreground generation and correct selected enabled service.
-- Genuine trusted interaction in the uniquely mapped conversation/main composer,
-  Discord's scoped provider-read row with the newest message actually visible at
-  latest, or a bounded native Discord toast intent with exact target-message view proof.
+- Trusted input in the mapped conversation or main composer, the ChatPlus
+  transition described below, Discord's scoped read row with the newest message
+  visible, or a bounded Discord toast intent with exact target-message view proof.
 - The same conversation/content identity and a visible latest message pane, or
   Mattermost's verified complete read state with a visible mapped pane.
 - Fresh reliable provider-wide zero, an exact individually viewed message proof,
@@ -129,6 +129,15 @@ is actually visible, unobscured and latest in the mapped DM and the matching
 conversation has read evidence. Merely clicking a toast supplies no read proof.
 The intent expires after a bounded wait; its timer never acknowledges anything.
 
+ChatPlus can confirm the last read without another click. While the account is
+in the foreground, the same visible Chats and Teams buttons must go from marked
+to clear, and all tab indicators must clear too. The adapter verifies the newest
+post in the main conversation at the bottom of the scroll area. It checks that
+the post is visible and unobscured. A missing control, loading mask, interrupted
+view, window blur or newer arrival invalidates the transition. Moving focus to
+the editor inside the same window preserves it. An initial empty view or a
+removed tab alone cannot confirm a read. No post IDs or text leave the page.
+
 Discord's current DM does not require an extra click on a message that was just
 read. Its adapter must identify that exact conversation, observe its provider row
 as read and verify that the newest retained message is visible, unobscured and at
@@ -137,7 +146,7 @@ it cannot infer global zero from a partial or virtualized private list. A hidden
 covered, scrolled-up or unmapped pane retains unread. Native generation checks
 reject queued proof after a new arrival or foreground change.
 
-Reliable scoped provider zero with fresh engagement can retire completed arrivals
+Reliable scoped provider zero with fresh read evidence can retire completed arrivals
 without an exact notification tag. In-flight arrivals cannot clear early; native
 completion retries a still-current exact or zero proof. Observed navigation,
 content replacement, scrolling away from latest, blur and new arrivals invalidate

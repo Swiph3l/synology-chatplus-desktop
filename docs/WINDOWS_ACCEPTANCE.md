@@ -80,6 +80,11 @@ For each state:
 - [ ] Historical scroll position, header/sidebar clicks, synthetic input and an
       unrelated conversation do not establish read. New arrivals survive older read proof.
 - [ ] Missing, collapsed, filtered or virtualized lists do not manufacture global zero.
+- [ ] In ChatPlus, leave both Chats and Teams unread and close the sidebar.
+      Read one section and verify the dot stays. Read the last message at the
+      bottom of the other section without clicking inside the pane again. Check
+      the service and taskbar indicators, then receive a new message. Repeat
+      with a scrollable code block and with the newest post obscured.
 
 Test saved global-off, service mute, provider mute, Windows denial/Do Not Disturb,
 sound off and Full/Sender/Generic preview modes. Delivery suppression must not
