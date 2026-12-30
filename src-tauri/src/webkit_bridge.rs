@@ -426,10 +426,24 @@ async fn run(
                     generation.visibility,
                     viewed,
                 );
-                let _ = view.eval(format!(
-                    "window.__chatplusCompleteArrival?.({})",
-                    generation.read
-                ));
+                let completion = if first
+                    && document_current
+                    && service.provider == crate::providers::ProviderId::SynologyChatplus
+                {
+                    let key = serde_json::json!(format!("{}:{}", incoming.session, incoming.id));
+                    let document = serde_json::json!(batch.document_id);
+                    let url = serde_json::json!(batch.url);
+                    // This callback can itself be queued behind a navigation.
+                    // Only the verified top-level document gets the receipt.
+                    format!(
+                        "if (window.__chatplusWebkitBridge?.documentId === {document}) \
+                         window.__chatplusCompleteArrival?.({}, location.href === {url} ? {key} : undefined)",
+                        generation.read
+                    )
+                } else {
+                    format!("window.__chatplusCompleteArrival?.({})", generation.read)
+                };
+                let _ = view.eval(completion);
                 if owns_unread
                     && native_viewed
                     && !crate::unread::arrival_requires_read(app, &service.id, generation.read)

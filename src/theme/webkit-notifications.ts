@@ -112,6 +112,7 @@ export function installWebkitNotifications(host: WebkitNotificationHost) {
           sent = true;
           if (live.size >= 128) live.delete(live.keys().next().value!);
           live.set(this.#id, this);
+          host.__chatplusWebkitQueued?.(`${session}:${this.#id}`);
         } catch {
           // A navigating view can revoke the bridge; report the failure like a browser would.
         }

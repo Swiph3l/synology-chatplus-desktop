@@ -160,6 +160,14 @@ Accepting it does not finish a provider-wide read while older queries are pendin
 Rust confirms the complete arrival boundary separately. A cancelled WebKit query
 releases its own pending token and leaves the unread message for a fresh read.
 
+On WebKit, ChatPlus can display and read a message before native polling
+collects its notification. Enqueueing the event invalidates prior gestures.
+The adapter can retain a subsequent marked-to-empty transition for up to two
+seconds. It retries only after native verification returns the matching
+document, notification session, event ID and latest arrival in the same
+foreground session. The retry checks the controls, latest post and zero again.
+For bursts, only the last queued event can resume the check.
+
 Native arrival tokens and retained positive provider evidence are separate. Exact
 accepted reads can remove an arrival-only dot once all native work is complete,
 while provider certainty remains unknown. A retained positive provider observation,

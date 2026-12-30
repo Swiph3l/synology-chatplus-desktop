@@ -22,7 +22,7 @@ const providers = [
   ["Discord", "discord", "discord-dom"],
 ];
 
-function fixture(provider) {
+function fixture(provider, webkit = false) {
   const markup = {
     "synology-chatplus": `<main id="chat-main-app"><header><button id="sidebar-tab-item-a"></button></header>
       <section class="message-viewer-scrollbar" id="user-a"><article>Earlier message</article></section><textarea data-testid="message-create-box-text-area"></textarea></main>`,
@@ -97,6 +97,10 @@ function fixture(provider) {
     },
   };
   host.top = host;
+  if (webkit) {
+    host.__chatplusWebkitBridge = host.chrome.webview;
+    delete host.chrome;
+  }
   const rawHasFocus = () => true;
   Object.defineProperties(document, {
     defaultView: { value: host },
@@ -132,7 +136,9 @@ function fixture(provider) {
       ? (pane.querySelector('[data-list-id="chat-messages"]')
           ?.lastElementChild ?? pane)
       : pane;
+  class Clock extends Date {}
   runInNewContext(built.outputFiles[0].text, {
+    Date: Clock,
     document,
     window: host,
     Event: dom.Event,
@@ -202,6 +208,7 @@ function fixture(provider) {
   };
   flush();
   return {
+    Clock,
     document,
     host,
     pane,
@@ -219,8 +226,8 @@ function fixture(provider) {
   };
 }
 
-function chatPlusView() {
-  const f = fixture("synology-chatplus");
+function chatPlusView(webkit = false) {
+  const f = fixture("synology-chatplus", webkit);
   const { document, host, pane, changed } = f;
   document.querySelector("header").innerHTML = ["chat_fill", "teams"]
     .map(
@@ -251,6 +258,112 @@ function chatPlusView() {
   host.__chatplusSetForeground(true, 1, 1);
   changed();
   return { ...f, chats, teams, scroll, badge };
+}
+
+function queuedRead(count = 1) {
+  const f = chatPlusView(true);
+  f.host.__chatplusAcceptRead([1], 1);
+  f.flush();
+  for (let id = 1; id <= count; id++)
+    f.host.__chatplusWebkitQueued("session:" + id);
+  f.badge(f.chats, true);
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).acknowledgement, null);
+  return f;
+}
+
+for (const queryFirst of [true, false]) {
+  test(`WebKit resumes a rapid ChatPlus read after the matching arrival (query first: ${queryFirst})`, () => {
+    const f = queuedRead();
+    const query = () =>
+      f.host.__chatplusIsViewingNotification({ tag: "", arrival: 7 });
+    if (queryFirst) query();
+    f.host.__chatplusSetForeground(true, 2, 7);
+    if (!queryFirst) query();
+    f.flush();
+    assert.equal(f.messages.at(-1).acknowledgement, null);
+    f.host.__chatplusCompleteArrival(7, "session:1");
+    f.flush();
+    const proof = f.messages.at(-1);
+    assert.equal(proof.acknowledgement, 2);
+    assert.equal(proof.readScope, "provider-zero");
+    assert.deepEqual(proof.readArrivals, [7]);
+  });
+}
+
+test("WebKit waits for the last notification of a foreground burst", () => {
+  const f = queuedRead(2);
+  f.host.__chatplusSetForeground(true, 2, 2);
+  f.host.__chatplusCompleteArrival(2, "session:1");
+  f.flush();
+  assert.equal(f.messages.at(-1).acknowledgement, null);
+  f.host.__chatplusSetForeground(true, 3, 5);
+  f.host.__chatplusCompleteArrival(5, "session:2");
+  f.flush();
+  assert.equal(f.messages.at(-1).acknowledgement, 3);
+  assert.deepEqual(f.messages.at(-1).readArrivals, [2, 5]);
+});
+
+test("WebKit can observe a new read on the route that interrupted notification delivery", () => {
+  const f = chatPlusView(true);
+  f.badge(f.chats, true);
+  f.host.__chatplusWebkitQueued("session:1");
+  f.flush();
+  f.host.__chatplusSetForeground(true, 2, 2);
+  f.flush();
+  f.host.location.href += "/other";
+  f.host.__chatplusCompleteArrival(2);
+  f.flush();
+  assert.ok(f.messages.every((message) => message.acknowledgement === null));
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).acknowledgement, 2);
+});
+
+for (const reason of [
+  "different session",
+  "missing receipt",
+  "expired receipt",
+  "newer notification",
+  "focus loss",
+  "content change",
+  "covered post",
+  "generation gap",
+  "route change",
+  "earlier token",
+]) {
+  test(`WebKit cannot reuse a rapid ChatPlus read after ${reason}`, () => {
+    const f = queuedRead();
+    if (reason === "newer notification")
+      f.host.__chatplusWebkitQueued("session:2");
+    if (reason === "focus loss") {
+      f.host.dispatchEvent(new f.host.Event("blur"));
+      f.host.dispatchEvent(new f.host.Event("focus"));
+    }
+    if (reason === "content change") f.changed(f.pane);
+    if (reason === "covered post") f.document.elementFromPoint = () => f.chats;
+    if (reason === "route change") f.host.location.href += "/other";
+    f.host.__chatplusSetForeground(
+      true,
+      reason === "generation gap" ? 4 : 2,
+      7,
+    );
+    f.flush();
+    if (reason === "expired receipt") f.Clock.now = () => Date.now() + 2_001;
+    const key =
+      reason === "different session"
+        ? "other:1"
+        : reason === "missing receipt"
+          ? undefined
+          : "session:1";
+    f.host.__chatplusCompleteArrival(reason === "earlier token" ? 1 : 7, key);
+    f.flush();
+    if (reason === "newer notification") {
+      f.host.__chatplusSetForeground(true, 3, 8);
+      f.host.__chatplusCompleteArrival(8, "session:2");
+      f.flush();
+    }
+    assert.ok(f.messages.every((message) => message.acknowledgement === null));
+  });
 }
 
 test("ChatPlus samples navigation once per report and rechecks zero before acknowledgement", () => {

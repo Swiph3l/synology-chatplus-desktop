@@ -7,6 +7,9 @@ import { currentReadArrivals, readCapabilities } from "./providers/read";
 import { nativeBridge, type NativeBridgeHost } from "./native-bridge";
 
 type ReadSurface = ProviderUnreadSnapshot["readSurface"];
+// Bound the handoff to four ordinary WebKit polling intervals.
+const webkitReadWindowMs = 2_000;
+
 function sameSurface(previous: ReadSurface, current: ReadSurface) {
   return (
     previous !== undefined &&
@@ -34,7 +37,8 @@ export interface ProviderHostWindow extends NativeBridgeHost {
     arrivals: number[],
     completeThrough?: number | null,
   ) => void;
-  __chatplusCompleteArrival?: (arrival: number) => void;
+  __chatplusWebkitQueued?: (key: string) => void;
+  __chatplusCompleteArrival?: (arrival: number, key?: string) => void;
   __chatplusMarkCurrentRead?: () => boolean;
   __chatplusCurrentChannelReadStep?: ProviderUnreadAdapter["currentChannelReadStep"];
   __chatplusReadAllStep?: (
@@ -69,6 +73,14 @@ export function installUnreadAdapter(
   let interactionSequence = 0;
   let lastUnread: boolean | null = null;
   let unreadSurface: ReadSurface;
+  // WebKit can drain a notification and the subsequent visible read together.
+  // Only the most recently queued notification can resume that transition.
+  let queued: {
+    key: string;
+    expectedGeneration: number;
+    previousArrival: number;
+    expires: number;
+  } | null = null;
   let interactionSawUnread = false;
   let toastRead: {
     notification: ProviderNotification;
@@ -114,12 +126,15 @@ export function installUnreadAdapter(
       // Without a document identity, retain unknown rather than weaken ordering.
     }
   }
-  const revokeRead = () => {
-    unreadSurface = undefined;
+  const revokeRead = (preserveQueuedView = false) => {
+    if (!preserveQueuedView) {
+      queued = null;
+      unreadSurface = undefined;
+    }
     interaction = null;
     interactionContent = null;
     interactionSawUnread = false;
-    pendingRead = null;
+    if (!preserveQueuedView || !pendingRead?.surface) pendingRead = null;
     toastRead = null;
   };
   const post = (payload: object): boolean => {
@@ -318,6 +333,7 @@ export function installUnreadAdapter(
   const report = () => {
     scheduled = false;
     if (disposed) return;
+    if (queued && Date.now() > queued.expires) revokeRead();
     const sample = adapter.snapshot();
     const state = observeState(sample);
     const diagnosticKey = `${state.hasUnread === null ? "unknown" : Number(state.hasUnread)}:${state.count ?? "dot"}`;
@@ -508,7 +524,8 @@ export function installUnreadAdapter(
         (unseenArrivals.size === 0 || readArrivals.length > 0));
     // Swiph3l: Exact and provider-zero proofs can beat native query completion.
     // Completion must revalidate the whole scope of the original proof.
-    if (acknowledged && unseenArrivals.size > 0)
+    const waitingForWebkit = queued && viewRead && providerZero;
+    if (acknowledged && (unseenArrivals.size > 0 || waitingForWebkit))
       pendingRead = {
         context: context!,
         content: content!,
@@ -519,6 +536,14 @@ export function installUnreadAdapter(
         providerZero,
         surface: viewRead ? sample.readSurface : undefined,
       };
+    if (waitingForWebkit) {
+      // The pre-drain generation cannot acknowledge this notification.
+      publish(false, null, "provider-empty");
+      interaction = null;
+      interactionSawUnread = false;
+      lastUnread = false;
+      return;
+    }
     if (state.hasUnread === null) {
       // Swiph3l: Missing aggregate UI cannot become zero, but an exact current-message read must still progress independently of another unread/unknown conversation.
       if (acknowledged && readArrivals.length > 0) {
@@ -582,6 +607,25 @@ export function installUnreadAdapter(
       schedule();
     };
   }
+  if (adapter.source === "chatplus-dom" && host.__chatplusWebkitBridge) {
+    host.__chatplusWebkitQueued = (key) => {
+      if (disposed || !visible()) return;
+      // Each foreground notification advances the native generation once.
+      // Drop earlier gestures and require a fresh marked sample after enqueue.
+      const expected =
+        queued && Date.now() <= queued.expires
+          ? queued.expectedGeneration
+          : generation;
+      revokeRead();
+      queued = {
+        key,
+        expectedGeneration: expected + 1,
+        previousArrival: incomingSequence,
+        expires: Date.now() + webkitReadWindowMs,
+      };
+      schedule();
+    };
+  }
   host.__chatplusSetForeground = (value, nextGeneration, nextIncoming = 0) => {
     if (disposed || !Number.isSafeInteger(nextGeneration) || nextGeneration < 0)
       return;
@@ -590,7 +634,14 @@ export function installUnreadAdapter(
     const newArrival =
       Number.isSafeInteger(nextIncoming) && nextIncoming > incomingSequence;
     if (value !== foreground || generation !== nextGeneration || newArrival) {
-      revokeRead();
+      revokeRead(
+        queued !== null &&
+          value &&
+          visible() &&
+          nextGeneration === generation + 1 &&
+          nextGeneration <= queued.expectedGeneration &&
+          nextIncoming > queued.previousArrival,
+      );
     }
     if (newArrival) {
       incomingSequence = nextIncoming;
@@ -736,7 +787,7 @@ export function installUnreadAdapter(
       if (arrival! > incomingSequence) {
         // Swiph3l: A notification query can beat its queued native projection;
         // revoke prior input here too so an old gesture cannot read a new event.
-        revokeRead();
+        revokeRead(queued !== null && visible());
         if (adapter.source === "whatsapp-dom") {
           providerRevision += 1;
           lastAttentionKey = undefined;
@@ -776,6 +827,7 @@ export function installUnreadAdapter(
     // token was accepted, an earlier native query can still be in flight.
     // Only the native completion boundary closes a provider-wide retry.
     if (
+      !(queued && pendingRead?.surface) &&
       unseenArrivals.size === 0 &&
       (pendingRead === null ||
         (pendingRead.providerZero
@@ -787,13 +839,36 @@ export function installUnreadAdapter(
     }
     schedule();
   };
-  host.__chatplusCompleteArrival = (arrival) => {
+  host.__chatplusCompleteArrival = (arrival, key) => {
     if (disposed) return;
     if (!visible()) {
       revokeRead();
       return;
     }
     const candidate = pendingRead;
+    if (queued) {
+      if (generation < queued.expectedGeneration) return;
+      const matched =
+        key === queued.key &&
+        generation === queued.expectedGeneration &&
+        arrival === incomingSequence &&
+        arrival > queued.previousArrival &&
+        Date.now() <= queued.expires;
+      queued = null;
+      if (!matched) {
+        revokeRead();
+        // A route change can leave a marked conversation on the new page.
+        // Only a new positive sample can arm its next visible read.
+        schedule();
+        return;
+      }
+      if (candidate?.surface) {
+        // Re-run the normal latest-post, same-controls and fresh zero checks
+        // with the exact native token. Never carry a gesture across arrivals.
+        candidate.generation = generation;
+        candidate.incomingSequence = incomingSequence;
+      }
+    }
     if (
       !Number.isSafeInteger(arrival) ||
       arrival <= 0 ||
@@ -913,6 +988,7 @@ export function installUnreadAdapter(
     delete host.__chatplusNotificationConversation;
     delete host.__chatplusIsViewingNotification;
     delete host.__chatplusAcceptRead;
+    delete host.__chatplusWebkitQueued;
     delete host.__chatplusCompleteArrival;
     delete host.__chatplusMarkCurrentRead;
     delete host.__chatplusCurrentChannelReadStep;
