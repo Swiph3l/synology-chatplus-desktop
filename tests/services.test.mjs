@@ -318,7 +318,7 @@ async function contextFixture(mediaInvoke = () => undefined) {
         events.get("services-changed")({ payload: settings });
         return settings;
       }
-      return mediaInvoke(command, args);
+      return mediaInvoke(command, args, events);
     },
     nativeListen: async (event, callback) => {
       events.set(event, callback);
@@ -683,6 +683,30 @@ test("stale and current unread snapshots preserve the focused rail button", asyn
   assert.equal(f.button("first"), button);
   assert.equal(f.button("first").classList.contains("has-unread"), true);
   assert.equal(f.document.activeElement, f.button("first"));
+});
+
+test("startup applies the newest unread revision and prefers live events on ties", async () => {
+  const snapshot = (revision, hasUnread) => ({
+    revision,
+    services: {
+      first: { hasUnread },
+      second: { hasUnread: true },
+    },
+    aggregate: { hasUnread: true },
+  });
+  for (const [event, reply] of [
+    [snapshot(3, true), snapshot(4, false)],
+    [snapshot(4, false), snapshot(3, true)],
+    [snapshot(4, false), snapshot(4, true)],
+  ]) {
+    const f = await contextFixture((command, args, events) => {
+      if (command !== "get_unread_state") return;
+      events.get("service-unread")({ payload: event });
+      return reply;
+    });
+    assert.ok(!f.button("first").querySelector(".rail-unread-marker"));
+    assert.ok(f.button("second").querySelector(".rail-unread-marker"));
+  }
 });
 
 test("the native unread snapshot IPC supplies the same initial per-service sidebar state", async () => {
