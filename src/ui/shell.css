@@ -1282,9 +1282,48 @@ dd {
 }
 
 .release-notes {
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font: inherit;
+  line-height: 1.55;
+}
+.release-notes :is(h3, h4) {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.release-notes :is(ul, ol) {
+  margin: 0;
+  padding-inline-start: 1.45em;
+}
+.release-notes li + li {
+  margin-top: 6px;
+}
+.release-notes li::marker {
+  color: var(--muted);
+}
+.release-notes p {
+  margin: var(--space-2) 0;
+  white-space: pre-line;
+}
+.release-notes code {
+  padding: 1px 4px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  font:
+    0.92em ui-monospace,
+    Consolas,
+    monospace;
+}
+.release-notes strong {
+  font-weight: 650;
+}
+.release-notes > :first-child {
+  margin-top: 0;
+}
+.release-notes > :last-child {
+  margin-bottom: 0;
 }
 
 /* Swiph3l: Settings owns the scroller. Sticky actions need the whole Updates pane as their containing block, or preferences push them below the fold on narrow windows. */
@@ -1313,14 +1352,13 @@ dd {
   min-height: 0;
 }
 
-.update-page .page-header,
-.update-page .update-summary,
-.update-page #app > .actions {
-  flex-shrink: 0;
-}
-
-.update-page .page-header {
+.update-page .update-summary-heading {
+  justify-content: flex-start;
   margin-bottom: 14px;
+}
+.update-page .update-phase {
+  margin-inline-start: auto;
+  background: var(--surface);
 }
 
 .update-summary p {
@@ -1388,40 +1426,41 @@ dd {
   min-height: 0;
 }
 
-/* Swiph3l: The standalone window has no Settings scroller; give notes the remaining height so long metadata cannot push update/restart controls offscreen. */
-.update-page #release-notes {
-  display: flex;
-  flex-direction: column;
+/* Summary and notes share a scroll area so short windows and long localized
+   labels cannot collapse the notes. Actions stay outside that area. */
+.update-page .update-reading {
   flex: 1;
   min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding-inline-end: var(--space-2);
 }
 
 .update-page #notes-heading {
-  flex-shrink: 0;
-  margin: 12px 0 8px;
+  margin: 14px 0 10px;
+  font-size: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
 }
 
 .update-page .release-notes {
-  flex: 1;
-  min-height: 0;
   margin: 0;
-  overflow: auto;
-  scrollbar-gutter: stable;
 }
 
 .update-page .release-notes:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .update-page .update-actions {
   flex-shrink: 0;
   margin-top: auto;
   padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
-.update-page #app > .actions {
-  margin-top: 10px;
+.update-page #later {
+  margin-inline-start: auto;
 }
 
 @media (max-height: 520px) {
@@ -1436,9 +1475,6 @@ dd {
   }
   .update-page .update-actions {
     padding-top: 8px;
-  }
-  .update-page #app > .actions {
-    margin-top: 8px;
   }
 }
 

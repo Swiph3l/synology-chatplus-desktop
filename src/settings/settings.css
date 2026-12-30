@@ -395,23 +395,24 @@
   flex-shrink: 0;
 }
 .changelog-release {
-  padding: 10px 0;
+  padding: var(--space-4) 0 var(--space-5);
   border-bottom: 1px solid var(--border);
 }
+.changelog-release > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-3);
+  overflow-wrap: anywhere;
+}
 .changelog-release h2 {
-  font-size: 15px;
-  margin: 0 0 6px;
-}
-.changelog-release h3 {
-  font-size: 13px;
-  margin: 12px 0 6px;
-}
-.changelog-release ul {
+  font-size: 17px;
   margin: 0;
-  padding-left: 20px;
 }
-.changelog-release li {
-  margin-bottom: 6px;
+.changelog-release > header small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 .settings-page .about-details .actions {
   gap: 6px;
