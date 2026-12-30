@@ -70,8 +70,8 @@ export function mattermostActivity(
   );
 }
 
-// Attribute/text observation stays inside provider navigation. The child-list
-// observer only locates mounting/replaced navigation, including during SPA login.
+// Ancestors can hide the sidebar without changing anything inside it. Watch
+// their own visibility attributes only, never the rest of their subtrees.
 export function observeMattermostActivity(
   document: Document,
   changed: () => void,
@@ -79,25 +79,32 @@ export function observeMattermostActivity(
   const Observer = document.defaultView?.MutationObserver;
   if (!Observer) return () => {};
   const detail = new Observer(changed);
+  const visibility = ["class", "aria-busy", "aria-hidden", "hidden", "style"];
   let mounted: Element[] = [];
   function bind() {
     detail.disconnect();
     mounted = [...document.querySelectorAll(roots)];
-    for (const root of mounted)
+    const observed = new Set(mounted);
+    for (const root of mounted) {
       detail.observe(root, {
         childList: true,
         subtree: true,
         attributes: true,
-        attributeFilter: [
-          "class",
-          "id",
-          "data-testid",
-          "aria-busy",
-          "aria-hidden",
-          "hidden",
-          "style",
-        ],
+        attributeFilter: [...visibility, "id", "data-testid"],
       });
+      for (
+        let parent = root.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (observed.has(parent)) break;
+        observed.add(parent);
+        detail.observe(parent, {
+          attributes: true,
+          attributeFilter: visibility,
+        });
+      }
+    }
   }
   const mounts = new Observer((records) => {
     const replaced = records.some((record) =>

@@ -402,8 +402,10 @@ foreground conversation check remains tied to trusted input in a mapped pane.
 When the provider removes its last rendered unread marker, a separate trigger
 can run the same read-only verification in the background. If the sidebar was
 temporarily busy or hidden, it can trigger this check when it returns empty on
-the same route. A different sidebar, navigation during the interruption or a
-new arrival discards that trigger. Restoration and reconnection can recheck
+the same route. If that check is interrupted by the sidebar or a parent
+becoming hidden or busy, recovery permits one retry with the usual 30-second
+minimum interval. A different sidebar, navigation during the interruption or
+a new arrival discards that trigger. Restoration and reconnection can recheck
 outstanding activity. Rust checks the receipt against
 the current document, service, bridge and captured arrival generation before
 clearing anything. A newer or pending arrival keeps its unread state.
