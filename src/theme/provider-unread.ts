@@ -126,15 +126,19 @@ export function installUnreadAdapter(
       // Without a document identity, retain unknown rather than weaken ordering.
     }
   }
-  const revokeRead = (preserveQueuedView = false) => {
-    if (!preserveQueuedView) {
-      queued = null;
-      unreadSurface = undefined;
-    }
+  const revokeGesture = () => {
     interaction = null;
     interactionContent = null;
     interactionSawUnread = false;
-    if (!preserveQueuedView || !pendingRead?.surface) pendingRead = null;
+    if (!pendingRead?.surface) pendingRead = null;
+  };
+  const revokeRead = (preserveQueuedView = false) => {
+    revokeGesture();
+    if (!preserveQueuedView) {
+      queued = null;
+      unreadSurface = undefined;
+      pendingRead = null;
+    }
     toastRead = null;
   };
   const post = (payload: object): boolean => {
@@ -443,6 +447,12 @@ export function installUnreadAdapter(
         (pendingRead.providerZero && state.hasUnread !== false))
     )
       pendingRead = null;
+    // Typing in the same composer can race the WebKit receipt. The validated
+    // view must survive until its own arrival, even with older tokens pending.
+    // A failed latest-post check also consumes the prior gesture. Otherwise
+    // an unrelated later mutation could retry it without checking the post.
+    if ((queued && pendingRead?.surface) || (clearedSurface && !context))
+      revokeGesture();
     const genuineRead =
       visible() &&
       interaction !== null &&
@@ -640,7 +650,12 @@ export function installUnreadAdapter(
           visible() &&
           nextGeneration === generation + 1 &&
           nextGeneration <= queued.expectedGeneration &&
-          nextIncoming > queued.previousArrival,
+          // A query for an earlier member of a burst can precede both
+          // this projection and the enqueue of the final notification.
+          (nextIncoming > queued.previousArrival ||
+            (nextGeneration < queued.expectedGeneration &&
+              nextIncoming === incomingSequence &&
+              nextIncoming === queued.previousArrival)),
       );
     }
     if (newArrival) {
@@ -925,7 +940,9 @@ export function installUnreadAdapter(
       )
         readContextDiagnostics.add(reason);
     }
-    if (context === null) return;
+    // Sidebar navigation ends the old gesture. The provider can still
+    // independently confirm a visible read in the newly opened conversation.
+    if (context === null) return revokeGesture();
     interaction = context;
     interactionContent = content;
     interactionSawUnread = adapter.snapshot().hasUnread === true;
@@ -945,8 +962,21 @@ export function installUnreadAdapter(
       event.type !== "visibilitychange" &&
       event.target &&
       event.target !== document.defaultView
-    )
+    ) {
+      const owner =
+        interaction ?? (pendingRead?.surface ? null : pendingRead?.context);
+      // Keep input only when focus stays in the same pane or its composer.
+      // Mattermost starts a server check on trusted interaction. Never invoke
+      // that path for focus alone.
+      if (
+        event.type === "focus" &&
+        owner &&
+        adapter.source !== "mattermost-dom" &&
+        adapter.interactionContext(event) !== owner
+      )
+        revokeGesture();
       return;
+    }
     // Swiph3l: A child document can lose focus while its native frame stays foreground.
     // Restoring it is presentation, never continuation of an earlier read gesture.
     const prepared = event.type === "focus" && visible() ? toastRead : null;

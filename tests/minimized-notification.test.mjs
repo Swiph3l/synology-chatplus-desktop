@@ -291,6 +291,41 @@ for (const queryFirst of [true, false]) {
   });
 }
 
+test("WebKit accepts an intermediate projection already seen by a query in a burst", () => {
+  const f = chatPlusView(true);
+  f.host.__chatplusAcceptRead([1], 1);
+  f.host.__chatplusWebkitQueued("session:1");
+  f.host.__chatplusIsViewingNotification({ tag: "", arrival: 2 });
+  f.host.__chatplusWebkitQueued("session:2");
+  f.badge(f.chats, true);
+  f.badge(f.chats, false);
+  f.host.__chatplusSetForeground(true, 2, 2);
+  f.host.__chatplusCompleteArrival(2, "session:1");
+  f.flush();
+  assert.equal(f.messages.at(-1).acknowledgement, null);
+  f.host.__chatplusSetForeground(true, 3, 4);
+  f.host.__chatplusIsViewingNotification({ tag: "", arrival: 4 });
+  f.host.__chatplusCompleteArrival(4, "session:2");
+  f.flush();
+  assert.equal(f.messages.at(-1).acknowledgement, 3);
+  assert.deepEqual(f.messages.at(-1).readArrivals, [2, 4]);
+});
+
+test("a covered ChatPlus post cannot resurrect a composer gesture on an unrelated mutation", () => {
+  const f = chatPlusView();
+  f.badge(f.chats, true);
+  f.gesture(f.composer, "input");
+  const hit = f.document.elementFromPoint;
+  f.document.elementFromPoint = () => f.chats;
+  f.badge(f.chats, false);
+  f.changed(f.chats);
+  f.document.elementFromPoint = hit;
+  f.changed(f.teams);
+  assert.ok(f.messages.every((message) => message.acknowledgement === null));
+  f.gesture(f.composer, "input");
+  assert.equal(f.messages.at(-1).acknowledgement, 1);
+});
+
 test("WebKit waits for the last notification of a foreground burst", () => {
   const f = queuedRead(2);
   f.host.__chatplusSetForeground(true, 2, 2);
@@ -303,6 +338,33 @@ test("WebKit waits for the last notification of a foreground burst", () => {
   assert.equal(f.messages.at(-1).acknowledgement, 3);
   assert.deepEqual(f.messages.at(-1).readArrivals, [2, 5]);
 });
+
+for (const burst of [false, true]) {
+  test(`composer input preserves the queued ChatPlus read with older arrivals (burst: ${burst})`, () => {
+    const f = chatPlusView(true);
+    f.host.__chatplusWebkitQueued("session:1");
+    if (burst) f.host.__chatplusWebkitQueued("session:2");
+    f.badge(f.chats, true);
+    f.badge(f.chats, false);
+    if (burst) {
+      f.host.__chatplusSetForeground(true, 2, 2);
+      f.host.__chatplusCompleteArrival(2, "session:1");
+      f.flush();
+    }
+    f.gesture(f.composer, "input");
+    assert.equal(f.messages.at(-1).acknowledgement, null);
+    const generation = burst ? 3 : 2;
+    f.host.__chatplusSetForeground(true, generation, 7);
+    f.host.__chatplusIsViewingNotification({ tag: "", arrival: 7 });
+    f.host.__chatplusCompleteArrival(7, burst ? "session:2" : "session:1");
+    f.flush();
+    assert.equal(f.messages.at(-1).acknowledgement, generation);
+    assert.deepEqual(
+      f.messages.at(-1).readArrivals,
+      burst ? [1, 2, 7] : [1, 7],
+    );
+  });
+}
 
 test("WebKit can observe a new read on the route that interrupted notification delivery", () => {
   const f = chatPlusView(true);
@@ -533,11 +595,12 @@ for (const [reason, interrupt] of [
   });
 }
 
-test("moving focus within a provider preserves an in-flight read but leaving the window revokes it", () => {
+test("moving focus to the composer preserves an in-flight read but leaving the window revokes it", () => {
   const f = fixture("synology-chat");
   f.host.__chatplusSetForeground(true, 1, 1);
   f.gesture();
-  f.host.dispatchEvent({ type: "blur", target: f.composer });
+  f.host.dispatchEvent({ type: "blur", target: f.pane });
+  f.host.dispatchEvent({ type: "focus", target: f.composer });
   f.flush();
   f.host.__chatplusCompleteArrival(1);
   f.flush();
@@ -548,6 +611,67 @@ test("moving focus within a provider preserves an in-flight read but leaving the
   f.host.__chatplusCompleteArrival(1);
   f.flush();
   assert.equal(f.messages.length, count);
+});
+
+for (const provider of ["synology-chat", "synology-chatplus"]) {
+  test(`${provider}: search focus cancels a pending gesture before native completion`, () => {
+    const f = fixture(provider);
+    const search = f.document.createElement("input");
+    f.document.body.append(search);
+    f.host.__chatplusSetForeground(true, 1, 1);
+    f.gesture(f.composer, "input");
+    assert.equal(f.messages.at(-1).readScope, "provider-zero");
+    f.host.dispatchEvent({ type: "focus", target: search });
+    f.flush();
+    const before = f.messages.length;
+    f.host.__chatplusCompleteArrival(1);
+    f.flush();
+    assert.equal(f.messages.length, before);
+  });
+}
+
+test("a sidebar press revokes a Synology Chat gesture before a delayed zero", () => {
+  const f = fixture("synology-chat");
+  const row = f.document.querySelector(".channel-list-item");
+  f.host.__chatplusSetForeground(true, 1, 1);
+  f.badges(true);
+  f.gesture(f.composer, "input");
+  f.gesture(row, "pointerdown");
+  row.classList.remove("highlight");
+  f.changed(row);
+  assert.equal(f.messages.at(-1).acknowledgement, null);
+});
+
+test("ChatPlus sidebar navigation preserves the independent visible read transition", () => {
+  const f = chatPlusView();
+  f.badge(f.chats, true);
+  f.gesture(f.composer, "input");
+  f.gesture(f.chats, "pointerdown");
+  f.host.dispatchEvent({ type: "focus", target: f.chats });
+  f.badge(f.chats, false);
+  assert.equal(f.messages.at(-1).reason, "provider-view-read-proof");
+});
+
+test("Discord search focus cannot widen a current DM read to all DMs", () => {
+  const f = fixture("discord");
+  const search = f.document.createElement("input");
+  f.document.body.append(search);
+  const dm = f.document.querySelector(".dm__current");
+  dm.insertAdjacentHTML(
+    "beforeend",
+    '<span class="unreadPill__current"></span>',
+  );
+  f.host.__chatplusSetForeground(true, 1, 1);
+  f.changed(dm);
+  f.gesture(f.composer, "input");
+  f.host.dispatchEvent({
+    type: "focus",
+    target: search,
+    composedPath: () => [search],
+  });
+  dm.querySelector(".unreadPill__current").remove();
+  f.changed(dm);
+  assert.equal(f.messages.at(-1).readScope, "conversation-read");
 });
 
 // Swiph3l: Exercise the production bootstrap and real adapters together; changing only a fake adapter's source string cannot catch a provider missing its upstream visibility projection.
