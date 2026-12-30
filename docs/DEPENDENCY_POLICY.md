@@ -104,8 +104,11 @@ the original vulnerable chain is repaired. Prefer compatible parent upgrades.
 ### Linux D-Bus dependencies
 
 The Tauri notification, opener and single-instance plugins still require
-`zbus` 5 on Linux. Version 5.19.1 includes the
-[backported fix for RUSTSEC-2026-0724](https://github.com/RustSec/advisory-db/pull/3841).
+`zbus` 5 on Linux. Version 5.19.2 retains the
+[backported fix for RUSTSEC-2026-0724](https://github.com/RustSec/advisory-db/pull/3841)
+and addresses [RUSTSEC-2026-0740](https://github.com/RustSec/advisory-db/blob/main/crates/zbus/RUSTSEC-2026-0740.md).
+The locked `zvariant` 5.15.2 addresses
+[RUSTSEC-2026-0741](https://github.com/RustSec/advisory-db/blob/main/crates/zvariant/RUSTSEC-2026-0741.md).
 RustSec separately reports that the standalone
 [`zvariant`](https://rustsec.org/advisories/RUSTSEC-2026-0370.html),
 [`zbus_names`](https://rustsec.org/advisories/RUSTSEC-2026-0371.html) and
