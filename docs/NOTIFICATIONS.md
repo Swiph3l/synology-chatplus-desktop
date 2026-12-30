@@ -388,8 +388,11 @@ logged or persisted. Responses and pagination are bounded.
 Only a complete, fresh zero can acknowledge completed native arrivals. The
 foreground conversation check remains tied to trusted input in a mapped pane.
 When the provider removes its last rendered unread marker, a separate trigger
-can run the same read-only verification in the background. Restoration and
-reconnection can recheck outstanding activity. Rust checks the receipt against
+can run the same read-only verification in the background. If the sidebar was
+temporarily busy or hidden, it can trigger this check when it returns empty on
+the same route. A different sidebar, navigation during the interruption or a
+new arrival discards that trigger. Restoration and reconnection can recheck
+outstanding activity. Rust checks the receipt against
 the current document, service, bridge and captured arrival generation before
 clearing anything. A newer or pending arrival keeps its unread state.
 [Source contracts and fixtures](providers/mattermost.md)

@@ -639,6 +639,73 @@ test("Mattermost deduplicates positive DM, group, mention, channel, team and fol
   assert.equal(f.adapter.snapshot().hasUnread, null);
 });
 
+async function interruptedSidebar(t, attribute) {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  f.foreground(false, 1, 0);
+  const sidebar = f.document.getElementById("sidebar-left");
+  const row = f.document.getElementById("sidebarItem_direct");
+  row.classList.add("unread-title");
+  await settle();
+  assert.equal(f.messages.at(-1).hasUnread, true);
+  sidebar.setAttribute(attribute, "true");
+  await settle();
+  row.classList.remove("unread-title");
+  await settle();
+  assert.equal(f.calls.length, 0);
+  return { f, sidebar };
+}
+
+for (const attribute of ["aria-busy", "hidden"]) {
+  test(`Mattermost verifies a DOM-only read after the same sidebar recovers from ${attribute}`, async (t) => {
+    const { f, sidebar } = await interruptedSidebar(t, attribute);
+    sidebar.removeAttribute(attribute);
+    await settle();
+    assert.equal(f.calls.length, 1);
+    assertNoRead(f);
+    f.calls[0].resolve(true);
+    await settle();
+    const proof = f.messages.at(-1);
+    assert.equal(proof.readScope, "server-zero");
+    assert.equal(proof.readThrough, 0);
+    assert.equal(
+      proof.observationEpoch,
+      f.host.__chatplusUnreadObservationEpoch,
+    );
+    sidebar.setAttribute(attribute, "true");
+    await settle();
+    sidebar.removeAttribute(attribute);
+    await settle();
+    assert.equal(f.host.__chatplusUnreadObservationEpoch, null);
+    await f.advance(30_001);
+    assert.equal(f.calls.length, 1, "an empty sidebar is not a new transition");
+  });
+}
+
+for (const boundary of [
+  "logout",
+  "channel change",
+  "sidebar replacement",
+  "new arrival",
+]) {
+  test(`Mattermost drops an interrupted unread transition on ${boundary}`, async (t) => {
+    const { f, sidebar } = await interruptedSidebar(t, "aria-busy");
+    if (boundary === "sidebar replacement") {
+      sidebar.replaceWith(sidebar.cloneNode(true));
+    } else if (boundary === "new arrival") {
+      f.foreground(false, 2, 1);
+    } else {
+      f.route(boundary === "logout" ? "/mm/login" : "/mm/team/channels/other");
+      f.route("/mm/team/channels/town-square");
+    }
+    await settle();
+    f.document.getElementById("sidebar-left").removeAttribute("aria-busy");
+    await f.advance(30_001);
+    assert.equal(f.calls.length, 0);
+    assertNoRead(f);
+  });
+}
+
 test("Mattermost remote read transition checks metadata once in background and binds the live receipt to the native arrival", async (t) => {
   const f = fixture({ sidebar: true });
   t.after(() => f.dispose());

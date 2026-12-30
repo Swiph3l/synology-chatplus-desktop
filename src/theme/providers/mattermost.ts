@@ -70,7 +70,7 @@ export function createMattermostAdapter(
   let changed = () => {};
   let stopContext: (() => void) | null = null;
   let stopReceiptTimer: number | undefined;
-  let previousActivity: boolean | null = null;
+  let markedSidebar: { path: string; interrupted: boolean } | null = null;
   let activityRoot: Element | null = null;
   let sawUnread = false;
   let remoteCheck: AbortController | null = null;
@@ -407,7 +407,10 @@ export function createMattermostAdapter(
         epoch += 1;
         invalidate();
         channelAction.cancel();
-        if (incoming !== nextIncoming) cancelRemote();
+        if (incoming !== nextIncoming) {
+          if (markedSidebar?.interrupted) markedSidebar = null;
+          cancelRemote();
+        }
       }
       foreground = value;
       generation = nextGeneration;
@@ -420,7 +423,7 @@ export function createMattermostAdapter(
           disposed = true;
         };
       const offline = () => {
-        previousActivity = null;
+        markedSidebar = null;
         invalidate();
         cancelRemote();
         channelAction.cancel();
@@ -429,18 +432,29 @@ export function createMattermostAdapter(
       const update = () => {
         if (view?.navigator?.onLine === false) return offline();
         const root = document.getElementById("sidebar-left");
+        const path = mattermostRoute(document, base);
         const activity = mattermostActivity(document, base);
-        if (root !== activityRoot || activity === null) {
-          previousActivity = null;
+        // A busy or hidden sidebar can lose its final marker while unobservable.
+        // Retain only the trigger for a fresh server check on the same route.
+        const reset =
+          root !== activityRoot ||
+          !path ||
+          ((activity === null || markedSidebar?.interrupted) &&
+            markedSidebar?.path !== path);
+        if (reset) {
+          markedSidebar = null;
           sawUnread = false;
-          cancelRemote();
         }
-        if (activity === true) {
+        if (reset || activity !== false) cancelRemote();
+        if (activity === null) {
+          if (markedSidebar) markedSidebar.interrupted = true;
+        } else if (activity && path) {
+          markedSidebar = { path, interrupted: false };
           sawUnread = true;
-          cancelRemote();
+        } else if (markedSidebar) {
+          markedSidebar = null;
+          reconcile();
         }
-        if (previousActivity === true && activity === false) reconcile();
-        previousActivity = activity;
         activityRoot = root;
         callback();
       };
