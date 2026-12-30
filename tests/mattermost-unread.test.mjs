@@ -639,6 +639,171 @@ test("Mattermost deduplicates positive DM, group, mention, channel, team and fol
   assert.equal(f.adapter.snapshot().hasUnread, null);
 });
 
+async function interruptedSidebar(t, attribute, ancestor = false) {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  f.foreground(false, 1, 0);
+  const sidebar = f.document.getElementById("sidebar-left");
+  const row = f.document.getElementById("sidebarItem_direct");
+  row.classList.add("unread-title");
+  await settle();
+  assert.equal(f.messages.at(-1).hasUnread, true);
+  const mask = ancestor ? sidebar.parentElement : sidebar;
+  mask.setAttribute(attribute, "true");
+  await settle();
+  row.classList.remove("unread-title");
+  await settle();
+  assert.equal(f.calls.length, 0);
+  return { f, sidebar, mask };
+}
+
+test("Mattermost notices an ancestor revealing the same sidebar without a new row mutation", async (t) => {
+  const { f, mask } = await interruptedSidebar(t, "aria-busy", true);
+  mask.removeAttribute("aria-busy");
+  await settle();
+  assert.equal(f.calls.length, 1);
+  assertNoRead(f);
+  f.calls[0].resolve(true);
+  await settle();
+  assert.equal(f.messages.at(-1).readScope, "server-zero");
+  mask.setAttribute("aria-hidden", "true");
+  await settle();
+  mask.removeAttribute("aria-hidden");
+  await f.advance(30_001);
+  assert.equal(f.calls.length, 1, "a completed check cannot resume");
+  assert.equal(f.host.__chatplusUnreadObservationEpoch, null);
+});
+
+async function interruptCheck(t) {
+  const { f, sidebar } = await interruptedSidebar(t, "aria-busy");
+  sidebar.removeAttribute("aria-busy");
+  await settle();
+  assert.equal(f.calls.length, 1);
+  sidebar.hidden = true;
+  await settle();
+  assert.equal(f.calls[0].signal.aborted, true);
+  sidebar.hidden = false;
+  await settle();
+  f.calls[0].resolve(true);
+  await f.advance(29_999);
+  assert.equal(f.calls.length, 1, "the original cooldown is preserved");
+  assertNoRead(f);
+  return { f, sidebar };
+}
+
+test("Mattermost rechecks a read interrupted while verifying the empty sidebar", async (t) => {
+  const { f } = await interruptCheck(t);
+  await f.advance(1);
+  assert.equal(f.calls.length, 2);
+  assertNoRead(f);
+  f.calls[1].resolve(true);
+  await settle();
+  assert.equal(f.messages.at(-1).readScope, "server-zero");
+  assert.equal(f.messages.at(-1).readThrough, 0);
+});
+
+test("Mattermost keeps the cooldown when a sidebar check is interrupted before it starts", async (t) => {
+  const f = fixture({ sidebar: true });
+  t.after(() => f.dispose());
+  f.foreground(false, 1, 4);
+  f.host.dispatchEvent(new Event("online"));
+  f.calls[0].resolve(null);
+  await settle();
+  const row = f.document.getElementById("sidebarItem_direct");
+  row.classList.add("unread-title");
+  await settle();
+  row.classList.remove("unread-title");
+  await settle();
+  const sidebar = f.document.getElementById("sidebar-left");
+  sidebar.hidden = true;
+  await settle();
+  sidebar.hidden = false;
+  await f.advance(29_999);
+  assert.equal(f.calls.length, 1);
+  await f.advance(1);
+  assert.equal(f.calls.length, 2);
+  f.calls[1].resolve(true);
+  await settle();
+  assert.equal(f.messages.at(-1).readThrough, 4);
+});
+
+test("Mattermost allows just one retry for an interrupted sidebar check", async (t) => {
+  const { f, sidebar } = await interruptCheck(t);
+  await f.advance(1);
+  assert.equal(f.calls.length, 2);
+  sidebar.hidden = true;
+  await settle();
+  sidebar.hidden = false;
+  f.calls[1].resolve(true);
+  await f.advance(30_001);
+  assert.equal(f.calls[1].signal.aborted, true);
+  assert.equal(f.calls.length, 2);
+  assertNoRead(f);
+});
+
+for (const stage of ["waiting", "in flight"]) {
+  test(`Mattermost cancels the retry while ${stage} even if the same channel returns`, async (t) => {
+    const { f } = await interruptCheck(t);
+    if (stage === "in flight") await f.advance(1);
+    f.route("/mm/team/channels/other");
+    f.route("/mm/team/channels/town-square");
+    f.calls[1]?.resolve(true);
+    await f.advance(30_001);
+    assert.equal(f.calls.length, stage === "waiting" ? 1 : 2);
+    assertNoRead(f);
+  });
+}
+
+for (const attribute of ["aria-busy", "hidden"]) {
+  test(`Mattermost verifies a DOM-only read after the same sidebar recovers from ${attribute}`, async (t) => {
+    const { f, sidebar } = await interruptedSidebar(t, attribute);
+    sidebar.removeAttribute(attribute);
+    await settle();
+    assert.equal(f.calls.length, 1);
+    assertNoRead(f);
+    f.calls[0].resolve(true);
+    await settle();
+    const proof = f.messages.at(-1);
+    assert.equal(proof.readScope, "server-zero");
+    assert.equal(proof.readThrough, 0);
+    assert.equal(
+      proof.observationEpoch,
+      f.host.__chatplusUnreadObservationEpoch,
+    );
+    sidebar.setAttribute(attribute, "true");
+    await settle();
+    sidebar.removeAttribute(attribute);
+    await settle();
+    assert.equal(f.host.__chatplusUnreadObservationEpoch, null);
+    await f.advance(30_001);
+    assert.equal(f.calls.length, 1, "an empty sidebar is not a new transition");
+  });
+}
+
+for (const boundary of [
+  "logout",
+  "channel change",
+  "sidebar replacement",
+  "new arrival",
+]) {
+  test(`Mattermost drops an interrupted unread transition on ${boundary}`, async (t) => {
+    const { f, sidebar } = await interruptedSidebar(t, "aria-busy");
+    if (boundary === "sidebar replacement") {
+      sidebar.replaceWith(sidebar.cloneNode(true));
+    } else if (boundary === "new arrival") {
+      f.foreground(false, 2, 1);
+    } else {
+      f.route(boundary === "logout" ? "/mm/login" : "/mm/team/channels/other");
+      f.route("/mm/team/channels/town-square");
+    }
+    await settle();
+    f.document.getElementById("sidebar-left").removeAttribute("aria-busy");
+    await f.advance(30_001);
+    assert.equal(f.calls.length, 0);
+    assertNoRead(f);
+  });
+}
+
 test("Mattermost remote read transition checks metadata once in background and binds the live receipt to the native arrival", async (t) => {
   const f = fixture({ sidebar: true });
   t.after(() => f.dispose());

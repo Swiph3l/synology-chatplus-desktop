@@ -42,6 +42,26 @@ src-tauri/Cargo.toml`. Security workflows cover npm, Rust advisories,
 licenses/sources, secrets and static analysis. Follow
 [DEPENDENCY_POLICY.md](DEPENDENCY_POLICY.md) when reviewing findings.
 
+## Check ChatPlus reads on WebKitGTK
+
+Run `node --test tests/webkit-bridge.test.mjs tests/minimized-notification.test.mjs`
+for the outbox and read transitions. For native validation use disposable
+profiles, a focused window and a local fixture with the Chats and Teams controls
+and a visible last post. Under Xvfb use a window manager. Check
+`navigator.onLine` first. WebKitGTK can report offline in a loopback-only
+network namespace, in which case an empty sidebar cannot establish a read.
+
+1. Keep Teams unread while clearing Chats. Clear Teams and check the service
+   dot, window title and tray icon. With two profiles, the title and tray
+   should stay marked until both profiles are clear.
+2. Queue a browser notification, show a badge and clear it before the next
+   500 ms poll. Repeat with two notifications and with a delay over one second.
+   The last visible read should clear without another click.
+3. Change the route with `history.replaceState` during notification observation.
+   Verify that the next read and a subsequent new badge still reach the shell.
+4. Send another notification after the visible read and before the next poll.
+   The new notification must remain unread.
+
 ## Reproduce the Linux AppImage startup check
 
 Use an x86_64 Linux machine with a graphical runtime, an ordinary desktop user

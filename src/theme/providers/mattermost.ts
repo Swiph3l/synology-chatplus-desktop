@@ -16,6 +16,13 @@ interface Options {
   requestTimeoutMs?: number;
 }
 
+interface RemoteCheck {
+  path: string;
+  resumable: boolean;
+  timer?: number;
+  controller?: AbortController;
+}
+
 // Swiph3l: Older Mattermost releases put message text in Notification.tag. Use
 // documented same-origin read counters instead of guessing a post from that text.
 // No token, cookie, private store, message body or contact list is read/exported.
@@ -70,11 +77,14 @@ export function createMattermostAdapter(
   let changed = () => {};
   let stopContext: (() => void) | null = null;
   let stopReceiptTimer: number | undefined;
-  let previousActivity: boolean | null = null;
+  let markedSidebar: {
+    path: string;
+    interrupted: boolean;
+    retry?: boolean;
+  } | null = null;
   let activityRoot: Element | null = null;
   let sawUnread = false;
-  let remoteCheck: AbortController | null = null;
-  let remoteTimer: number | undefined;
+  let remoteCheck: RemoteCheck | null = null;
   let remoteNext = 0;
   let receipt: {
     token: string;
@@ -107,19 +117,17 @@ export function createMattermostAdapter(
   }
   const cancelRemote = () => {
     receipt = null;
-    remoteCheck?.abort();
+    remoteCheck?.controller?.abort();
+    if (remoteCheck?.timer !== undefined) view?.clearTimeout(remoteCheck.timer);
     remoteCheck = null;
-    if (remoteTimer !== undefined) view?.clearTimeout(remoteTimer);
-    remoteTimer = undefined;
   };
-  const reconcile = () => {
+  const reconcile = (resumable = false) => {
     if (
       !supportsReceipt ||
       !view ||
       !fetcher ||
       !base ||
       remoteCheck ||
-      remoteTimer !== undefined ||
       disposed
     )
       return;
@@ -127,6 +135,8 @@ export function createMattermostAdapter(
     const root = document.getElementById("sidebar-left");
     if (!root || !path || mattermostActivity(document, base) !== false) return;
     const through = incoming;
+    const attempt: RemoteCheck = { path, resumable };
+    remoteCheck = attempt;
     const eligible = () =>
       !disposed &&
       through === incoming &&
@@ -134,10 +144,14 @@ export function createMattermostAdapter(
       path === mattermostRoute(document, base) &&
       mattermostActivity(document, base) === false;
     const check = () => {
-      remoteTimer = undefined;
-      if (pending || currentZero() || !eligible()) return;
+      if (remoteCheck !== attempt) return;
+      attempt.timer = undefined;
+      if (pending || currentZero() || !eligible()) {
+        remoteCheck = null;
+        return;
+      }
       const controller = new AbortController();
-      remoteCheck = controller;
+      attempt.controller = controller;
       remoteNext = Date.now() + 30_000;
       const deadline = view.setTimeout(
         () => controller.abort(),
@@ -152,10 +166,11 @@ export function createMattermostAdapter(
           if (
             result !== true ||
             controller.signal.aborted ||
-            remoteCheck !== controller ||
+            remoteCheck !== attempt ||
             !eligible()
           )
             return;
+          attempt.resumable = false;
           const token = globalThis.crypto.randomUUID();
           receipt = { token, root, path, through, until: Date.now() + 5_000 };
           nativeBridge(view as ProviderHostWindow)?.postMessage(
@@ -174,11 +189,11 @@ export function createMattermostAdapter(
         .catch(() => {})
         .finally(() => {
           view.clearTimeout(deadline);
-          if (remoteCheck === controller) remoteCheck = null;
+          if (remoteCheck === attempt) remoteCheck = null;
         });
     };
     if (Date.now() >= remoteNext) check();
-    else remoteTimer = view.setTimeout(check, remoteNext - Date.now());
+    else attempt.timer = view.setTimeout(check, remoteNext - Date.now());
   };
   const diagnostic = (verified: boolean) => {
     try {
@@ -276,7 +291,7 @@ export function createMattermostAdapter(
       !fetcher ||
       !view ||
       !active() ||
-      remoteCheck ||
+      remoteCheck?.controller ||
       (incoming <= readThrough && !sawUnread)
     )
       return;
@@ -407,7 +422,10 @@ export function createMattermostAdapter(
         epoch += 1;
         invalidate();
         channelAction.cancel();
-        if (incoming !== nextIncoming) cancelRemote();
+        if (incoming !== nextIncoming) {
+          if (markedSidebar?.interrupted) markedSidebar = null;
+          cancelRemote();
+        }
       }
       foreground = value;
       generation = nextGeneration;
@@ -420,7 +438,7 @@ export function createMattermostAdapter(
           disposed = true;
         };
       const offline = () => {
-        previousActivity = null;
+        markedSidebar = null;
         invalidate();
         cancelRemote();
         channelAction.cancel();
@@ -429,18 +447,46 @@ export function createMattermostAdapter(
       const update = () => {
         if (view?.navigator?.onLine === false) return offline();
         const root = document.getElementById("sidebar-left");
+        const path = mattermostRoute(document, base);
         const activity = mattermostActivity(document, base);
-        if (root !== activityRoot || activity === null) {
-          previousActivity = null;
+        // A second interruption can cancel the check started on recovery.
+        // Allow one new attempt for this transition under the same cooldown.
+        if (
+          activity === null &&
+          root === activityRoot &&
+          remoteCheck?.resumable &&
+          remoteCheck.path === path &&
+          !remoteCheck.controller?.signal.aborted
+        )
+          markedSidebar = { path, interrupted: true, retry: true };
+        // A busy or hidden sidebar can lose its final marker while unobservable.
+        // Retain only the trigger for a fresh server check on the same route.
+        const reset =
+          root !== activityRoot ||
+          !path ||
+          ((activity === null || markedSidebar?.interrupted) &&
+            markedSidebar?.path !== path);
+        if (reset) {
+          markedSidebar = null;
           sawUnread = false;
-          cancelRemote();
         }
-        if (activity === true) {
+        if (
+          reset ||
+          activity !== false ||
+          (remoteCheck && remoteCheck.path !== path) ||
+          (receipt && receipt.path !== path)
+        )
+          cancelRemote();
+        if (activity === null) {
+          if (markedSidebar) markedSidebar.interrupted = true;
+        } else if (activity && path) {
+          markedSidebar = { path, interrupted: false };
           sawUnread = true;
-          cancelRemote();
+        } else if (markedSidebar) {
+          const resumable = !markedSidebar.retry;
+          markedSidebar = null;
+          reconcile(resumable);
         }
-        if (previousActivity === true && activity === false) reconcile();
-        previousActivity = activity;
         activityRoot = root;
         callback();
       };

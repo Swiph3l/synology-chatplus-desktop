@@ -1,9 +1,43 @@
 import { createViewContext, eventInside, visibleElement } from "./dom";
-import type { ProviderUnreadAdapter } from "./types";
+import type { ProviderUnreadAdapter, ProviderUnreadSnapshot } from "./types";
 
 const tabSelector = '[id^="sidebar-tab-item-"]';
 const indicatorSelector = '[data-testid="tab-item-indicator"]';
 const viewSelector = "body.eos-scope .message-viewer-scrollbar";
+const chatIcon = ".icn_functionbar_chat, .icn_functionbar_chat_fill";
+const teamIcon = ".icn_functionbar_teams, .icn_functionbar_teams_fill";
+const functionIcon = `.v-icon:is(${chatIcon}, ${teamIcon})`;
+const functionBadge = "div.absolute.bg-signal-error.border-radius-full";
+const inactive = '[hidden], [inert], [aria-busy="true"], [aria-hidden="true"]';
+
+function loading(document: Document, wrapper: Element | null) {
+  const mask = wrapper?.querySelector(":scope > .v-spin-wrapper-masking");
+  return !!mask && visibleElement(document, mask);
+}
+
+function latestPostVisible(document: Document, scroll: HTMLElement) {
+  const posts = scroll.querySelectorAll<HTMLElement>(
+    ':scope > .v-scrollbar-inner div[id^="post-"]',
+  );
+  const post = posts[posts.length - 1];
+  if (
+    !post ||
+    !/^post-\d+$/.test(post.id) ||
+    post.closest(inactive) ||
+    !visibleElement(document, post)
+  )
+    return false;
+  const pane = scroll.getBoundingClientRect();
+  const row = post.getBoundingClientRect();
+  const top = Math.max(row.top, pane.top);
+  const bottom = Math.min(row.bottom, pane.bottom);
+  if (bottom <= top || row.bottom > pane.bottom + 2) return false;
+  const hit = document.elementFromPoint(
+    row.left + row.width / 2,
+    (top + bottom) / 2,
+  );
+  return hit !== null && post.contains(hit);
+}
 
 function projectHostPresentation(document: Document) {
   const window = document.defaultView;
@@ -136,27 +170,75 @@ export function createChatplusAdapter(
 ): ProviderUnreadAdapter {
   const presentation = projectHostPresentation(document);
   const contexts = createViewContext(document, viewSelector, "chatplus-view");
-  const snapshot = () => {
-    const firstTab = document.querySelector(`body.eos-scope ${tabSelector}`);
-    const header = firstTab?.parentElement;
-    const tabs = header?.querySelectorAll(tabSelector);
-    if (!header?.isConnected || !tabs?.length)
-      return { hasUnread: null, count: null };
-    // Swiph3l: ChatPlus tabs aggregate provider unread; their dot/text is not an audited message count, and checking only the selected tab would miss other conversations.
-    return {
-      hasUnread: [...tabs].some(
-        (tab) => tab.querySelector(indicatorSelector) !== null,
-      ),
-      count: null,
-    };
+  let sawFunctionBar = false;
+  const snapshot = (): ProviderUnreadSnapshot => {
+    // ChatPlus 1.0.0-00783 keeps Chats and Teams mounted independently of
+    // the selected sidebar. Both dots and capped counters mean activity.
+    const app = document.querySelector("body.eos-scope #chat-main-app");
+    const icons = app ? [...app.querySelectorAll(functionIcon)] : [];
+    if (icons.length) sawFunctionBar = true;
+    const buttons = icons
+      .map((icon) => icon.closest("button"))
+      .filter((button) => button !== null);
+    const marked = buttons.some((button) =>
+      [...button.children].some((child) => child.matches(functionBadge)),
+    );
+    const positive =
+      marked ||
+      !!document.querySelector(
+        `body.eos-scope ${tabSelector} ${indicatorSelector}`,
+      );
+    const partial = { hasUnread: positive || null, count: null };
+    if (
+      document.defaultView?.navigator?.onLine === false ||
+      (app && loading(document, app.querySelector(":scope > .v-spin-wrapper")))
+    )
+      return partial;
+    if (sawFunctionBar) {
+      if (
+        icons.length !== 2 ||
+        buttons.length !== 2 ||
+        !icons.every((icon) =>
+          icon.matches("button > div.flex.flex-row > .v-icon"),
+        ) ||
+        buttons[0] === buttons[1] ||
+        !icons.some((icon) => icon.matches(chatIcon)) ||
+        !icons.some((icon) => icon.matches(teamIcon)) ||
+        buttons.some(
+          (button) =>
+            button.closest(inactive) || !visibleElement(document, button),
+        )
+      )
+        return partial;
+      return {
+        hasUnread: positive,
+        count: null,
+        readSurface: { controls: buttons, marked },
+      };
+    }
+    // Earlier layouts expose just the tabs. Never fall back to a partial
+    // sidebar while a previously observed function bar is being rebuilt.
+    if (positive) return partial;
+    const tabs = [
+      ...document.querySelectorAll(`body.eos-scope ${tabSelector}`),
+    ];
+    return tabs.length > 0 &&
+      new Set(tabs.map((tab) => tab.id)).size === tabs.length &&
+      tabs.every(
+        (tab) => !tab.closest(inactive) && visibleElement(document, tab),
+      )
+      ? { hasUnread: false, count: null }
+      : partial;
   };
-  const view = () => {
-    if (snapshot().hasUnread === null) return null;
+  const view = (sample = snapshot()) => {
+    if (sample.hasUnread === null) return null;
     const candidates = [
       ...document.querySelectorAll<HTMLElement>(viewSelector),
     ].filter(
       (element) =>
         !element.closest('[data-testid="thread-viewer-comments-section"]') &&
+        !element.closest(inactive) &&
+        !loading(document, element.closest(".v-spin-wrapper")) &&
         visibleElement(document, element) &&
         element.clientHeight > 0,
     );
@@ -164,7 +246,24 @@ export function createChatplusAdapter(
     return candidates.length === 1 ? candidates[0] : null;
   };
   const viewport = (current: HTMLElement) => {
-    // Swiph3l: The audited viewer may wrap the real native scroller. A wrapper with scrollTop=0 and matching heights cannot prove that its nested conversation is at latest.
+    // The provider scrolls its direct view. Code and attachment previews
+    // inside a post can have their own unrelated scrollbars.
+    const mapped = current.querySelectorAll<HTMLElement>(
+      ":scope > .v-scrollbar-view",
+    );
+    if (mapped.length) {
+      const scroll = mapped[0];
+      return mapped.length === 1 &&
+        scroll.querySelectorAll(":scope > .v-scrollbar-inner").length === 1 &&
+        scroll.clientHeight > 0 &&
+        ["auto", "scroll"].includes(
+          document.defaultView?.getComputedStyle(scroll).overflowY ?? "",
+        ) &&
+        visibleElement(document, scroll)
+        ? scroll
+        : null;
+    }
+    // On other layouts require a unique native scroll container.
     const candidates = [
       current,
       ...current.querySelectorAll<HTMLElement>("*"),
@@ -201,17 +300,21 @@ export function createChatplusAdapter(
     onHostForegroundChanged: presentation.setForeground,
     observe(changed) {
       const stop = contexts.observe(changed);
+      document.defaultView?.addEventListener("online", changed);
+      document.defaultView?.addEventListener("offline", changed);
       return () => {
+        document.defaultView?.removeEventListener("online", changed);
+        document.defaultView?.removeEventListener("offline", changed);
         stop();
         presentation.dispose();
       };
     },
-    contentContext() {
-      const current = view();
+    contentContext(sample) {
+      const current = view(sample);
       return current && viewport(current) ? contexts.key(current) : null;
     },
-    readContext() {
-      const current = view();
+    readContext(mode, sample) {
+      const current = view(sample);
       if (!current) return null;
       const scroll = viewport(current);
       if (!scroll) return null;
@@ -220,7 +323,13 @@ export function createChatplusAdapter(
         ![clientHeight, scrollHeight, scrollTop].every(Number.isFinite) ||
         scrollHeight < clientHeight ||
         scrollTop < 0 ||
-        Math.abs(scrollHeight - clientHeight - scrollTop) > 1
+        Math.abs(scrollHeight - clientHeight - scrollTop) > 2 ||
+        (mode === "automatic" && !latestPostVisible(document, scroll)) ||
+        [
+          ...document.querySelectorAll(
+            '#chat-main-app [data-testid="message-view-hover-button"]',
+          ),
+        ].some((button) => visibleElement(document, button))
       )
         return null;
       return contexts.key(current);
@@ -236,7 +345,7 @@ export function createChatplusAdapter(
         ? contexts.key(current)
         : null;
     },
-    // Swiph3l: Audited ChatPlus DOM exposes aggregate tab unread but no verified notification-tag/conversation mapping; selection cannot suppress an unrelated conversation's toast.
+    // ChatPlus exposes aggregate badges but no verified notification-tag mapping.
     isViewingNotification: () => false,
   };
 }

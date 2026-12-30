@@ -37,3 +37,51 @@ test("release notes render as safe text and use the repository source without ne
   assert.match(container.textContent, /0\.5\.0-beta\.3/);
   assert.ok(container.querySelectorAll("article").length > 1);
 });
+
+test("the shipped history keeps custom section titles, formatting, prose and references", () => {
+  const container = document.getElementById("notes");
+  context.changelog.renderChangelog(container);
+  const release = (version) =>
+    [...container.querySelectorAll("article")].find(
+      (article) =>
+        article.querySelector("h2").textContent === "Chat+ " + version,
+    );
+  const latest = release("1.3.0");
+  assert.equal(latest.querySelector("h3").textContent, "Links and attachments");
+  assert.equal(latest.querySelector("strong").textContent, "Copy link");
+  assert.equal(latest.querySelector("code").textContent, "open.spotify.com/…");
+  assert.doesNotMatch(latest.textContent, /\*\*|`/);
+  assert.equal(release("1.2.1").querySelector("h3").textContent, "Bug Fixes");
+  assert.match(release("1.0.4").textContent, /Chat\+ has a new icon/);
+  const alpha = release("1.1.0-alpha.3");
+  assert.match(alpha.textContent, /Spotify remains experimental/);
+  assert.equal(
+    alpha.querySelector('span[title*="PROVIDER_COMPATIBILITY"]').textContent,
+    "provider compatibility matrix",
+  );
+  assert.equal(container.querySelector("a, img, script"), null);
+});
+
+test("prose before and after a list remains in release order across CRLF versions", () => {
+  const container = document.getElementById("notes");
+  context.changelog.renderChangelog(
+    container,
+    "## 2.0.0-beta.1 — today\r\nIntro.\r\n\r\n### Improved\r\n- One\r\n  continued.\r\n\r\nAfter.\r\n\r\n## 1.0.0\r\nOlder.",
+  );
+  assert.equal(container.querySelectorAll("article").length, 2);
+  assert.deepEqual(
+    [...container.querySelectorAll("article :is(h2, small, h3, li, p)")].map(
+      (node) => node.textContent,
+    ),
+    [
+      "Chat+ 2.0.0-beta.1",
+      "today",
+      "Intro.",
+      "Improvements",
+      "One continued.",
+      "After.",
+      "Chat+ 1.0.0",
+      "Older.",
+    ],
+  );
+});

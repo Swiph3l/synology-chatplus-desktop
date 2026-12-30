@@ -122,12 +122,20 @@ DOM badge changes never manufacture message notifications.
 
 ### Synology ChatPlus
 
-ChatPlus alone receives the project theme; see [Theming](THEMING.md). Its adapter
-uses sidebar tab indicators and requires a uniquely mapped visible conversation
-scroller at the latest messages, or its mapped main composer, for read context.
-Selected tabs and document-title badges are insufficient. Browser notification
-tags have no reliable exact conversation mapping, so foreground notifications are
-delivered conservatively.
+ChatPlus alone receives the project theme. See [Theming](THEMING.md). The
+adapter checks the permanent Chats and Teams buttons together, including when
+the sidebar is closed. Their dots and capped counters signal activity. Custom
+tabs can cover only a subset of conversations. A tab indicator still counts
+as positive evidence. Once the function bar has appeared, missing, duplicated,
+hidden or loading controls cannot establish a zero. Older layouts retain
+the tab-based check with trusted conversation input.
+
+The public markup of ChatPlus 1.0.0-00783 has a direct `.v-scrollbar-view`
+inside `.message-viewer-scrollbar`. Scrollable code blocks inside posts do
+not own the conversation viewport. The adapter follows the provider's two-pixel
+bottom tolerance and rejects a visible jump-to-latest control. Browser
+notification tags have no verified conversation mapping, so foreground
+notifications are delivered conservatively.
 
 ### Synology Chat
 

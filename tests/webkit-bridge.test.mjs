@@ -73,6 +73,8 @@ test("WebKit notification shim submits bounded events without native command acc
   };
   runInNewContext(shim.outputFiles[0].text, context);
   const Notification = context.notificationUi.installWebkitNotifications(host);
+  const queued = [];
+  host.__chatplusWebkitQueued = (key) => queued.push(key);
   const message = new Notification("Sender", {
     body: "Hello",
     tag: "t".repeat(513),
@@ -81,6 +83,7 @@ test("WebKit notification shim submits bounded events without native command acc
   const sent = JSON.parse(bridge.drain().messages[0]);
   assert.equal(sent.chatplusNotification, 1);
   assert.equal(sent.session, "11".repeat(16));
+  assert.deepEqual(queued, [`${sent.session}:${sent.id}`]);
   assert.equal(sent.tag, "");
   assert.equal(sent.silent, true);
   let shown = 0;
@@ -120,4 +123,7 @@ test("WebKit notification shim submits bounded events without native command acc
   tasks.splice(0).forEach((fn) => fn());
   assert.equal(bridge.drain().messages.length, 0);
   assert.equal(host.__TAURI_INTERNALS__, undefined);
+  for (let i = 0; i < api.QUEUE_LIMIT; i++) bridge.postMessage("occupied");
+  new Notification("Outbox full");
+  assert.equal(queued.length, 1, "failed submissions cannot start a read");
 });

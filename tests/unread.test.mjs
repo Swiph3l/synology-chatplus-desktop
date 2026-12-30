@@ -923,8 +923,8 @@ test("provider zero can recover saturated arrival history only through new trust
   f.flush();
   assert.equal(f.messages.at(-1).readScope, "provider-zero");
   assert.equal(f.messages.at(-1).readArrivals.length, 256);
-  f.window.__chatplusAcceptRead(f.messages.at(-1).readArrivals);
-  f.window.__chatplusAcceptRead([257]);
+  f.window.__chatplusAcceptRead(f.messages.at(-1).readArrivals, 257);
+  f.window.__chatplusAcceptRead([257], 257);
   f.foreground(true, 259, 258);
   f.window.__chatplusIsViewingNotification({
     tag: "conversation-a",
@@ -1081,12 +1081,65 @@ test("native completion retries a still-current trusted zero after a pending arr
   assert.equal(f.messages.length, beforeComplete + 1);
   assert.equal(f.messages.at(-1).acknowledgement, 1);
   assert.deepEqual(f.messages.at(-1).readArrivals, [2]);
-  f.window.__chatplusAcceptRead([2]);
+  f.window.__chatplusAcceptRead([2], 2);
   f.flush();
   const accepted = f.messages.length;
   f.window.__chatplusCompleteArrival(2);
   f.flush();
   assert.equal(f.messages.length, accepted, "accepted reads cannot be retried");
+});
+
+test("a replacement document retries provider zero for older queries it never retained", () => {
+  const f = fixture({ marker: false, providerZero: true });
+  // Only the latest arrival is projected into the replacement document.
+  f.foreground(true, 7, 3);
+  f.gesture();
+  f.flush();
+  assert.deepEqual(f.messages.at(-1).readArrivals, [3]);
+  for (const [accepted, completed] of [
+    [3, 2],
+    [2, 1],
+  ]) {
+    f.window.__chatplusAcceptRead([accepted], null);
+    f.flush();
+    const before = f.messages.length;
+    f.window.__chatplusCompleteArrival(completed);
+    f.flush();
+    assert.equal(f.messages.length, before + 1);
+    assert.equal(f.messages.at(-1).acknowledgement, 7);
+    assert.equal(f.messages.at(-1).readScope, "provider-zero");
+    assert.deepEqual(f.messages.at(-1).readArrivals, []);
+  }
+  f.window.__chatplusAcceptRead([1, 3], 3);
+  f.flush();
+  const done = f.messages.length;
+  f.window.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.equal(f.messages.length, done);
+});
+
+test("partial native acceptance cannot revive an invalidated provider zero", () => {
+  for (const change of [
+    (f) => f.badges(true),
+    (f) => f.aggregateUnavailable(),
+    (f) => f.foreground(true, 8, 3),
+    (f) => f.renderMessage(),
+  ]) {
+    const f = fixture({ marker: false, providerZero: true });
+    f.foreground(true, 7, 2);
+    f.gesture();
+    f.flush();
+    f.window.__chatplusAcceptRead([2], null);
+    change(f);
+    f.flush();
+    f.aggregateUnavailable(false);
+    f.badges(false);
+    f.flush();
+    const before = f.messages.length;
+    f.window.__chatplusCompleteArrival(1);
+    f.flush();
+    assert.equal(f.messages.length, before);
+  }
 });
 
 test("native completion cannot invent a gesture or revive a read after context, visibility or arrival changes", () => {
@@ -1129,7 +1182,7 @@ test("a saturated retained history preserves the read candidate until the droppe
   f.flush();
   assert.equal(f.messages.length, beforeComplete + 1);
   assert.equal(f.messages.at(-1).readScope, "provider-zero");
-  f.window.__chatplusAcceptRead([257]);
+  f.window.__chatplusAcceptRead([257], 257);
   f.flush();
   const accepted = f.messages.length;
   f.window.__chatplusCompleteArrival(257);

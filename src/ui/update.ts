@@ -10,6 +10,7 @@ import {
 import { currentLanguage, localizeError, t } from "../i18n";
 import { initializeLanguage } from "../i18n/runtime";
 import { bindShellTheme } from "../theme/theme";
+import { parseReleaseNotes, renderReleaseNotes } from "./release-notes";
 
 async function confirmInstallation(version: string): Promise<boolean> {
   if (document.querySelector("dialog[open]")) return false;
@@ -81,9 +82,13 @@ export async function mountUpdatePanel(
     getDraftIncludeBetaUpdates?: () => boolean;
   } = {},
 ): Promise<() => void> {
+  const standalone = !!container.closest(".update-page");
   container.innerHTML = `
     <div class="update-summary">
-    <div class="update-summary-heading"><h2 id="update-heading"></h2><span id="update-phase" class="update-phase"></span></div>
+    <div class="update-summary-heading${standalone ? " page-header" : ""}">
+      ${standalone ? '<img class="brand" src="/chatplus.png" width="32" height="32" alt=""><h1 id="update-heading"></h1>' : '<h2 id="update-heading"></h2>'}
+      <span id="update-phase" class="update-phase"></span>
+    </div>
     <dl class="update-metadata">
       <div><dt id="update-version-label"></dt><dd id="update-version"></dd></div>
       <div><dt id="update-release-type-label"></dt><dd id="update-release-type"></dd></div>
@@ -97,12 +102,28 @@ export async function mountUpdatePanel(
     <div id="download-progress" hidden><progress id="progress" max="100"></progress><p id="download-size"></p></div>
     </div>
     <div class="update-actions"><button id="check-updates" type="button" class="secondary"></button><button id="release-page" type="button" class="secondary" hidden></button><button id="download-update" type="button" hidden></button><button id="cancel-update" type="button" class="secondary" hidden></button><button id="install-update" type="button" hidden></button></div>
-    <section id="release-notes" hidden><h3 id="notes-heading"></h3><pre id="notes" class="release-notes" tabindex="0" aria-labelledby="notes-heading"></pre></section>`;
+    <section id="release-notes" hidden>${standalone ? '<h2 id="notes-heading"></h2>' : '<h3 id="notes-heading"></h3>'}<div id="notes" class="release-notes" role="region" tabindex="0" aria-labelledby="notes-heading"></div></section>`;
   // Swiph3l: Settings places actions above flowing notes; the standalone window keeps them below, so DOM order must follow the visible keyboard order too.
-  if (container.closest(".update-page"))
-    container.append(container.querySelector(".update-actions")!);
   const el = (id: string) => container.querySelector<HTMLElement>(`#${id}`)!;
+  if (standalone) {
+    const actions = container.querySelector(".update-actions")!;
+    const reading = document.createElement("div");
+    reading.className = "update-reading";
+    reading.append(
+      container.querySelector(".update-summary")!,
+      el("release-notes"),
+    );
+    container.prepend(reading);
+    const later = document.createElement("button");
+    later.type = "button";
+    later.className = "secondary";
+    later.id = "later";
+    later.addEventListener("click", () => void updates.dismiss());
+    actions.append(later);
+  }
   let lastState: UpdateSnapshot | undefined;
+  let renderedNotes = "";
+  let notesLanguage = currentLanguage();
   let disposed = false;
   let subscriptionFailed = false;
   let localError: string | null = null;
@@ -115,6 +136,7 @@ export async function mountUpdatePanel(
   const render = (state = lastState) => {
     if (disposed) return;
     if (state) lastState = state;
+    if (standalone) el("later").textContent = t("updates.later");
     el("update-heading").textContent = t("updates.heading");
     el("update-version-label").textContent = t("updates.currentVersion");
     el("update-release-type-label").textContent = t("updates.releaseType");
@@ -171,11 +193,22 @@ export async function mountUpdatePanel(
     el("update-settings-warning").hidden =
       state?.phase !== "ready" || !unsavedSettings();
     el("update-settings-warning").textContent = t("updates.unsavedSettings");
-    // Swiph3l: Release notes come from remote metadata. Text rendering keeps them
-    // readable without granting HTML or script access to the desktop shell.
-    el("notes").textContent = state?.notes || "";
+    // Keep focus, scroll and selection intact during download progress.
+    const notes = state?.notes ?? "";
+    if (renderedNotes !== notes || notesLanguage !== currentLanguage()) {
+      const body = el("notes");
+      renderReleaseNotes(
+        body,
+        parseReleaseNotes(notes),
+        standalone ? "h3" : "h4",
+      );
+      if (renderedNotes !== notes)
+        (body.closest(".update-reading") ?? body).scrollTop = 0;
+      el("release-notes").hidden = !body.firstChild;
+      renderedNotes = notes;
+      notesLanguage = currentLanguage();
+    }
     el("notes-heading").textContent = t("updates.notes");
-    el("release-notes").hidden = !state?.notes;
     el("download-update").hidden = state?.phase !== "available";
     el("install-update").hidden = state?.phase !== "ready";
     el("cancel-update").hidden = state?.phase !== "downloading";
@@ -375,21 +408,6 @@ export async function renderUpdate() {
   await bindShellTheme();
   document.body.classList.add("update-page");
   const app = document.querySelector<HTMLElement>("#app")!;
-  app.innerHTML =
-    '<header class="page-header"><img class="brand" src="/chatplus.png" width="32" height="32" alt=""><h1 id="update-title"></h1></header><div id="update-details"></div><div class="actions"><button id="later" type="button" class="secondary"></button></div>';
-  const refreshLanguage = () => {
-    document.getElementById("update-title")!.textContent = t("updates.heading");
-    document.getElementById("later")!.textContent = t("updates.later");
-  };
-  refreshLanguage();
-  window.addEventListener("language-changed", refreshLanguage);
-  document.getElementById("later")!.addEventListener("click", () => {
-    void updates.dismiss();
-  });
+  app.innerHTML = '<div id="update-details"></div>';
   await mountUpdatePanel(document.getElementById("update-details")!);
-  window.addEventListener(
-    "pagehide",
-    () => window.removeEventListener("language-changed", refreshLanguage),
-    { once: true },
-  );
 }

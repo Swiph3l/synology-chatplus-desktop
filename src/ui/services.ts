@@ -808,9 +808,7 @@ export async function renderServices() {
     }
     render();
   });
-  let unreadObserved = false;
   await listen<typeof unread>("service-unread", ({ payload }) => {
-    unreadObserved = true;
     const previous = unread;
     const nextUnread = acceptUnreadSnapshot(unread, payload);
     if (nextUnread === unread) return;
@@ -888,13 +886,15 @@ export async function renderServices() {
     footer.refresh();
     render();
   }
+  // The initial query can capture a read after an earlier unread event.
+  // On equal revisions keep the live projection, which can reflect newer settings.
   if (
-    !unreadObserved &&
     initialUnread.status === "fulfilled" &&
-    initialUnread.value
+    initialUnread.value &&
+    initialUnread.value.revision > unread.revision
   ) {
     const previous = unread;
-    unread = acceptUnreadSnapshot(unread, initialUnread.value);
+    unread = initialUnread.value;
     refreshUnread(previous);
   }
   if (serviceConnections.status === "fulfilled" && serviceConnections.value) {

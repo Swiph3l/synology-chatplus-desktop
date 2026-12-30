@@ -1,107 +1,76 @@
 # Chat+ Desktop
 
-<img src="src-tauri/icons/64x64.png" alt="Chat+ Desktop app icon" width="64" />
+**An open-source, multi-account desktop client for Synology ChatPlus and Synology Chat.**
+Keep your work and personal chats in one window on Windows, macOS or Linux.
+Sign in to two Synology NAS servers at once. Experimental integrations let you
+add Discord, WhatsApp, Messenger, Mattermost or Slack alongside them.
 
-Chat+ Desktop is an unofficial messaging client for Synology ChatPlus and Synology
-Chat on Windows, macOS and Linux. Its Rust and Tauri desktop app keeps separate
-accounts signed in, delivers native notifications and offers Light, Dark and Retro
-themes. Discord, WhatsApp, Messenger, Mattermost and Slack integrations are
-experimental. Chat+ Desktop is licensed under GPL-3.0-only and is independent of
-Synology, Meta and Discord.
-[Project website](https://chatplus.bir.gg/).
+**[Download Chat+ Desktop](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest)** · [Installation](#installation) · [Supported services](#supported-services) · [Changelog](CHANGELOG.md) · [Website](https://chatplus.bir.gg/)
 
 [![Latest stable release](https://img.shields.io/github/v/release/Swiph3l/synology-chatplus-desktop)](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/Swiph3l/synology-chatplus-desktop/releases)
-[![GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 [![CI](https://github.com/Swiph3l/synology-chatplus-desktop/actions/workflows/ci.yml/badge.svg)](https://github.com/Swiph3l/synology-chatplus-desktop/actions/workflows/ci.yml)
 [![Security checks](https://github.com/Swiph3l/synology-chatplus-desktop/actions/workflows/security.yml/badge.svg)](https://github.com/Swiph3l/synology-chatplus-desktop/security)
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB)](https://v2.tauri.app/)
+[![GPLv3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
-**[Download the latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).**
+![Chat+ Desktop on Windows with Quick Switch open, an unread dot on Studio NAS and a separate Weekend club conversation](docs/screenshots/desktop-131-quick-switch.png)
+
+_Quick Switch in Chat+ Desktop 1.3.1 for Windows. The conversation and accounts are fictional._
 
 ## Why Chat+ Desktop?
 
-- Keep Synology ChatPlus or Synology Chat close at hand with a convenient desktop app.
-- Switch between multiple communication services and separate account profiles.
-- See unread indicators and native notifications while working in other applications.
-- Keep the app in the system tray and choose your theme, language and update preferences.
+Looking for an **alternative to Ferdium, Rambox or Franz** that works with
+your Synology NAS? Chat+ is an unofficial multi-messenger with dedicated
+unread indicators for Synology ChatPlus and Synology Chat. It uses Rust,
+Tauri and your operating system's web engine to give each account its own
+session.
 
-## A look at Chat+ 1.0.4
-
-![Two services in a Chat+ window on Windows, with an example conversation about the desktop icons](docs/screenshots/desktop-104-workspace.png)
-
-The Windows development build above uses a local conversation fixture with fictional
-messages. The service rail, window and menus come from the running application.
-
-### Light, Dark and Retro
-
-| Light                                                                                                                                                                           | Dark                                                                                                                                                               | Retro (Windows 95/98)                                                                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [![Light conversation list with pale blue unread rows and short blue underlines](docs/screenshots/desktop-104-unread-light.png)](docs/screenshots/desktop-104-unread-light.png) | [![Dark conversation list with slate unread rows and pale underlines](docs/screenshots/desktop-104-unread-dark.png)](docs/screenshots/desktop-104-unread-dark.png) | [![Retro conversation list with brass unread underlines and a navy selection](docs/screenshots/desktop-104-unread-retro.png)](docs/screenshots/desktop-104-unread-retro.png) |
-
-Choose a theme in **Settings → General → Appearance**. In these Windows views of
-Synology ChatPlus, a short underline marks unread conversations and channels.
-
-| Choose your first service on Windows                                                                                            | Inspect resource usage on Linux                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [![English first-run service picker](docs/screenshots/desktop-104-onboarding.png)](docs/screenshots/desktop-104-onboarding.png) | [![Native Settings with an expanded resource sample on Ubuntu](docs/screenshots/desktop-104-linux-resources.png)](docs/screenshots/desktop-104-linux-resources.png) |
-
-Settings can display an on-demand resource sample and prepare a local problem
-report. Read the preview before saving the Markdown file. Opening GitHub Issues
-leaves the choice of what to share with you.
-[More screenshots and capture details](docs/screenshots/README.md).
+- **Switch accounts without signing out.** Group services into workspaces. Press
+  **Ctrl+K** on Windows or Linux, or **Cmd+K** on macOS, to find an account or
+  jump to the next unread service.
+- **See which account needs attention.** In Synology ChatPlus, the dot covers
+  both **Chats** and **Teams**. In the example above, Studio NAS has unread
+  activity while Weekend club is open.
+- **Choose what appears on screen.** Show the full notification, just the sender
+  or chat, or a generic alert. Mute one service while keeping the others active.
 
 ## Supported services
 
-The table describes Chat+ Desktop 1.3.0. See the [provider compatibility matrix](docs/PROVIDER_COMPATIBILITY.md) for runtime-specific test results and [Using services in Chat+ Desktop 1.3](docs/PROVIDER_INTEGRATION_UPGRADE.md) for setup.
+| Service           | Support              | What to expect                                                                                             |
+| ----------------- | -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Synology ChatPlus | Supported            | Separate NAS profiles, native notifications, unread indicators and dedicated Light, Dark and Retro themes. |
+| Synology Chat     | Supported            | Multiple accounts, native notifications and unread indicators.                                             |
+| Discord           | Experimental         | Direct message indicators and optional server activity.                                                    |
+| WhatsApp Web      | Experimental         | The notification count from the linked chat list when available.                                           |
+| Messenger         | Experimental         | An unread dot for eligible Facebook Messages threads or incoming notifications.                            |
+| Mattermost        | Experimental         | Channel, thread and team activity. Mark the current channel as read.                                       |
+| Slack             | Experimental         | Sidebar activity, notifications and a browser fallback.                                                    |
+| Custom web apps   | Experimental         | Add an HTTPS site in its own profile. The site handles read status.                                        |
+| Spotify           | Experimental         | Web Player and an optional Mini Player.                                                                    |
+| TikTok            | Experimental, opt-in | Messages or the full site. Videos pause by default when you switch away.                                   |
 
-| Service           | Status                                                                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Synology ChatPlus | Supported / primary; dedicated theme, unread and notification integration                                                                  |
-| Synology Chat     | Supported, with dedicated unread and notification integration                                                                              |
-| Discord           | Dedicated unread/notification integration; Experimental service UI                                                                         |
-| WhatsApp          | Experimental. Shows the official notification-attention count when the linked chat list can verify it.                                     |
-| Messenger         | Experimental. Shows a binary indicator for eligible unread thread markers and notification arrivals.                                       |
-| Mattermost        | Experimental. Recognizes channel, thread and team activity and supports marking the selected unread channel as read.                       |
-| Spotify           | Experimental. Opens the official Web Player inside Chat+. The optional Mini Player follows the embedded player or a bound desktop session. |
-| TikTok            | Experimental, opt-in. Opens Messages or the full site. Videos pause by default when you switch away.                                       |
-| Slack             | Experimental web client with sidebar activity, client notifications and a browser fallback                                                 |
+Each provider controls sign-in, calls and media playback. WhatsApp and Messenger
+use their official web sign-ins. Open the service to mark messages as read.
+See the [setup guide](docs/PROVIDER_INTEGRATION_UPGRADE.md),
+[provider details](docs/PROVIDERS.md) and [compatibility tests](docs/PROVIDER_COMPATIBILITY.md).
 
-Discord has a dedicated notification adapter and remains experimental. Provider login/SSO, calls
-and other features depend on each web app and its policies.
-[Provider details](docs/PROVIDERS.md) explain capability boundaries; no Slack/Discord
-desktop-client parity is claimed.
+| Add a service                                                                                                                                                                               | Read what's new                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [![Light theme service picker with Synology ChatPlus, Synology Chat and experimental services](docs/screenshots/desktop-131-add-service.png)](docs/screenshots/desktop-131-add-service.png) | [![Dark theme changelog showing Synology ChatPlus unread fixes in version 1.3.1](docs/screenshots/desktop-131-changelog.png)](docs/screenshots/desktop-131-changelog.png) |
 
-WhatsApp Web integration is experimental. It uses the official Web login and an
-isolated profile for each account. Unread totals and mark-read actions remain
-unavailable. Chat+ is independent of WhatsApp
-and Meta; [WhatsApp integration](docs/PROVIDERS.md#whatsapp) describes the current
-capabilities and limitations.
-
-An optional **Retro (Windows 95/98)** theme adds classic desktop controls to the
-shell and Synology ChatPlus. Its original chime can be previewed in Appearance
-settings and accompanies Windows link confirmations when sounds are enabled.
-
-Messenger uses the official Facebook messages page and its Facebook login flow.
-Read actions and DOM unread totals are unavailable.
-See [Messenger integration](docs/PROVIDERS.md#messenger); this is an independent
-client with no Meta affiliation.
+[More screenshots and capture details](docs/screenshots/README.md)
 
 ## Features
 
-- Multiple chat services in one app, with persistent per-service sessions.
-- Native notifications with Full, Sender/chat or Generic previews and sound.
-- Per-service unread dots and shared tray/title unread presentation, plus Windows
-  taskbar indicators.
-- Service-specific desktop notification mute and tray restore/hide controls.
-- Automatic update checks (optional), signed updates and an **Include beta updates** preference.
-- On Windows, PDF and ordinary attachment downloads through the provider's WebView2 session,
-  with an explicit Save As dialog, visible destination and safe duplicate filenames.
-- External web links show their destination in a confirmation before opening the
-  default browser.
-- Light, Dark, Retro and System themes; English, Polish, Spanish, German, French,
-  Japanese, Traditional Chinese, Brazilian Portuguese and Italian interface.
-- Native menus, zoom/fullscreen, saved window geometry and optional start at login.
+- Native notifications, Notification Center, unread dots in the sidebar, title
+  and system tray, and a Windows taskbar indicator.
+- Optional startup at login, saved window size and position, zoom and full screen.
+- Light, Dark, Retro (Windows 95/98) and System themes in **Settings → Appearance**.
+- English, Polish, Spanish, German, French, Japanese, Traditional Chinese,
+  Brazilian Portuguese and Italian menus and settings.
+- A confirmation showing the destination of external links. On Windows, save
+  attachments and PDFs through the signed-in WebView2 session.
+- Optional update checks, signed updates and a choice of stable or beta releases.
+- On-demand resource usage and a local problem report you can review before sharing.
 
 ## Download
 
@@ -135,17 +104,18 @@ Windows builds may display a SmartScreen prompt. See [update details](docs/UPDAT
 
 ## Installation
 
-1. Download the package for your system from the table above.
+1. Download the package for your system from the [latest stable release](https://github.com/Swiph3l/synology-chatplus-desktop/releases/latest).
    See [platform installation](docs/PLATFORMS.md) for runtime requirements.
-2. On Windows, run the setup; it can install the required Microsoft WebView2 runtime.
+2. On Windows, run the installer. It can install the required Microsoft WebView2 runtime.
    On macOS, open the DMG and drag the app into Applications.
    On Linux, install the DEB or make the AppImage executable and launch it.
-3. Enter your Synology ChatPlus/Synology Chat server URL, for example
+3. Choose a service. For Synology ChatPlus or Synology Chat, enter your server URL, for example
    `https://nas.example.com`, and sign in through the provider's own interface.
    A bare NAS address uses Synology's Chat launcher. Existing `/chat/`, `/chatplus/`
-   or custom reverse-proxy paths are preserved; a dedicated chat hostname can use `/`.
-4. Use **Settings > Services** to add other services or separate accounts. Enable global
-   Desktop notifications and the desired service preference, then Save.
+   or custom reverse-proxy paths are preserved. A dedicated chat hostname can use `/`.
+4. Open **Settings → Services → Add service** to add a second account. Give it a
+   distinct name and choose **Save**. To receive alerts, enable desktop
+   notifications in **Settings → Notifications** and for the individual service.
 
 Provider notification preferences and operating-system permissions also apply. Settings Save
 keeps the window open with inline confirmation; Close is separate. Sessions are

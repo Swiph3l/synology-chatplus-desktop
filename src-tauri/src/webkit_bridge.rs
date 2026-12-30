@@ -224,7 +224,7 @@ async fn run(
     bridge: u64,
 ) {
     let mut history = EventHistory::<BrowserEventIdentity>::default();
-    while live(app, service, bridge) {
+    'poll: while live(app, service, bridge) {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         if !live(app, service, bridge) {
             break;
@@ -271,6 +271,9 @@ async fn run(
         {
             continue;
         }
+        // A provider can navigate in place while a callback is pending.
+        // Discard the rest of that batch, but keep polling the live WebView:
+        // history.replaceState does not start a replacement page load.
         for packet in &batch.messages {
             if !live(app, service, bridge) {
                 return;
@@ -325,15 +328,15 @@ async fn run(
                         let Ok(verification) =
                             evaluate_live(app, service, bridge, &view, DOCUMENT).await
                         else {
-                            return;
+                            continue 'poll;
                         };
                         let Ok(current) = view.url() else {
-                            return;
+                            continue 'poll;
                         };
                         if !live(app, service, bridge)
                             || !current_document(&batch, &verification, &current)
                         {
-                            return;
+                            continue 'poll;
                         }
                     }
                 } else {
@@ -378,12 +381,13 @@ async fn run(
                     ),
                 )
                 .await;
-                // A conservative completion never invents a read when evaluation
-                // fails, the document changes, or the source session is replaced.
+                // A replacement WebView can inherit this service's unread state.
+                // Release only this query's pending token even on cancellation.
+                // The arrival stays unread until a fresh proof is accepted.
+                crate::unread::complete_incoming_for(app, &service.id, generation.read, first);
                 if !live(app, service, bridge) {
                     return;
                 }
-                crate::unread::complete_incoming_for(app, &service.id, generation.read, first);
                 let verification = if viewing.is_ok() {
                     evaluate_live(app, service, bridge, &view, DOCUMENT).await
                 } else {
@@ -409,8 +413,8 @@ async fn run(
                     && crate::unread::acknowledged_after(app, &service.id, generation.read)
                 {
                     crate::unread::accept_read_for(app, &service.id, &[generation.read]);
-                    if verification.is_err() || !document_current {
-                        return;
+                    if !document_current {
+                        continue 'poll;
                     }
                     continue;
                 }
@@ -422,10 +426,24 @@ async fn run(
                     generation.visibility,
                     viewed,
                 );
-                let _ = view.eval(format!(
-                    "window.__chatplusCompleteArrival?.({})",
-                    generation.read
-                ));
+                let completion = if first
+                    && document_current
+                    && service.provider == crate::providers::ProviderId::SynologyChatplus
+                {
+                    let key = serde_json::json!(format!("{}:{}", incoming.session, incoming.id));
+                    let document = serde_json::json!(batch.document_id);
+                    let url = serde_json::json!(batch.url);
+                    // This callback can itself be queued behind a navigation.
+                    // Only the verified top-level document gets the receipt.
+                    format!(
+                        "if (window.__chatplusWebkitBridge?.documentId === {document}) \
+                         window.__chatplusCompleteArrival?.({}, location.href === {url} ? {key} : undefined)",
+                        generation.read
+                    )
+                } else {
+                    format!("window.__chatplusCompleteArrival?.({})", generation.read)
+                };
+                let _ = view.eval(completion);
                 if owns_unread
                     && native_viewed
                     && !crate::unread::arrival_requires_read(app, &service.id, generation.read)
@@ -463,8 +481,8 @@ async fn run(
                         let _ = view.eval(script);
                     }
                 }
-                if verification.is_err() || !document_current {
-                    return;
+                if !document_current {
+                    continue 'poll;
                 }
             }
         }
@@ -494,6 +512,25 @@ mod tests {
         changed["messages"] = serde_json::json!(vec!["{}"; BATCH_LIMIT + 1]);
         assert!(parse_batch(&changed.to_string()).is_none());
     }
+    #[test]
+    fn in_page_navigation_rejects_the_old_batch_but_accepts_the_next_drain() {
+        let id = "0123456789abcdef0123456789abcdef";
+        let packet = |url: &str| {
+            parse_batch(
+                &serde_json::json!({
+                    "documentId": id, "url": url, "messages": ["{}"]
+                })
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let old = packet("https://nas.test/chat/#one");
+        let url = url::Url::parse("https://nas.test/chat/#two").unwrap();
+        let current = serde_json::json!({"documentId": id, "url": url.as_str()}).to_string();
+        assert!(!current_document(&old, &current, &url));
+        assert!(current_document(&packet(url.as_str()), &current, &url));
+    }
+
     #[test]
     fn notification_identity_is_exact_and_untrusted_text_is_bounded() {
         let mut value = serde_json::json!({"chatplusNotification":1,"session":"0123456789abcdef0123456789abcdef","id":1,"title":"x".repeat(200),"body":"b".repeat(700),"tag":"t".repeat(513),"silent":false});

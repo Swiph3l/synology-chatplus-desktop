@@ -1438,6 +1438,19 @@ test("the report shortcut opens a local draft once on startup or when Settings i
   );
 });
 
+test("the bundled changelog renders only on first selection and survives section changes", async () => {
+  const f = await fixture();
+  const history = f.document.getElementById("changelog-content");
+  assert.equal(history.firstChild, null);
+  f.listeners.get("settings-section-requested")({ payload: "changelog" });
+  const first = history.querySelector("article");
+  assert.ok(first?.querySelector("h2"));
+  assert.ok(history.querySelector("strong"));
+  f.document.getElementById("tab-appearance").click();
+  f.document.getElementById("tab-changelog").click();
+  assert.equal(history.querySelector("article"), first);
+});
+
 test("desktop Settings sections support keyboard navigation outside the scrolling content", async () => {
   const f = await fixture();
   const tabs = [...f.document.querySelectorAll('[role="tab"]')];

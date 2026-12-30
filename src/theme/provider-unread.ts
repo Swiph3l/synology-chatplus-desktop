@@ -6,6 +6,21 @@ import type {
 import { currentReadArrivals, readCapabilities } from "./providers/read";
 import { nativeBridge, type NativeBridgeHost } from "./native-bridge";
 
+type ReadSurface = ProviderUnreadSnapshot["readSurface"];
+// Bound the handoff to four ordinary WebKit polling intervals.
+const webkitReadWindowMs = 2_000;
+
+function sameSurface(previous: ReadSurface, current: ReadSurface) {
+  return (
+    previous !== undefined &&
+    previous.controls.length > 0 &&
+    previous.controls.length === current?.controls.length &&
+    previous.controls.every(
+      (control, index) => control === current.controls[index],
+    )
+  );
+}
+
 export interface ProviderHostWindow extends NativeBridgeHost {
   readonly __chatplusUnreadObservationEpoch?: string;
   __chatplusExtendedActivity?: (enabled: boolean) => void;
@@ -18,8 +33,12 @@ export interface ProviderHostWindow extends NativeBridgeHost {
   __chatplusIsViewingNotification?: (
     notification: ProviderNotification,
   ) => boolean;
-  __chatplusAcceptRead?: (arrivals: number[], completeThrough?: number) => void;
-  __chatplusCompleteArrival?: (arrival: number) => void;
+  __chatplusAcceptRead?: (
+    arrivals: number[],
+    completeThrough?: number | null,
+  ) => void;
+  __chatplusWebkitQueued?: (key: string) => void;
+  __chatplusCompleteArrival?: (arrival: number, key?: string) => void;
   __chatplusMarkCurrentRead?: () => boolean;
   __chatplusCurrentChannelReadStep?: ProviderUnreadAdapter["currentChannelReadStep"];
   __chatplusReadAllStep?: (
@@ -53,6 +72,15 @@ export function installUnreadAdapter(
   let interactionContent: string | null = null;
   let interactionSequence = 0;
   let lastUnread: boolean | null = null;
+  let unreadSurface: ReadSurface;
+  // WebKit can drain a notification and the subsequent visible read together.
+  // Only the most recently queued notification can resume that transition.
+  let queued: {
+    key: string;
+    expectedGeneration: number;
+    previousArrival: number;
+    expires: number;
+  } | null = null;
   let interactionSawUnread = false;
   let toastRead: {
     notification: ProviderNotification;
@@ -74,6 +102,9 @@ export function installUnreadAdapter(
     incomingSequence: number;
     sequence: number;
     sawUnread: boolean;
+    providerZero: boolean;
+    surface?: ReadSurface;
+    retry?: boolean;
   } | null = null;
   const unseenArrivals = new Map<number, ProviderNotification | null>();
   const acceptedArrivals = new Set<number>();
@@ -95,11 +126,19 @@ export function installUnreadAdapter(
       // Without a document identity, retain unknown rather than weaken ordering.
     }
   }
-  const revokeRead = () => {
+  const revokeGesture = () => {
     interaction = null;
     interactionContent = null;
     interactionSawUnread = false;
-    pendingRead = null;
+    if (!pendingRead?.surface) pendingRead = null;
+  };
+  const revokeRead = (preserveQueuedView = false) => {
+    revokeGesture();
+    if (!preserveQueuedView) {
+      queued = null;
+      unreadSurface = undefined;
+      pendingRead = null;
+    }
     toastRead = null;
   };
   const post = (payload: object): boolean => {
@@ -150,7 +189,7 @@ export function installUnreadAdapter(
       state.currentConversation ??
       (adapter.source === "chatplus-dom" && !foreground
         ? null
-        : adapter.readContext()),
+        : adapter.readContext(undefined, state)),
     // Republish the unknown state when a login screen replaces a loading SPA.
     // Native verifies the actual top-level login URL before dropping old observations.
     signInScreen: state.signInScreen,
@@ -158,8 +197,8 @@ export function installUnreadAdapter(
     unreadScope: state.unreadScope,
     unattributedUnread: state.unattributedUnread,
   });
-  const observeState = () => {
-    observedState = normalize(adapter.snapshot());
+  const observeState = (snapshot = adapter.snapshot()) => {
+    observedState = normalize(snapshot);
     const next = JSON.stringify(observedState);
     if (next !== evidenceKey) {
       providerRevision += 1;
@@ -298,7 +337,9 @@ export function installUnreadAdapter(
   const report = () => {
     scheduled = false;
     if (disposed) return;
-    const state = observeState();
+    if (queued && Date.now() > queued.expires) revokeRead();
+    const sample = adapter.snapshot();
+    const state = observeState(sample);
     const diagnosticKey = `${state.hasUnread === null ? "unknown" : Number(state.hasUnread)}:${state.count ?? "dot"}`;
     if (lastDiagnosticKey !== diagnosticKey) {
       diagnostic("detected", "provider-observation");
@@ -314,6 +355,18 @@ export function installUnreadAdapter(
       return;
     }
     if (!visible()) revokeRead();
+    // Both samples must be from the same foreground and arrival generation.
+    // A restore into an already empty navigation has no positive baseline.
+    const continuous = sameSurface(unreadSurface, sample.readSurface);
+    const clearedSurface = state.hasUnread === false && continuous;
+    // A tab may clear one render after the aggregate. It can preserve a
+    // proven positive on the same controls, but cannot start one.
+    unreadSurface =
+      visible() &&
+      state.hasUnread === true &&
+      (sample.readSurface?.marked || continuous)
+        ? sample.readSurface
+        : undefined;
     if (state.hasUnread === true) {
       // Swiph3l: Input before a new message cannot acknowledge it; a gesture is retained only when it already observed the unread being read.
       if (lastUnread !== true && !interactionSawUnread) interaction = null;
@@ -329,17 +382,21 @@ export function installUnreadAdapter(
           conversation.id === state.currentConversation &&
           conversation.hasUnread === false,
       ) === true;
-    // Swiph3l: Discord's mapped read row and latest visible pane are a read
-    // candidate without another message click. Other providers still require
-    // their trusted input, and pending proofs recheck every mutation.
+    // Recheck the visible pane and any outstanding proof on every mutation.
     const checkRead =
       visible() &&
-      (viewedConversation ||
+      (clearedSurface ||
+        viewedConversation ||
         interaction !== null ||
         pendingRead !== null ||
         toastRead !== null);
-    const content = checkRead ? adapter.contentContext() : null;
-    const context = checkRead ? adapter.readContext() : null;
+    const content = checkRead ? adapter.contentContext(sample) : null;
+    const context = checkRead
+      ? adapter.readContext(
+          clearedSurface || pendingRead?.surface ? "automatic" : undefined,
+          sample,
+        )
+      : null;
     if (toastRead !== null) {
       if (
         !visible() ||
@@ -383,9 +440,19 @@ export function installUnreadAdapter(
     // observed navigation, replacement or scroll away from latest. Keep new input.
     if (
       pendingRead !== null &&
-      (pendingRead.context !== context || pendingRead.content !== content)
+      (pendingRead.context !== context ||
+        pendingRead.content !== content ||
+        (pendingRead.surface &&
+          !sameSurface(pendingRead.surface, sample.readSurface)) ||
+        (pendingRead.providerZero && state.hasUnread !== false))
     )
       pendingRead = null;
+    // Typing in the same composer can race the WebKit receipt. The validated
+    // view must survive until its own arrival, even with older tokens pending.
+    // A failed latest-post check also consumes the prior gesture. Otherwise
+    // an unrelated later mutation could retry it without checking the post.
+    if ((queued && pendingRead?.surface) || (clearedSurface && !context))
+      revokeGesture();
     const genuineRead =
       visible() &&
       interaction !== null &&
@@ -416,11 +483,16 @@ export function installUnreadAdapter(
       return;
     }
     const readArrivals: number[] = [];
-    // Swiph3l: Synology does not expose reliable notification tags. A proven provider
-    // zero plus fresh conversation input can retire completed arrivals without
-    // inventing a tag mapping; native generation checks still protect pending arrivals.
+    // An observed provider read still requires the latest unobscured pane.
+    // It can only authorize a complete zero, never an exact message read.
+    const viewRead =
+      (clearedSurface || pendingRead?.retry === true) &&
+      context !== null &&
+      content !== null &&
+      context === state.currentConversation;
+    if (pendingRead) pendingRead.retry = false;
     const providerZero =
-      genuineRead &&
+      (genuineRead || viewRead) &&
       state.hasUnread === false &&
       adapter.providerUnreadZero?.() === true;
     const conversationRead =
@@ -445,7 +517,7 @@ export function installUnreadAdapter(
       lastUnread = state.hasUnread;
       return;
     }
-    if (genuineRead) {
+    if (genuineRead || providerZero) {
       // Swiph3l: Changed content may be an old avatar or another message. Retry retained native tags against actual visible rows; unrelated DOM changes cannot read unseen arrivals.
       for (const [arrival, notification] of unseenArrivals)
         if (
@@ -456,21 +528,32 @@ export function installUnreadAdapter(
     }
     // Swiph3l: Read proofs are fresh for this gesture. Native revalidation may reject a stale foreground snapshot, so only its acknowledgement can retire retained event tags.
     const acknowledged =
-      genuineRead &&
-      (providerZero ||
-        (!arrivalOverflow &&
-          (unseenArrivals.size === 0 || readArrivals.length > 0)));
+      providerZero ||
+      (genuineRead &&
+        !arrivalOverflow &&
+        (unseenArrivals.size === 0 || readArrivals.length > 0));
     // Swiph3l: Exact and provider-zero proofs can beat native query completion.
-    // Retain only this fresh gesture; completion must revalidate its whole scope.
-    if (acknowledged && unseenArrivals.size > 0)
+    // Completion must revalidate the whole scope of the original proof.
+    const waitingForWebkit = queued && viewRead && providerZero;
+    if (acknowledged && (unseenArrivals.size > 0 || waitingForWebkit))
       pendingRead = {
-        context: interaction!,
-        content: interactionContent!,
+        context: context!,
+        content: content!,
         generation,
         incomingSequence,
         sequence: interactionSequence,
         sawUnread: interactionSawUnread,
+        providerZero,
+        surface: viewRead ? sample.readSurface : undefined,
       };
+    if (waitingForWebkit) {
+      // The pre-drain generation cannot acknowledge this notification.
+      publish(false, null, "provider-empty");
+      interaction = null;
+      interactionSawUnread = false;
+      lastUnread = false;
+      return;
+    }
     if (state.hasUnread === null) {
       // Swiph3l: Missing aggregate UI cannot become zero, but an exact current-message read must still progress independently of another unread/unknown conversation.
       if (acknowledged && readArrivals.length > 0) {
@@ -506,7 +589,11 @@ export function installUnreadAdapter(
     publish(
       false,
       null,
-      acknowledged ? "user-read-acknowledgement" : "provider-empty",
+      providerZero && viewRead
+        ? "provider-view-read-proof"
+        : acknowledged
+          ? "user-read-acknowledgement"
+          : "provider-empty",
       acknowledged ? generation : null,
       readArrivals,
       false,
@@ -530,6 +617,25 @@ export function installUnreadAdapter(
       schedule();
     };
   }
+  if (adapter.source === "chatplus-dom" && host.__chatplusWebkitBridge) {
+    host.__chatplusWebkitQueued = (key) => {
+      if (disposed || !visible()) return;
+      // Each foreground notification advances the native generation once.
+      // Drop earlier gestures and require a fresh marked sample after enqueue.
+      const expected =
+        queued && Date.now() <= queued.expires
+          ? queued.expectedGeneration
+          : generation;
+      revokeRead();
+      queued = {
+        key,
+        expectedGeneration: expected + 1,
+        previousArrival: incomingSequence,
+        expires: Date.now() + webkitReadWindowMs,
+      };
+      schedule();
+    };
+  }
   host.__chatplusSetForeground = (value, nextGeneration, nextIncoming = 0) => {
     if (disposed || !Number.isSafeInteger(nextGeneration) || nextGeneration < 0)
       return;
@@ -538,7 +644,19 @@ export function installUnreadAdapter(
     const newArrival =
       Number.isSafeInteger(nextIncoming) && nextIncoming > incomingSequence;
     if (value !== foreground || generation !== nextGeneration || newArrival) {
-      revokeRead();
+      revokeRead(
+        queued !== null &&
+          value &&
+          visible() &&
+          nextGeneration === generation + 1 &&
+          nextGeneration <= queued.expectedGeneration &&
+          // A query for an earlier member of a burst can precede both
+          // this projection and the enqueue of the final notification.
+          (nextIncoming > queued.previousArrival ||
+            (nextGeneration < queued.expectedGeneration &&
+              nextIncoming === incomingSequence &&
+              nextIncoming === queued.previousArrival)),
+      );
     }
     if (newArrival) {
       incomingSequence = nextIncoming;
@@ -684,7 +802,7 @@ export function installUnreadAdapter(
       if (arrival! > incomingSequence) {
         // Swiph3l: A notification query can beat its queued native projection;
         // revoke prior input here too so an old gesture cannot read a new event.
-        revokeRead();
+        revokeRead(queued !== null && visible());
         if (adapter.source === "whatsapp-dom") {
           providerRevision += 1;
           lastAttentionKey = undefined;
@@ -713,31 +831,59 @@ export function installUnreadAdapter(
       if (acceptedArrivals.size > 256)
         acceptedArrivals.delete(acceptedArrivals.values().next().value!);
     }
-    adapter.onReadAccepted?.(
-      accepted,
-      Number.isSafeInteger(completeThrough) && completeThrough! > 0
+    const through =
+      typeof completeThrough === "number" &&
+      Number.isSafeInteger(completeThrough) &&
+      completeThrough > 0
         ? completeThrough
-        : undefined,
-    );
-    // Swiph3l: Saturation may have omitted the newest pending token locally;
-    // emptying retained tags is not confirmation that native finished that arrival.
+        : undefined;
+    adapter.onReadAccepted?.(accepted, through);
+    // A replacement document only receives the latest arrival. Even if that
+    // token was accepted, an earlier native query can still be in flight.
+    // Only the native completion boundary closes a provider-wide retry.
     if (
+      !(queued && pendingRead?.surface) &&
       unseenArrivals.size === 0 &&
       (pendingRead === null ||
-        acceptedArrivals.has(pendingRead.incomingSequence))
+        (pendingRead.providerZero
+          ? through !== undefined && through >= pendingRead.incomingSequence
+          : acceptedArrivals.has(pendingRead.incomingSequence)))
     ) {
       arrivalOverflow = false;
       pendingRead = null;
     }
     schedule();
   };
-  host.__chatplusCompleteArrival = (arrival) => {
+  host.__chatplusCompleteArrival = (arrival, key) => {
     if (disposed) return;
     if (!visible()) {
       revokeRead();
       return;
     }
     const candidate = pendingRead;
+    if (queued) {
+      if (generation < queued.expectedGeneration) return;
+      const matched =
+        key === queued.key &&
+        generation === queued.expectedGeneration &&
+        arrival === incomingSequence &&
+        arrival > queued.previousArrival &&
+        Date.now() <= queued.expires;
+      queued = null;
+      if (!matched) {
+        revokeRead();
+        // A route change can leave a marked conversation on the new page.
+        // Only a new positive sample can arm its next visible read.
+        schedule();
+        return;
+      }
+      if (candidate?.surface) {
+        // Re-run the normal latest-post, same-controls and fresh zero checks
+        // with the exact native token. Never carry a gesture across arrivals.
+        candidate.generation = generation;
+        candidate.incomingSequence = incomingSequence;
+      }
+    }
     if (
       !Number.isSafeInteger(arrival) ||
       arrival <= 0 ||
@@ -745,16 +891,19 @@ export function installUnreadAdapter(
       candidate === null ||
       candidate.generation !== generation ||
       candidate.incomingSequence !== incomingSequence ||
+      (candidate.providerZero && adapter.providerUnreadZero?.() !== true) ||
       adapter.readContext() !== candidate.context ||
       adapter.contentContext() !== candidate.content
     )
       return;
-    // Swiph3l: Native still filters pending arrivals. Completion only retries a
-    // valid earlier conversation gesture; it cannot manufacture new read input.
-    interaction = candidate.context;
-    interactionContent = candidate.content;
-    interactionSequence = candidate.sequence;
-    interactionSawUnread = candidate.sawUnread;
+    // Retry provider evidence separately so it never becomes a user gesture.
+    if (candidate.surface) candidate.retry = true;
+    else {
+      interaction = candidate.context;
+      interactionContent = candidate.content;
+      interactionSequence = candidate.sequence;
+      interactionSawUnread = candidate.sawUnread;
+    }
     lastKey = undefined;
     schedule();
   };
@@ -791,10 +940,12 @@ export function installUnreadAdapter(
       )
         readContextDiagnostics.add(reason);
     }
-    if (context === null) return;
+    // Sidebar navigation ends the old gesture. The provider can still
+    // independently confirm a visible read in the newly opened conversation.
+    if (context === null) return revokeGesture();
     interaction = context;
     interactionContent = content;
-    interactionSawUnread = normalize(adapter.snapshot()).hasUnread === true;
+    interactionSawUnread = adapter.snapshot().hasUnread === true;
     interactionSequence += 1;
     schedule();
   };
@@ -805,6 +956,27 @@ export function installUnreadAdapter(
   document.addEventListener("input", interact, true);
   document.addEventListener("wheel", interact, true);
   const presentationChanged = (event: Event) => {
+    // Window capture also sees focus transfers between elements of the same
+    // document, including the provider focusing its composer after navigation.
+    if (
+      event.type !== "visibilitychange" &&
+      event.target &&
+      event.target !== document.defaultView
+    ) {
+      const owner =
+        interaction ?? (pendingRead?.surface ? null : pendingRead?.context);
+      // Keep input only when focus stays in the same pane or its composer.
+      // Mattermost starts a server check on trusted interaction. Never invoke
+      // that path for focus alone.
+      if (
+        event.type === "focus" &&
+        owner &&
+        adapter.source !== "mattermost-dom" &&
+        adapter.interactionContext(event) !== owner
+      )
+        revokeGesture();
+      return;
+    }
     // Swiph3l: A child document can lose focus while its native frame stays foreground.
     // Restoring it is presentation, never continuation of an earlier read gesture.
     const prepared = event.type === "focus" && visible() ? toastRead : null;
@@ -846,6 +1018,7 @@ export function installUnreadAdapter(
     delete host.__chatplusNotificationConversation;
     delete host.__chatplusIsViewingNotification;
     delete host.__chatplusAcceptRead;
+    delete host.__chatplusWebkitQueued;
     delete host.__chatplusCompleteArrival;
     delete host.__chatplusMarkCurrentRead;
     delete host.__chatplusCurrentChannelReadStep;

@@ -552,6 +552,10 @@ export async function renderSettings() {
   for (const tab of tabs) {
     tab.addEventListener("click", () => {
       finder.select(tab.dataset.tab!);
+      if (tab.dataset.tab === "changelog") {
+        const history = document.getElementById("changelog-content")!;
+        if (!history.firstChild) renderChangelog(history);
+      }
       if (tab.dataset.tab === "notifications") void showNotificationSound();
       const content = app.querySelector<HTMLElement>(".settings-content")!;
       content.scrollTop = 0;
@@ -785,7 +789,6 @@ export async function renderSettings() {
   if (refreshed && settingsEventRevision === beforeRefresh)
     acceptExternalSettings(refreshed);
   {
-    renderChangelog(document.getElementById("changelog-content")!);
     await mountAboutPanel(document.getElementById("about-content")!);
     await mountUpdatePanel(document.getElementById("update-details")!, {
       hasUnsavedChanges: () =>

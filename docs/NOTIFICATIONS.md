@@ -9,7 +9,11 @@ toast dismissal never acknowledge unread.
 Provider coverage and origin rules are in [Service providers](PROVIDERS.md).
 The Windows toast lifecycle is described below. macOS/Linux candidate paths use
 native polling of a bounded provider outbox, then the shared unread/notification
-policy and native notification plugin. On Linux, reported taps route to the
+policy and native notification plugin. A route or document change during an
+asynchronous check invalidates the remaining batch. The live WebView continues
+polling, including after navigation through the History API. Each subsequent
+batch must pass the origin and document checks again.
+On Linux, reported taps route to the
 originating service. Individual native withdrawal requires the Windows bridge. See
 [platform capability boundaries and acceptance](PLATFORMS.md#capability-boundaries).
 
@@ -111,9 +115,9 @@ used. See [Service startup](SERVICE_STARTUP.md) for background view lifetime.
 Foreground conversation acknowledgement requires all of:
 
 - The current native foreground generation and correct selected enabled service.
-- Genuine trusted interaction in the uniquely mapped conversation/main composer,
-  Discord's scoped provider-read row with the newest message actually visible at
-  latest, or a bounded native Discord toast intent with exact target-message view proof.
+- Trusted input in the mapped conversation or main composer, the ChatPlus
+  transition described below, Discord's scoped read row with the newest message
+  visible, or a bounded Discord toast intent with exact target-message view proof.
 - The same conversation/content identity and a visible latest message pane, or
   Mattermost's verified complete read state with a visible mapped pane.
 - Fresh reliable provider-wide zero, an exact individually viewed message proof,
@@ -129,6 +133,15 @@ is actually visible, unobscured and latest in the mapped DM and the matching
 conversation has read evidence. Merely clicking a toast supplies no read proof.
 The intent expires after a bounded wait; its timer never acknowledges anything.
 
+ChatPlus can confirm the last read without another click. While the account is
+in the foreground, the same visible Chats and Teams buttons must go from marked
+to clear, and all tab indicators must clear too. The adapter verifies the newest
+post in the main conversation at the bottom of the scroll area. It checks that
+the post is visible and unobscured. A missing control, loading mask, interrupted
+view, window blur or newer arrival invalidates the transition. Moving focus to
+the editor inside the same window preserves it. An initial empty view or a
+removed tab alone cannot confirm a read. No post IDs or text leave the page.
+
 Discord's current DM does not require an extra click on a message that was just
 read. Its adapter must identify that exact conversation, observe its provider row
 as read and verify that the newest retained message is visible, unobscured and at
@@ -137,11 +150,23 @@ it cannot infer global zero from a partial or virtualized private list. A hidden
 covered, scrolled-up or unmapped pane retains unread. Native generation checks
 reject queued proof after a new arrival or foreground change.
 
-Reliable scoped provider zero with fresh engagement can retire completed arrivals
+Reliable scoped provider zero with fresh read evidence can retire completed arrivals
 without an exact notification tag. In-flight arrivals cannot clear early; native
 completion retries a still-current exact or zero proof. Observed navigation,
 content replacement, scrolling away from latest, blur and new arrivals invalidate
 the retry, including an observed departure followed by return to the same pane.
+After a document replacement, the new view may know only the latest arrival.
+Accepting it does not finish a provider-wide read while older queries are pending.
+Rust confirms the complete arrival boundary separately. A cancelled WebKit query
+releases its own pending token and leaves the unread message for a fresh read.
+
+On WebKit, ChatPlus can display and read a message before native polling
+collects its notification. Enqueueing the event invalidates prior gestures.
+The adapter can retain a subsequent marked-to-empty transition for up to two
+seconds. It retries only after native verification returns the matching
+document, notification session, event ID and latest arrival in the same
+foreground session. The retry checks the controls, latest post and zero again.
+For bursts, only the last queued event can resume the check.
 
 Native arrival tokens and retained positive provider evidence are separate. Exact
 accepted reads can remove an arrival-only dot once all native work is complete,
@@ -375,8 +400,13 @@ logged or persisted. Responses and pagination are bounded.
 Only a complete, fresh zero can acknowledge completed native arrivals. The
 foreground conversation check remains tied to trusted input in a mapped pane.
 When the provider removes its last rendered unread marker, a separate trigger
-can run the same read-only verification in the background. Restoration and
-reconnection can recheck outstanding activity. Rust checks the receipt against
+can run the same read-only verification in the background. If the sidebar was
+temporarily busy or hidden, it can trigger this check when it returns empty on
+the same route. If that check is interrupted by the sidebar or a parent
+becoming hidden or busy, recovery permits one retry with the usual 30-second
+minimum interval. A different sidebar, navigation during the interruption or
+a new arrival discards that trigger. Restoration and reconnection can recheck
+outstanding activity. Rust checks the receipt against
 the current document, service, bridge and captured arrival generation before
 clearing anything. A newer or pending arrival keeps its unread state.
 [Source contracts and fixtures](providers/mattermost.md)

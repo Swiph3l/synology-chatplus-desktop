@@ -451,6 +451,64 @@ test("remote release notes are rendered as text and never interpreted as HTML", 
 });
 
 for (const standalone of [false, true]) {
+  test(`${standalone ? "standalone" : "embedded"} update formats notes once and leaves untrusted markup inert`, async () => {
+    const notes = [
+      "### Links and attachments",
+      "",
+      "- Choose **Copy link** or paste `https://`.",
+      "- Read the [guide](https://example.test/guide).",
+      "",
+      "### Fixes",
+      "1. Keep *this* text.",
+      "2. <img src=x onerror=alert(1)> [run](javascript:alert(1))",
+    ].join("\r\n");
+    const f = fixture({
+      state: { phase: "available", latestVersion: "1.3.0", notes },
+    });
+    if (standalone) await f.ui.renderUpdate();
+    else await f.mount();
+    const body = f.document.getElementById("notes");
+    const heading = standalone ? "h3" : "h4";
+    const first = body.querySelector(heading);
+    assert.equal(first.textContent, "Links and attachments");
+    assert.equal(body.querySelectorAll("ul li").length, 2);
+    assert.equal(body.querySelector("strong").textContent, "Copy link");
+    assert.equal(body.querySelector("code").textContent, "https://");
+    assert.equal(body.querySelector("ol em").textContent, "this");
+    assert.match(body.textContent, /<img src=x/);
+    assert.equal(
+      body.querySelector("a, img, script, [href], [src], [onerror]"),
+      null,
+    );
+    assert.doesNotMatch(body.textContent, /###|\*\*|\[guide\]/);
+    const scroller = standalone ? body.closest(".update-reading") : body;
+    scroller.scrollTop = 42;
+    f.emit({
+      phase: "downloading",
+      latestVersion: "1.3.0",
+      notes,
+      downloaded: 2048,
+    });
+    assert.equal(body.querySelector(heading), first);
+    assert.equal(scroller.scrollTop, 42);
+    f.ui.setLanguage("pl");
+    f.window.dispatchEvent(new f.window.Event("language-changed"));
+    assert.equal(
+      body.querySelectorAll(heading)[1].textContent,
+      "Poprawki błędów",
+    );
+    f.emit({
+      phase: "available",
+      latestVersion: "1.3.1",
+      notes: "### Fixed\n- Another note",
+    });
+    assert.equal(body.querySelector("li").textContent, "Another note");
+    assert.equal(scroller.scrollTop, 0);
+    f.emit({ phase: "idle", notes: "  " });
+    assert.equal(f.document.getElementById("release-notes").hidden, true);
+    assert.equal(body.textContent, "");
+  });
+
   test(`${standalone ? "standalone" : "embedded"} update notes keep keyboard order and actions outside the reading region through progress`, async () => {
     const notesText = "A long release note.\n".repeat(80);
     const f = fixture({
@@ -461,6 +519,12 @@ for (const standalone of [false, true]) {
     const notes = f.document.getElementById("notes");
     const panel = notes.closest("#update-details, #panel");
     const actions = panel.querySelector(".update-actions");
+    if (standalone) {
+      assert.equal(panel.querySelectorAll("h1").length, 1);
+      assert.equal(panel.querySelector(".update-summary h2"), null);
+      assert.equal(actions.contains(f.document.getElementById("later")), true);
+      assert.equal(notes.closest(".update-reading").contains(actions), false);
+    }
     assert.equal(
       notes.getAttribute("tabindex"),
       "0",

@@ -129,9 +129,14 @@ export function checkDependencyAlignment({
     // Swiph3l: COM values cross these boundaries. A separate Windows version used behind
     // an independent Toast API is intentionally not part of this interface graph.
     for (const runtime of packages.filter((entry) =>
-      ["tauri", "tauri-runtime-wry", "wry", "webview2-com"].includes(
-        entry.name,
-      ),
+      [
+        "tauri",
+        "tauri-runtime",
+        "tauri-runtime-wry",
+        "wry",
+        "webview2-com",
+        "webview2-com-sys",
+      ].includes(entry.name),
     )) {
       for (const dependency of runtime.dependencies) {
         const [dependencyName, version] = dependency.split(" ");
@@ -140,14 +145,14 @@ export function checkDependencyAlignment({
           (entry) =>
             entry.name === name && (!version || entry.version === version),
         );
-        if (
-          candidates.length !== 1 ||
-          minor(candidates[0].version) !== directMinor
-        ) {
+        if (candidates.length !== 1)
           throw new Error(
-            `Update ${name} with the Tauri/WebView runtime: ${runtime.name} uses a different interface version.`,
+            `Cannot resolve the ${name} interface version used by ${runtime.name} ${runtime.version} in Cargo.lock.`,
           );
-        }
+        if (minor(candidates[0].version) !== directMinor)
+          throw new Error(
+            `${runtime.name} ${runtime.version} uses ${name} ${candidates[0].version}. The application uses ${name} ${direct[0].version}. Both must use the same interface version.`,
+          );
       }
     }
   }

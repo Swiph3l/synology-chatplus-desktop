@@ -2,6 +2,25 @@
 
 All notable changes will be documented here. Versions follow Semantic Versioning.
 
+## 1.3.1 - 2026-12-30
+
+### Unread messages and notifications
+
+- In Synology ChatPlus, the unread dot now clears without another click when the latest message is visible and both **Chats** and **Teams** are clear. Unread Teams activity still counts when the conversation list is closed.
+- On Linux and macOS, Chat+ keeps checking for notifications after you switch conversations. Reading several ChatPlus messages in quick succession no longer leaves a dot behind when a notification arrives late.
+- Moving from a conversation to search in Discord, Synology Chat or Synology ChatPlus stops a pending read from clearing unrelated activity.
+- Mattermost rechecks unread activity when the sidebar finishes loading. If the sidebar disappears during the check, Chat+ can retry once when it returns on the same channel.
+- At startup, the sidebar uses the latest unread state for each account, even when an older update arrives later.
+
+### Release notes
+
+- **Settings** and the update window now show headings, lists, bold text and inline code consistently. In smaller windows, scroll through the changes while the update buttons stay in reach.
+
+### Linux and build tools
+
+- Updated the Linux D-Bus libraries to address two security issues that could interrupt desktop integration or exhaust memory.
+- Updated the Rust build helper `cc` to 1.16.0 and Vite to 8.4.6. Windows builds keep the bindings shared by Tauri and WebView2.
+
 ## 1.3.0 - 2026-12-28
 
 ### Links and attachments

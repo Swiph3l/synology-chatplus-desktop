@@ -8,6 +8,9 @@ export interface DiscordActivity {
 }
 
 export interface ProviderUnreadSnapshot {
+  // Renderer-only controls whose uninterrupted unread-to-zero transition can
+  // confirm a read at latest. Never include DOM nodes in a native packet.
+  readSurface?: { controls: readonly Element[]; marked: boolean };
   discordActivity?: DiscordActivity;
   signInScreen?: true;
   hasUnread: boolean | null;
@@ -40,8 +43,13 @@ export interface ProviderUnreadAdapter {
   snapshot(): ProviderUnreadSnapshot;
   enableExtendedActivity?(enabled: boolean): void;
   observe(changed: () => void): () => void;
-  readContext(): string | null;
-  contentContext(): string | null;
+  // The host can share the navigation sample within one synchronous report.
+  // Gestures, completion callbacks and provider-zero checks sample afresh.
+  readContext(
+    mode?: "automatic",
+    sample?: ProviderUnreadSnapshot,
+  ): string | null;
+  contentContext(sample?: ProviderUnreadSnapshot): string | null;
   interactionContext(event: Event): string | null;
   providerUnreadZero?(): boolean;
   providerAllUnreadZero?(): boolean;
