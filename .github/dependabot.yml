@@ -24,6 +24,11 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    ignore:
+      # Cargo treats 0.x -> 0.y as breaking. Migrate shared Windows types
+      # manually when Tauri, Wry and WebView2 support the same bindings.
+      - dependency-name: windows
+        update-types: ["version-update:semver-major"]
     groups:
       # Swiph3l: COM values cross Tauri/Wry/WebView2 boundaries; update this family together.
       tauri-windows-runtime:
