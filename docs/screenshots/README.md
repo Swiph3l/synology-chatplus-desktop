@@ -1,9 +1,22 @@
 # Screenshots
 
-The 1.0.4 captures show the running desktop application in English, in isolated
-profiles with synthetic services. Windows uses WebView2. Ubuntu uses WebKitGTK.
+## Version 1.3.1
+
+These screenshots come from the English Windows development build running
+WebView2 with an isolated profile. The shell, account switcher and settings
+are the application UI. The signed-out test profile contains fictional services.
+
+- [Quick Switch](desktop-131-quick-switch.png) shows two Synology ChatPlus
+  profiles in separate workspaces. A local page supplies the example conversation,
+  trail illustration and fictional participants. Another local page supplies
+  the unread activity for Studio NAS. No provider account was used.
+- [Add service](desktop-131-add-service.png) shows the provider picker in Light.
+- [Changelog](desktop-131-changelog.png) shows the bundled release notes in Dark.
 
 ## Version 1.0.4
+
+These older captures use isolated profiles with synthetic services.
+Windows uses WebView2. Ubuntu uses WebKitGTK.
 
 - [Windows workspace](desktop-104-workspace.png) includes the native window and
   service rail. The conversation is a local HTML fixture with fictional messages.
