@@ -8,6 +8,10 @@ are the version inventory; this guide describes the checks required to change th
 
 - Keep the JavaScript Tauri API, native Tauri and CLI on compatible minor lines.
   Upgrade Windows and WebView2 COM bindings together with their Tauri parents.
+  Dependabot skips breaking version updates for the `windows` crate, including
+  jumps between 0.x lines. Compatible patches and security updates remain
+  enabled. For a manual migration, check the bindings used by Tauri, Wry and
+  WebView2 and compile the locked dependency tree on Windows.
   Run `npm run check:dependencies` to check these relationships.
 - Keep `@types/node` on the oldest supported Node major in `package.json`.
   Review CI and typings together when changing supported runtimes.

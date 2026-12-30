@@ -110,6 +110,36 @@ test("a Windows or WebView2-only interface bump cannot pass the alignment gate",
   assert.throws(() => checkDependencyAlignment(sources), /direct webview2-com/);
 });
 
+test("a standalone windows upgrade reports the two incompatible bindings", () => {
+  const sources = fixture();
+  sources.cargoToml = sources.cargoToml.replace('"0.62"', '"0.101"');
+  sources.cargoLock += '[[package]]\nname = "windows"\nversion = "0.101.0"\n';
+  assert.throws(
+    () => checkDependencyAlignment(sources),
+    /tauri 2\.12\.5.*windows 0\.62\.2.*application.*windows 0\.101\.0/,
+  );
+  // When the whole runtime moves, the unrelated toast backend can stay behind.
+  sources.cargoLock = sources.cargoLock.replaceAll(
+    '"windows 0.62.2"',
+    '"windows 0.101.0"',
+  );
+  checkDependencyAlignment(sources);
+});
+
+for (const runtime of ["tauri-runtime", "webview2-com-sys"]) {
+  test(`${runtime} cannot expose a different windows binding`, () => {
+    const sources = fixture();
+    sources.cargoLock += `[[package]]
+name = "${runtime}"
+version = "1.0.0"
+dependencies = [
+ "windows 0.61.3",
+]
+`;
+    assert.throws(() => checkDependencyAlignment(sources), /interface version/);
+  });
+}
+
 test("npm declaration and resolved lock must both describe the tested API", () => {
   const sources = fixture();
   sources.packageLock.packages[""].dependencies["@tauri-apps/api"] = "2.11.1";
