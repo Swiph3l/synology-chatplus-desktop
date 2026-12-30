@@ -43,8 +43,13 @@ export interface ProviderUnreadAdapter {
   snapshot(): ProviderUnreadSnapshot;
   enableExtendedActivity?(enabled: boolean): void;
   observe(changed: () => void): () => void;
-  readContext(mode?: "automatic"): string | null;
-  contentContext(): string | null;
+  // The host can share the navigation sample within one synchronous report.
+  // Gestures, completion callbacks and provider-zero checks sample afresh.
+  readContext(
+    mode?: "automatic",
+    sample?: ProviderUnreadSnapshot,
+  ): string | null;
+  contentContext(sample?: ProviderUnreadSnapshot): string | null;
   interactionContext(event: Event): string | null;
   providerUnreadZero?(): boolean;
   providerAllUnreadZero?(): boolean;

@@ -170,7 +170,7 @@ export function installUnreadAdapter(
       state.currentConversation ??
       (adapter.source === "chatplus-dom" && !foreground
         ? null
-        : adapter.readContext()),
+        : adapter.readContext(undefined, state)),
     // Republish the unknown state when a login screen replaces a loading SPA.
     // Native verifies the actual top-level login URL before dropping old observations.
     signInScreen: state.signInScreen,
@@ -370,10 +370,11 @@ export function installUnreadAdapter(
         interaction !== null ||
         pendingRead !== null ||
         toastRead !== null);
-    const content = checkRead ? adapter.contentContext() : null;
+    const content = checkRead ? adapter.contentContext(sample) : null;
     const context = checkRead
       ? adapter.readContext(
           clearedSurface || pendingRead?.surface ? "automatic" : undefined,
+          sample,
         )
       : null;
     if (toastRead !== null) {
@@ -852,7 +853,7 @@ export function installUnreadAdapter(
     if (context === null) return;
     interaction = context;
     interactionContent = content;
-    interactionSawUnread = normalize(adapter.snapshot()).hasUnread === true;
+    interactionSawUnread = adapter.snapshot().hasUnread === true;
     interactionSequence += 1;
     schedule();
   };

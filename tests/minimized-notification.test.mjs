@@ -253,6 +253,47 @@ function chatPlusView() {
   return { ...f, chats, teams, scroll, badge };
 }
 
+test("ChatPlus samples navigation once per report and rechecks zero before acknowledgement", () => {
+  const f = chatPlusView();
+  const style = f.host.getComputedStyle;
+  let checks = 0;
+  f.host.getComputedStyle = (node) => {
+    if (node === f.chats) checks++;
+    return style(node);
+  };
+  f.changed(f.teams);
+  assert.equal(checks, 1);
+  checks = 0;
+  f.badge(f.chats, true);
+  assert.equal(checks, 1);
+  checks = 0;
+  f.badge(f.chats, false);
+  assert.equal(checks, 2);
+  assert.equal(f.messages.at(-1).readScope, "provider-zero");
+  checks = 0;
+  f.host.__chatplusCompleteArrival(1);
+  f.flush();
+  assert.ok(checks >= 2 && checks <= 5, "completion revalidates the read");
+  assert.equal(f.messages.at(-1).acknowledgement, 1);
+});
+
+test("ChatPlus rejects a read if Teams becomes unread during the newest-post check", () => {
+  const f = chatPlusView();
+  f.badge(f.chats, true);
+  const hit = f.document.elementFromPoint;
+  f.document.elementFromPoint = () => {
+    f.teams.insertAdjacentHTML(
+      "afterbegin",
+      '<div class="absolute bg-signal-error border-radius-full"></div>',
+    );
+    return hit();
+  };
+  f.badge(f.chats, false);
+  f.changed(f.teams);
+  assert.equal(f.messages.at(-1).hasUnread, true);
+  assert.ok(f.messages.every((message) => message.acknowledgement === null));
+});
+
 test("ChatPlus confirms the last foreground read at the visible newest post without an extra click", () => {
   const f = chatPlusView();
   assert.equal(

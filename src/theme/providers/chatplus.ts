@@ -217,8 +217,8 @@ export function createChatplusAdapter(
       ? { hasUnread: positive, count: null }
       : partial;
   };
-  const view = () => {
-    if (snapshot().hasUnread === null) return null;
+  const view = (sample = snapshot()) => {
+    if (sample.hasUnread === null) return null;
     const candidates = [
       ...document.querySelectorAll<HTMLElement>(viewSelector),
     ].filter(
@@ -296,12 +296,12 @@ export function createChatplusAdapter(
         presentation.dispose();
       };
     },
-    contentContext() {
-      const current = view();
+    contentContext(sample) {
+      const current = view(sample);
       return current && viewport(current) ? contexts.key(current) : null;
     },
-    readContext(mode) {
-      const current = view();
+    readContext(mode, sample) {
+      const current = view(sample);
       if (!current) return null;
       const scroll = viewport(current);
       if (!scroll) return null;
