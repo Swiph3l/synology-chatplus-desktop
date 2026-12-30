@@ -190,6 +190,38 @@ function functionBarFixture() {
   return { ...f, bar, chats, teams, meet, badge };
 }
 
+test("unknown ChatPlus button layouts cannot fall back to empty legacy tabs", () => {
+  const { document, adapter, chats, teams, bar, badge } = functionBarFixture();
+  bar.insertAdjacentHTML(
+    "afterend",
+    '<header><button id="sidebar-tab-item-all"></button></header>',
+  );
+  document.querySelector("header button").getBoundingClientRect =
+    chats.getBoundingClientRect;
+  for (const button of [chats, teams]) {
+    const icon = button.querySelector("i");
+    const wrap = document.createElement("span");
+    icon.replaceWith(wrap);
+    wrap.append(icon);
+  }
+  badge(teams);
+  assert.equal(adapter.providerUnreadZero(), false);
+  bar.remove();
+  assert.equal(adapter.snapshot().hasUnread, null);
+});
+
+test("ChatPlus needs visible and unique legacy tabs to establish zero", () => {
+  const { document, adapter } = chatplusFixture();
+  document.querySelector('[data-testid="tab-item-indicator"]').remove();
+  const header = document.querySelector("header");
+  header.style.display = "none";
+  assert.equal(adapter.snapshot().hasUnread, null);
+  header.style.display = "";
+  const [a, b] = header.querySelectorAll("button");
+  b.id = a.id;
+  assert.equal(adapter.snapshot().hasUnread, null);
+});
+
 test("ChatPlus checks both function buttons with the sidebar closed and ignores unrelated counters", () => {
   const { adapter, chats, teams, meet, badge } = functionBarFixture();
   badge(meet, "4");

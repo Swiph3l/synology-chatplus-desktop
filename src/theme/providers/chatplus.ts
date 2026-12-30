@@ -6,7 +6,7 @@ const indicatorSelector = '[data-testid="tab-item-indicator"]';
 const viewSelector = "body.eos-scope .message-viewer-scrollbar";
 const chatIcon = ".icn_functionbar_chat, .icn_functionbar_chat_fill";
 const teamIcon = ".icn_functionbar_teams, .icn_functionbar_teams_fill";
-const functionIcon = `button > div.flex.flex-row > .v-icon:is(${chatIcon}, ${teamIcon})`;
+const functionIcon = `.v-icon:is(${chatIcon}, ${teamIcon})`;
 const functionBadge = "div.absolute.bg-signal-error.border-radius-full";
 const inactive = '[hidden], [inert], [aria-busy="true"], [aria-hidden="true"]';
 
@@ -177,7 +177,9 @@ export function createChatplusAdapter(
     const app = document.querySelector("body.eos-scope #chat-main-app");
     const icons = app ? [...app.querySelectorAll(functionIcon)] : [];
     if (icons.length) sawFunctionBar = true;
-    const buttons = icons.map((icon) => icon.closest("button")!);
+    const buttons = icons
+      .map((icon) => icon.closest("button"))
+      .filter((button) => button !== null);
     const marked = buttons.some((button) =>
       [...button.children].some((child) => child.matches(functionBadge)),
     );
@@ -195,6 +197,10 @@ export function createChatplusAdapter(
     if (sawFunctionBar) {
       if (
         icons.length !== 2 ||
+        buttons.length !== 2 ||
+        !icons.every((icon) =>
+          icon.matches("button > div.flex.flex-row > .v-icon"),
+        ) ||
         buttons[0] === buttons[1] ||
         !icons.some((icon) => icon.matches(chatIcon)) ||
         !icons.some((icon) => icon.matches(teamIcon)) ||
@@ -212,9 +218,16 @@ export function createChatplusAdapter(
     }
     // Earlier layouts expose just the tabs. Never fall back to a partial
     // sidebar while a previously observed function bar is being rebuilt.
-    const tab = document.querySelector(`body.eos-scope ${tabSelector}`);
-    return tab?.parentElement?.isConnected && !tab.closest(inactive)
-      ? { hasUnread: positive, count: null }
+    if (positive) return partial;
+    const tabs = [
+      ...document.querySelectorAll(`body.eos-scope ${tabSelector}`),
+    ];
+    return tabs.length > 0 &&
+      new Set(tabs.map((tab) => tab.id)).size === tabs.length &&
+      tabs.every(
+        (tab) => !tab.closest(inactive) && visibleElement(document, tab),
+      )
+      ? { hasUnread: false, count: null }
       : partial;
   };
   const view = (sample = snapshot()) => {
