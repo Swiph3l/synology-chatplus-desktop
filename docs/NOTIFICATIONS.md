@@ -9,7 +9,11 @@ toast dismissal never acknowledge unread.
 Provider coverage and origin rules are in [Service providers](PROVIDERS.md).
 The Windows toast lifecycle is described below. macOS/Linux candidate paths use
 native polling of a bounded provider outbox, then the shared unread/notification
-policy and native notification plugin. On Linux, reported taps route to the
+policy and native notification plugin. A route or document change during an
+asynchronous check invalidates the remaining batch. The live WebView continues
+polling, including after navigation through the History API. Each subsequent
+batch must pass the origin and document checks again.
+On Linux, reported taps route to the
 originating service. Individual native withdrawal requires the Windows bridge. See
 [platform capability boundaries and acceptance](PLATFORMS.md#capability-boundaries).
 
