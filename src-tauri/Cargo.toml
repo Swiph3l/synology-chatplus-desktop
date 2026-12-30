@@ -71,7 +71,7 @@ winreg = "0.56"
 
 [dev-dependencies]
 base64 = "0.23.1"
-minisign = "0.10.0"
+minisign = "0.11.0"
 rcgen = "0.14.10"
 tauri = { version = "~2.13.0", features = ["test"] }
 
